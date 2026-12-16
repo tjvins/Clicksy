@@ -5,8 +5,9 @@ let package = Package(
     name: "Clicksy",
     platforms: [.macOS(.v14)],
     targets: [
-        .target(name: "ClicksyKit"),
-        .executableTarget(name: "Clicksy", dependencies: ["ClicksyKit"]),
+        // FoundationModels (Full Jarvis) exists from macOS 26 only, so it is weak-linked and the app still opens on 14
+        .target(name: "ClicksyKit", linkerSettings: [.unsafeFlags(["-Xlinker", "-weak_framework", "-Xlinker", "FoundationModels"])]),
+        .executableTarget(name: "Clicksy", dependencies: ["ClicksyKit"], linkerSettings: [.unsafeFlags(["-Xlinker", "-weak_framework", "-Xlinker", "FoundationModels"])]),
         .testTarget(name: "ClicksyKitTests", dependencies: ["ClicksyKit"]),
     ]
 )

@@ -10,6 +10,10 @@ public struct ErrorCopy: Sendable, Equatable {
     public static let serviceDown = "Clicksy can't reach its service right now. Your data is safe in Google Sheets"
 
     public init(_ error: Error) {
+        if let error = error as? JarvisError {
+            if case .failed = error { self.init(message: error.description, canRetry: true) } else { self.init(message: error.description, canRetry: false) }
+            return
+        }
         guard let error = error as? ToolsError else {
             self.init(message: "\(Self.serviceDown). \(error)", canRetry: true)
             return

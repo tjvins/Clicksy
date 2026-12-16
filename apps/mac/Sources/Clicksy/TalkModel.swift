@@ -2,7 +2,8 @@ import ClicksyKit
 import Foundation
 import Observation
 
-/// The talk panel's conversation. Answers come only from `/v1/ask`; the panel never derives a figure itself
+/// The talk panel's conversation. Answers come from `/v1/ask`, or from the on-device model in Full Jarvis; the panel
+/// never derives a figure itself
 @MainActor
 @Observable
 final class TalkModel {
@@ -47,7 +48,7 @@ final class TalkModel {
         conversation.append(.init(role: .user, text: String(question.prefix(1000))))
         status = .thinking
         do {
-            let reply = try await tools.ask(question: String(question.prefix(1000)), turns: turns)
+            let reply = try await fetchAnswer(String(question.prefix(1000)), turns: turns, tools: tools)
             guard generation == started else { return }
             conversation.append(.init(role: .assistant, text: reply.answer, cards: reply.cards, syncedAt: reply.syncedAt))
             reply.cards.forEach { app.noteResult($0.result) }
@@ -65,6 +66,17 @@ final class TalkModel {
             }
             status = .failed(ErrorCopy(error), retry: question)
         }
+    }
+
+    /// Full Jarvis never falls back to `/v1/ask`: the owner chose no cloud AI, so a Mac that can't run it gets an error
+    private func fetchAnswer(_ question: String, turns: [AskTurn], tools: ToolsClient) async throws -> AskResponse {
+        guard VoiceMode.current == .jarvis else { return try await tools.ask(question: question, turns: turns) }
+        #if canImport(FoundationModels)
+        guard #available(macOS 26, *) else { throw JarvisError.notReady(.needsNewerMacOS) }
+        return try await JarvisAssistant(tools: tools).answer(question: question, turns: turns)
+        #else
+        throw JarvisError.notReady(.needsNewerMacOS)
+        #endif
     }
 
     /// A Gemini Live turn: answered inside the Live session, so it is recorded here instead of asked

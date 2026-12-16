@@ -39,7 +39,7 @@ Clicksy is a native SwiftUI app, so it follows macOS conventions (system font, s
 | Settings window | Toolbar tabs: General, Voice, Integrations, Privacy & Security, Account |
 | Settings card | Tinted header row, switch rows, select rows, button rows |
 | Switch | On, off, disabled, focus ring |
-| Voice mode card | Selected (2 px accent border, tint), unselected, focus |
+| Voice mode card | Selected (2 px accent border, tint), unselected, focus, unavailable (badge "Preparing" or "Not available") |
 | Integration card | Not connected (3-step guide), waiting for sign-in, connected (account, access, last sync, file list, Add files, Sync now, Disconnect), error |
 | AI app connector card | Connector URL with Copy; Claude and ChatGPT rows: connected / not connected |
 | Setup checklist | Each step pending, done, failed |

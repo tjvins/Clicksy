@@ -8,8 +8,9 @@ import { AppError, buildErrorBody } from "./errors";
 import { loadStudioData, readMappingProfile } from "./studio-data";
 
 /**
- * Gemini Live relays tool results through the Mac, so the Mac sends the session's fence nonce (from /v1/live/token)
- * and passes `modelResult` on unchanged: rupee text inside the fence, the same view /v1/ask gives the model
+ * Gemini Live and Full Jarvis relay tool results through the Mac, so the Mac sends the session's fence nonce (from
+ * /v1/live/token or /v1/jarvis/session) and passes `modelResult` on unchanged: rupee text inside the fence, the same
+ * view /v1/ask gives the model
  */
 export const LIVE_NONCE_HEADER = "X-Clicksy-Live-Nonce";
 

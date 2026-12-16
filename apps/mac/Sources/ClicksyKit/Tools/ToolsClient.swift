@@ -60,6 +60,11 @@ public struct ToolsClient: Sendable {
         try await post("v1/live/token", body: [String: String]())
     }
 
+    /// Full Jarvis: rules, fence nonce and tool declarations for the on-device model; the Worker calls no AI for it
+    public func jarvisSession() async throws -> JarvisSession {
+        try await post("v1/jarvis/session", body: [String: String]())
+    }
+
     private func post<Body: Encodable, Reply: Decodable>(_ path: String, body: Body, headers: [String: String] = [:]) async throws -> Reply {
         let tokens = try await account.currentTokens()
         var request = URLRequest(url: baseURL.appending(path: path))

@@ -1,4 +1,6 @@
 import { defineConfig } from "vitest/config";
 
-// Live evaluation only: calls the real Gemini API, so it is never part of `pnpm test` or `pnpm check`
-export default defineConfig({ test: { include: ["eval/live.eval.ts"], testTimeout: 60_000 } });
+// Live evaluations only (real Gemini, or the on-device model on this Mac), so never part of `pnpm test` or `pnpm check`.
+// EVAL picks one: unset runs live.eval.ts (Gemini), `jarvis` runs jarvis.eval.ts
+const which = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env.EVAL === "jarvis" ? "jarvis" : "live";
+export default defineConfig({ test: { include: [`eval/${which}.eval.ts`], testTimeout: 60_000 } });

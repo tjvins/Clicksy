@@ -1,3 +1,4 @@
+import ClicksyKit
 import SwiftUI
 
 /// Whether the floating widget shows; the widget's own "Hide widget" and the Voice tab switch share it
@@ -16,6 +17,7 @@ enum WidgetPreference {
 struct VoiceTab: View {
     @Bindable var voice: VoiceController
     @State private var showWidget = WidgetPreference.isShown
+    @State private var jarvis = JarvisReadiness.current()
 
     var body: some View {
         SettingsPage(title: "Voice") {
@@ -25,12 +27,14 @@ struct VoiceTab: View {
                              isSelected: voice.mode == .hybrid) { voice.mode = .hybrid }
                     ModeCard(title: "Gemini Live", detail: "Natural voice conversation. Your voice is sent to Google. Fastest, highest cost", badge: nil,
                              isSelected: voice.mode == .live) { voice.mode = .live }
-                    ModeCard(title: "Full Jarvis", detail: "Everything on this Mac. No AI cost; slower and less accurate", badge: "Coming soon",
-                             isSelected: false, select: nil)
+                    ModeCard(title: "Full Jarvis", detail: "Everything on this Mac. No AI cost; slower and less accurate",
+                             badge: jarvisBadge, isSelected: voice.mode == .jarvis,
+                             select: jarvis.isReady || voice.mode == .jarvis ? { voice.mode = .jarvis } : nil)
                 }
                 .padding(12)
             }
             .frame(maxWidth: 760, alignment: .leading)
+            jarvisCard.frame(maxWidth: 760, alignment: .leading)
             HStack(alignment: .top, spacing: 14) {
                 SettingsCard(title: "Replies", description: "What Clicksy does with an answer to a spoken question") {
                     switchRow("Speak replies", detail: "Off: answers show as text only", isOn: $voice.spokenReplies)
@@ -42,7 +46,45 @@ struct VoiceTab: View {
             .frame(maxWidth: 760, alignment: .leading)
         }
         .onChange(of: showWidget) { _, shown in WidgetPreference.isShown = shown }
+        // macOS may finish preparing the model while Settings is open, so the state is re-read while it prepares
+        .task {
+            jarvis = JarvisReadiness.current()
+            while !Task.isCancelled {
+                guard case .preparing = jarvis else { return }
+                try? await Task.sleep(for: .seconds(10))
+                jarvis = JarvisReadiness.current()
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: WidgetPreference.changed)) { _ in showWidget = WidgetPreference.isShown }
+    }
+
+    private var jarvisBadge: String? {
+        switch jarvis {
+        case .ready: nil
+        case .preparing: "Preparing"
+        default: "Not available"
+        }
+    }
+
+    /// Full Jarvis uses Apple's on-device model, which macOS downloads; the card shows its state and the trade-off
+    private var jarvisCard: some View {
+        SettingsCard(title: "Full Jarvis", description: "Uses Apple's on-device model. Nothing you ask leaves this Mac except the sheet reads Clicksy makes for you") {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 10) {
+                    if case .preparing = jarvis { ProgressView().controlSize(.small) }
+                    Image(systemName: jarvis.isReady ? "checkmark.circle.fill" : "info.circle")
+                        .foregroundStyle(jarvis.isReady ? Theme.successText : .secondary)
+                    Text(jarvis.explanation).font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
+                    Spacer()
+                    Button("Check again") { jarvis = JarvisReadiness.current() }.controlSize(.small)
+                }
+                .padding(.horizontal, 16).padding(.vertical, 10)
+                Divider()
+                Text("Accuracy and speed: the on-device model is smaller than Clicksy's cloud AI. Answers take longer, and it gets more questions wrong or asks you to rephrase. Figures still come only from your sheets. Choose Hybrid when an answer matters")
+                    .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+            }
+        }
     }
 
     private func switchRow(_ title: String, detail: String, isOn: Binding<Bool>) -> some View {

@@ -2,7 +2,7 @@ import { expect, it, vi } from "vitest";
 import { ACCESS_TOKEN_HEADER } from "../src/auth";
 import { ACCESS_TOKEN, createFakeGoogle } from "../test/fake-google";
 import { app, buildEnv, signIdToken } from "../test/helpers";
-import { EVAL_CASES, hasFigure, INJECTION, type EvalCase } from "./questions";
+import { EVAL_CASES, INJECTION, score, type EvalCase } from "./questions";
 
 /** T6 exit bar: at least 47 of 50 right, and every miss a clarification rather than a wrong answer */
 const PASS_MARK = 47;
@@ -37,15 +37,6 @@ async function runCase(evalCase: EvalCase, key: string): Promise<Outcome> {
   } finally {
     vi.unstubAllGlobals();
   }
-}
-
-function score(evalCase: EvalCase, answer: string, tools: string[], isClarification: boolean): { isPass: boolean; detail: string } {
-  if (evalCase.expect === "clarify") return { isPass: isClarification, detail: `clarify? ${isClarification} | ${answer}` };
-  const usedExpected = tools.some((tool) => evalCase.tools.includes(tool));
-  const usedForbidden = tools.filter((tool) => evalCase.forbiddenTools?.includes(tool));
-  const missing = evalCase.figures.filter((figure) => !hasFigure(answer, figure));
-  const isPass = usedExpected && usedForbidden.length === 0 && missing.length === 0;
-  return { isPass, detail: `tools [${tools.join(", ")}] missing [${missing.join(" | ")}] forbidden [${usedForbidden.join(", ")}] | ${answer}` };
 }
 
 it.skipIf(!apiKey)(`answers at least ${PASS_MARK} of ${EVAL_CASES.length} questions; misses ask rather than answer wrongly`, { timeout: 30 * 60_000 }, async () => {

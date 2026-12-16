@@ -2,9 +2,11 @@ import ClicksyKit
 import Foundation
 import Observation
 
-/// Voice tab modes; Full Jarvis arrives in M7
+/// Voice tab modes. Full Jarvis answers on this Mac, so while it is selected no question reaches Gemini
 enum VoiceMode: String, CaseIterable {
-    case hybrid, live
+    case hybrid, live, jarvis
+
+    static var current: VoiceMode { VoiceMode(rawValue: UserDefaults.standard.string(forKey: "voiceMode") ?? "") ?? .hybrid }
 }
 
 /// Connects the selected voice provider to the talk panel: spoken words become questions, answers are spoken back
@@ -50,7 +52,7 @@ final class VoiceController {
         precondition(VoiceMode.allCases.allSatisfy { providers[$0] != nil }, "every voice mode needs a provider")
         self.providers = providers
         self.talk = talk
-        mode = VoiceMode(rawValue: UserDefaults.standard.string(forKey: "voiceMode") ?? "") ?? .hybrid
+        mode = VoiceMode.current
         for (providerMode, provider) in providers {
             provider.onEvent = { [weak self] event in
                 guard let self, providerMode == mode else { return }

@@ -7,7 +7,7 @@ import Speech
 /// (panel closed) ends both; a session token makes any callback from an ended session a no-op
 @MainActor
 final class HybridVoiceProvider: NSObject, VoiceProvider, AVSpeechSynthesizerDelegate {
-    let modeName = "Hybrid"
+    let modeName: String
     var onEvent: ((VoiceEvent) -> Void)?
 
     private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "en-IN"))
@@ -22,7 +22,9 @@ final class HybridVoiceProvider: NSObject, VoiceProvider, AVSpeechSynthesizerDel
     /// Bumped whenever a listening session starts or the provider shuts down
     private var session = 0
 
-    override init() {
+    /// Full Jarvis listens and speaks the same way; only who answers differs (`TalkModel`)
+    init(modeName: String = "Hybrid") {
+        self.modeName = modeName
         super.init()
         synthesizer.delegate = self
     }

@@ -106,3 +106,13 @@ export function hasFigure(haystack: string, figure: string | string[]): boolean 
   const normalised = normaliseForMatch(haystack);
   return (Array.isArray(figure) ? figure : [figure]).some((form) => normalised.includes(normaliseForMatch(form)));
 }
+
+/** One answer against its case: the expected tool used, no forbidden tool, every figure present; or a question back */
+export function score(evalCase: EvalCase, answer: string, tools: string[], isClarification: boolean): { isPass: boolean; detail: string } {
+  if (evalCase.expect === "clarify") return { isPass: isClarification, detail: `clarify? ${isClarification} | ${answer}` };
+  const usedExpected = tools.some((tool) => evalCase.tools.includes(tool));
+  const usedForbidden = tools.filter((tool) => evalCase.forbiddenTools?.includes(tool));
+  const missing = evalCase.figures.filter((figure) => !hasFigure(answer, figure));
+  const isPass = usedExpected && usedForbidden.length === 0 && missing.length === 0;
+  return { isPass, detail: `tools [${tools.join(", ")}] missing [${missing.join(" | ")}] forbidden [${usedForbidden.join(", ")}] | ${answer}` };
+}

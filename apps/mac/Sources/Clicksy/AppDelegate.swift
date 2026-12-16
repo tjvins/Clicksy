@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var routine = DailyRoutine(app: model, talk: talk, openPanel: { [weak self] speak in self?.showBriefing(speak: speak) })
     private lazy var voice = VoiceController(providers: [
         .hybrid: HybridVoiceProvider(),
+        .jarvis: HybridVoiceProvider(modeName: "Full Jarvis"),
         .live: GeminiLiveVoiceProvider(tools: { [model] in model.tools }, isAudioWanted: { VoiceController.isSpokenRepliesOn }),
     ], talk: talk)
     private lazy var talkPanel = TalkPanelController(talk: talk, app: model, voice: voice, openSettings: { [weak self] in self?.showSettings() })

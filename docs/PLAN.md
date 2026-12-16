@@ -24,8 +24,8 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 | M4 | Hybrid voice, shortcut and floating widget | DONE ([archive](PLAN_ARCHIVE.md#m4---hybrid-voice-shortcut-and-floating-widget)) |
 | M5 | Briefing and reminders | DONE ([archive](PLAN_ARCHIVE.md#m5---briefing-and-reminders)) |
 | M6 | Gemini Live mode | DONE ([archive](PLAN_ARCHIVE.md#m6---gemini-live-mode)) |
-| M7 | Full Jarvis mode | TODO |
-| M8 | Privacy & Security and Account tabs | TODO |
+| M7 | Full Jarvis mode | DONE ([archive](PLAN_ARCHIVE.md#m7---full-jarvis-mode)) |
+| M8 | Privacy & Security and Account tabs | IN PROGRESS |
 | T7 | MCP server for Claude and ChatGPT | TODO |
 | M9 | AI apps card in Integrations | TODO |
 | D1 | Pilot sheets inspection and mapping specification | PARKED |
@@ -43,23 +43,6 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 
 
 
-
-## M7 - Full Jarvis mode
-
-**Goal:** a mode with no cloud AI cost
-**Depends on:** M4
-
-**Tasks**
-- [ ] Local model download with progress and disk-space check; runs the tool loop calling `/v1/tools/:name`
-- [ ] Clear note in the Voice tab about accuracy and speed
-
-**Exit criteria**
-- At least 40 of the 50 T6 evaluation questions answered correctly; wrong tool choices ask for clarification
-- No request reaches Gemini while Full Jarvis is selected (verified in Worker logs)
-
-**Result:** (filled in when DONE)
-
----
 
 ## M8 - Privacy & Security and Account tabs
 
@@ -147,7 +130,7 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 - [ ] Measure Sheets batch read latency from a Worker for the pilot sheets
 - [ ] Choose and validate Gemini text model (tool calling) and Gemini Live model; confirm paid-tier data terms; Live ephemeral token flow works
 - [ ] Apple on-device speech recognition accuracy on 30 recorded Indian English studio questions with client names and ₹ amounts
-- [ ] Choose a local model for Full Jarvis; measure tool-choice accuracy and RAM on Apple Silicon
+- [ ] Full Jarvis model is Apple Foundation Models (decided in M7); measure RAM on Apple Silicon and rerun `eval:jarvis` on the pilot Mac
 - [ ] Confirm `workers-oauth-provider` grant encryption meets ARCHITECTURE section 6
 - [ ] Manual checks from M1: template icon visible in light and dark menu bars; menu opens in under 100 ms; Launch at Login survives a logout and login
 - [ ] Account setup deferred from code phases: `wrangler login`, first `deploy:staging`, verify staging `/health` 200 and `/ready` 503 (from T1)
@@ -157,6 +140,7 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 - [ ] Mac from M3: the 10 blueprint acceptance questions (section 18.4) answered correctly in the talk panel against the pilot sheets; check the talk panel, answer cards and briefing card on screen in light and dark
 - [ ] Mac from M4: end of speech to first spoken word p95 under 3 s on the 30 questions; barge-in stops playback within 300 ms with real speech (tune the -32 dB threshold); no microphone indicator while the talk panel is closed; widget and Voice tab checked on screen in light and dark
 - [ ] Mac from M5: a real 9:00 briefing and reminder notifications against the pilot sheets; General tab checked on screen in light and dark
+- [ ] Full Jarvis from M7: staging Worker logs show no Gemini request while Full Jarvis is selected; Voice tab Full Jarvis card checked on screen in light and dark
 - [ ] Gemini Live from M6: confirm the Live model id and that the token locks prompt and tools (a client setup cannot override them); ask the 10 blueprint acceptance questions in Gemini Live mode and get the same figures as Hybrid; measure end of speech to first audio under 1.5 s (from M6)
 - [ ] Run the T6 evaluation with the Gemini key: `GEMINI_API_KEY=... pnpm --filter @clicksy/tools eval:ask` scores at least 47 of 50 and every miss is a clarification; record the score in the T6 archive entry (from T6)
 

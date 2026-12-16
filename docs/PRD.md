@@ -49,7 +49,7 @@ All "must" items ship in the first release (full MVP, decided 2026-12-15)
 ### 3.3 Voice modes - must
 The owner chooses in Settings and can switch at any time:
 - **Hybrid** (default): Mac speech recognition, cloud AI for understanding, Mac voice. Low cost
-- **Full Jarvis**: everything on the Mac, including the AI. No cloud AI cost; slower and less accurate
+- **Full Jarvis**: everything on the Mac, including the AI (Apple's on-device model; needs macOS 26+ with Apple Intelligence). No cloud AI cost; slower and less accurate
 - **Gemini Live**: cloud voice conversation. Most natural and fastest; highest cost
 - Talk by keyboard shortcut, menu bar Talk, or clicking the floating widget; interrupting Clicksy while it speaks stops it
 - Spoken replies can be turned off (text only)

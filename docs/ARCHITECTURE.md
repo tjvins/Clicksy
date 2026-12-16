@@ -13,7 +13,7 @@ The original blueprint in [ref/](../ref/Panda-Studio-AI-Engineering-Development-
 | Talk shortcut | Carbon `RegisterEventHotKey` | Works inside the sandbox, no Accessibility permission |
 | Speech to text (Hybrid, Full Jarvis) | Apple Speech framework, on-device, en-IN | No cost, no audio leaves the Mac |
 | Text to speech (Hybrid, Full Jarvis) | `AVSpeechSynthesizer` | No cost; cloud voice can be added later |
-| Local AI (Full Jarvis) | On-device model through MLX Swift or llama.cpp; model chosen in phase S1 | Zero cloud AI cost |
+| Local AI (Full Jarvis) | Apple Foundation Models (on-device system model, macOS 26+ with Apple Intelligence), weak-linked so the app still runs on macOS 14 | Zero cloud AI cost; no model to download, sign or embed (decided 2026-12-16) |
 | Cloud AI | Gemini Flash (text, tool calling) for Hybrid; Gemini Live for Live mode; exact model ids validated in S1 | Decided in blueprint and conversation |
 | Google sign-in | Google OAuth with PKCE through `ASWebAuthenticationSession` | Browser sign-in, no password in Clicksy |
 | File picking | Google Picker (`drive.file` access) | Clicksy can open only files the owner picks |
@@ -144,7 +144,7 @@ Built in T5 and T6 (`studio-core/src/tools`). Rules for every tool:
 ### 4.2 Voice provider interface
 One interface (connect, sendAudio, sendText, sendToolResult, onTranscript, onAudio, onToolCall, interrupt, disconnect) with three adapters:
 - **Hybrid:** on-device speech to text, then `/v1/ask`, then `AVSpeechSynthesizer`
-- **Full Jarvis:** on-device speech to text, local model runs the tool loop calling `/v1/tools/:name`, then `AVSpeechSynthesizer`
+- **Full Jarvis:** the Hybrid microphone and voice (`HybridVoiceProvider` named "Full Jarvis"); `TalkModel` sends typed and spoken questions to `JarvisAssistant` instead of `/v1/ask`, and never falls back to it. `/v1/jarvis/session` returns the `/v1/ask` rules plus a short tool-routing guide, a fence nonce and the 20 tool declarations (the Worker calls no AI). The Mac turns each JSON Schema into a Foundation Models `DynamicGenerationSchema`; the model's tool calls go to `/v1/tools/:name` with the nonce, so it sees the same fenced rupee view (`modelResult`) and the cards keep paise. At most 10 tool runs per question; only declared, plain-letter names are called; a fenced result over 6,000 characters is refused, never cut. Offline, not connected and mapping errors surface as the owner-facing error. The Voice tab shows model readiness (macOS downloads the model; under 7 GB free is reported) and an accuracy note. Evaluation: `pnpm --filter @clicksy/tools eval:jarvis` serves the fixture Worker locally and asks the 50 T6 questions through `JarvisAssistant` (pass mark 40, and no Gemini call)
 - **Gemini Live:** Mac connects to Gemini Live with a short-lived token from `/v1/live/token`; tool calls go to `/v1/tools/:name`; input and output transcription turned on. The token is single use, expires in 10 minutes and must open a session within 1 minute; the model (`gemini-2.5-flash-native-audio-preview-09-2025`, confirmed in S1), Clicksy's system instruction (the `/v1/ask` rules plus voice rules) and the 20 tool declarations are locked into it by the Worker, and the Mac's setup names only the model. The response also carries the session's fence nonce: Live tool calls send it as `X-Clicksy-Live-Nonce` (32 hex characters, anything else is 400), and the reply adds `modelResult`, the fenced rupee view the Mac passes to Gemini unchanged (the paise `result` stays for cards; `modelResult` is never cached). Tool names from the model must be plain letters before the Mac calls them. The Mac uses echo cancellation and refuses Live where it is unavailable; Gemini's own voice activity detection ends turns and handles barge-in. A Gemini token is refused by every Clicksy route (it is not a Google token)
 Every adapter emits user and assistant transcript events
 
@@ -158,6 +158,7 @@ Write tools (record payment, update stage) return a proposed change; the owner c
 | `POST /v1/ask` | Text question plus recent turns, returns answer, cards, sources | Google ID token + access token |
 | `POST /v1/tools/:name` | Run one tool | Same |
 | `POST /v1/mapping/suggest` | Suggest mapping for picked sheets (`{ spreadsheetIds }`, max 10; first 10 rows of up to 30 tabs each; returns header row, headers, structure hash and up to 3 entity candidates per tab, each with its suggested columns and every `fields` entry (name, required, type) for the review screen, plus `tabCount`) | Same |
+| `POST /v1/jarvis/session` | Full Jarvis: `{ instructions, nonce, tools: [{ name, description, parameters }] }` for the on-device model; no AI call | Same |
 | `POST /v1/live/token` | Single-use Gemini Live token (10 min) with prompt and tools locked in; returns `{ token, model, expiresAt, nonce }` | Same |
 | `/mcp` | MCP endpoint (streamable HTTP) | Clicksy OAuth access token |
 | `/authorize`, `/token`, `/register` | OAuth for MCP clients, sign-in delegated to Google | Public, rate limited |
@@ -179,7 +180,7 @@ Write tools (record payment, update stage) return a proposed change; the owner c
 - **Tokens:** Keychain on the Mac; MCP grants encrypted in KV with token-derived keys; short-lived access tokens; "Sign out everywhere" revokes the Google grant and all MCP grants
 - **Input validation:** Zod at every Worker boundary; tool inputs validated before execution
 - **AI safety:** narrow typed tools, no free-form query or file tool; sheet text is passed as data and fenced, never as instructions; the AI never chooses the studio
-- **Rate limits:** per Google account on `/v1/ask`, `/v1/live/token`, `/v1/tools` and `/v1/mapping` (120 a minute), OAuth routes and MCP
+- **Rate limits:** per Google account on `/v1/ask`, `/v1/live/token`, `/v1/tools`, `/v1/mapping` and `/v1/jarvis/session` (120 a minute), OAuth routes and MCP
 - **Mac app:** sandboxed, hardened runtime, microphone used only while talking, visible listening indicator, Touch ID / idle lock through LocalAuthentication
 - **Privacy:** no audio stored; conversation retention user-set; logs (and Sentry, when added in Q99) scrub tokens, names, phones and amounts
 - **Activity log limits:** the owner can edit their own activity sheet, so it is a transparency log, not tamper-proof (accepted)
@@ -220,6 +221,7 @@ Rules: read each spreadsheet with one batched call; read only mapped tabs and co
 | 2026-12-16 | Message drafts are templates filled by studio-core, not AI-written | Amounts in a message a client receives must come from the rules |
 | 2026-12-16 | The model is shown money as ₹ text, the app gets paise | The model never divides or adds to present a figure |
 | 2026-12-16 | Mac app built with Swift Package Manager and Command Line Tools, no Xcode; distributed as a notarized Developer ID DMG, not TestFlight or the App Store; bundle id `com.clicksy.mac`, macOS 14+ | User decision; no TestFlight, so Xcode is not required. Sandbox kept |
+| 2026-12-16 | Full Jarvis uses Apple Foundation Models, not MLX or llama.cpp | MLX needs the Metal compiler (Xcode); llama.cpp adds a 2 GB download and a third-party binary. macOS manages the model, so "download with progress" became a readiness state |
 | 2026-12-15 | Platform superadmin: not applicable; abuse handled by a Google account denylist in Worker config | No user store exists |
 | 2026-12-15 | Tenant management: a studio is the owner's Google account; suspend = denylist; no rename/create screens | No tenant store exists |
 | 2026-12-15 | First-user bootstrap and break-glass reset: not applicable | Google sign-in, no accounts to seed |
