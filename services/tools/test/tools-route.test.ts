@@ -1,7 +1,7 @@
 import { TOOLS } from "@clicksy/studio-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ACCESS_TOKEN_HEADER } from "../src/auth";
-import { ACCESS_TOKEN, createFakeGoogle, FIXTURE_TABS, SPREADSHEET, type FakeGoogle } from "./fake-google";
+import { ACCESS_TOKEN, buildMappingProfile, createFakeGoogle, FIXTURE_TABS, SPREADSHEET, type FakeGoogle } from "./fake-google";
 import { app, buildEnv, signIdToken } from "./helpers";
 
 const TOOL_INPUTS: Record<string, object> = {
@@ -55,6 +55,14 @@ describe("POST /v1/tools/:name against the fixture sheets", () => {
     const { body } = await call("/v1/tools/getPendingPayments");
     expect(body.result).toMatchObject({ totalOutstanding: 2_20_000_00, bookings: [{ bookingRef: "BK-2", balance: 1_60_000_00 }, { bookingRef: "BK-1", balance: 60_000_00 }] });
     expect(body.warnings).toEqual(expect.arrayContaining([expect.stringMatching(/1 row\(s\) in Payments could not be read/)]));
+  });
+
+  it("names sources and warnings by spreadsheet title, not the tab name", async () => {
+    const profile = await buildMappingProfile();
+    google.mapping = JSON.stringify({ ...profile, sheets: profile.sheets.map((tab) => ({ ...tab, spreadsheetTitle: "Studio 2026" })) });
+    const { body } = await call("/v1/tools/getPendingPayments");
+    expect(body.warnings).toEqual(expect.arrayContaining([expect.stringMatching(/1 row\(s\) in Studio 2026 › Payments could not be read/)]));
+    expect(body.source).toEqual(expect.arrayContaining([{ spreadsheetId: SPREADSHEET, tab: "Payments", name: "Studio 2026 › Payments" }]));
   });
 
   it("returns an ambiguity listing both clients who share a name", async () => {
@@ -111,6 +119,13 @@ describe("review regressions", () => {
     const { status, body } = await call("/v1/tools/getTodaySchedule");
     expect(status).toBe(503);
     expect(body).toMatchObject({ error: { code: "GOOGLE_BUSY" } });
+  });
+
+  it("reports a Sheets API switched off in the Cloud project as setup, not as a sheet to pick again", async () => {
+    google.batchGetFailure = new Response(JSON.stringify({ error: { status: "PERMISSION_DENIED", details: [{ reason: "SERVICE_DISABLED" }] } }), { status: 403 });
+    const { status, body } = await call("/v1/tools/getTodaySchedule");
+    expect(status).toBe(503);
+    expect(body).toMatchObject({ error: { code: "GOOGLE_API_DISABLED" } });
   });
 
   it("still reports a real permission refusal as a sheet to pick again", async () => {
@@ -198,7 +213,7 @@ describe("POST /v1/mapping/suggest", () => {
     const [sheet] = body.spreadsheets as { tabs: { tab: string; candidates: { entity: string; fields: { field: string; required: boolean; type: string }[] }[] }[] }[];
     const payment = sheet?.tabs.find((tab) => tab.tab === "Payments")?.candidates.find((candidate) => candidate.entity === "Payment");
     expect(payment?.fields).toContainEqual({ field: "amount", required: true, type: "money" });
-    expect(payment?.fields).toContainEqual({ field: "status", required: false, type: "status" });
+    expect(payment?.fields).toContainEqual({ field: "status", required: false, type: "status", meanings: ["received", "pending", "failed", "reversed", "refunded"] });
   });
 
   it("refuses a file id that is not a Picker id", async () => {

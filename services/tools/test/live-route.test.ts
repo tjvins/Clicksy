@@ -41,7 +41,7 @@ type TokenRequest = {
   uses: number;
   expireTime: string;
   newSessionExpireTime: string;
-  bidiGenerateContentSetup: { setup: { model: string; systemInstruction: { parts: { text: string }[] }; tools: { functionDeclarations: unknown[] }[]; inputAudioTranscription?: object; outputAudioTranscription?: object } };
+  bidiGenerateContentSetup: { setup?: unknown; model: string; systemInstruction: { parts: { text: string }[] }; tools: { functionDeclarations: unknown[] }[]; inputAudioTranscription?: object; outputAudioTranscription?: object };
 };
 
 describe("POST /v1/live/token", () => {
@@ -61,7 +61,8 @@ describe("POST /v1/live/token", () => {
 
   it("locks the Clicksy prompt, the 20 tools and both transcriptions into the token", async () => {
     const { body } = await post("/v1/live/token", await signedIn());
-    const setup = (google.geminiRequests[0] as unknown as TokenRequest).bidiGenerateContentSetup.setup;
+    const setup = (google.geminiRequests[0] as unknown as TokenRequest).bidiGenerateContentSetup;
+    expect(setup.setup).toBeUndefined();
     expect(setup.model).toBe(`models/${LIVE_MODEL}`);
     expect(setup.tools[0]?.functionDeclarations).toHaveLength(20);
     expect(setup.inputAudioTranscription).toEqual({});

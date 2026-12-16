@@ -3,8 +3,14 @@ import { AppError } from "./errors";
 import { writeLog } from "./log";
 
 /** Text model for Hybrid and typed questions; S1 confirms the id and latency against the budget */
-const MODEL = "gemini-2.5-flash";
+const MODEL = "gemini-3.8-flash";
 const ENDPOINT = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`;
+
+/** Gemini's status word and message (model or setup problems, never studio data), capped for the log */
+export async function readGeminiError(res: Response): Promise<string> {
+  const body = (await res.json().catch(() => null)) as { error?: { status?: string; message?: string } } | null;
+  return `${body?.error?.status ?? ""} ${body?.error?.message ?? ""}`.trim().slice(0, 200);
+}
 
 export type GeminiPart =
   | { text: string; thoughtSignature?: string }
@@ -19,9 +25,52 @@ const responseSchema = z.object({
     .default([]),
 });
 
+const SLOW = () => new AppError(503, "AI_BUSY", "The AI service is slow right now. Try again in a minute");
+
+// A hung Gemini call must end before the Mac app's own wait does, so the owner gets this message, not "offline"
+async function callGemini(init: RequestInit, signal: AbortSignal): Promise<Response> {
+  try {
+    return await fetch(ENDPOINT, { ...init, signal });
+  } catch (error) {
+    if (signal.aborted) {
+      writeLog("warn", "gemini timed out", {});
+      throw SLOW();
+    }
+    throw error;
+  }
+}
+
+/** One JSON answer shaped by `schema` (structured output). The caller validates it: the schema guides, it does not guarantee */
+export async function generateJson(apiKey: string, request: { system: string; text: string; schema: unknown; signal: AbortSignal }): Promise<unknown> {
+  const res = await callGemini({
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: request.system }] },
+      contents: [{ role: "user", parts: [{ text: request.text }] }],
+      generationConfig: { temperature: 0, responseMimeType: "application/json", responseJsonSchema: request.schema },
+    }),
+  }, request.signal);
+  if (!res.ok) {
+    writeLog("warn", "gemini refused", { geminiStatus: res.status, geminiError: await readGeminiError(res) });
+    if (res.status === 429 || res.status === 503) throw new AppError(503, "AI_BUSY", "The AI service is busy. Try again in a minute");
+    throw new AppError(502, "AI_UNAVAILABLE", "The AI service did not answer. Try again");
+  }
+  const parsed = responseSchema.safeParse(await res.json());
+  const parts = parsed.success ? (parsed.data.candidates[0]?.content?.parts ?? []) : [];
+  const text = parts.flatMap((part) => (typeof part.text === "string" && part.thought !== true ? [part.text] : [])).join("");
+  try {
+    return JSON.parse(text);
+  } catch {
+    // A cut-off or non-JSON answer is the same failure for the caller as no answer
+    writeLog("warn", "gemini returned no JSON", { finishReason: parsed.success ? (parsed.data.candidates[0]?.finishReason ?? "none") : "unparsed", length: text.length });
+    throw new AppError(502, "AI_NO_ANSWER", "The AI service did not answer. Try again");
+  }
+}
+
 /** One model turn. Parts are passed back to Gemini unchanged on the next turn, thought signatures included */
-export async function generateContent(apiKey: string, request: { system: string; contents: GeminiContent[]; tools: FunctionDeclaration[] }): Promise<GeminiContent> {
-  const res = await fetch(ENDPOINT, {
+export async function generateContent(apiKey: string, request: { system: string; contents: GeminiContent[]; tools: FunctionDeclaration[]; signal: AbortSignal }): Promise<GeminiContent> {
+  const res = await callGemini({
     method: "POST",
     headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
     body: JSON.stringify({
@@ -31,9 +80,9 @@ export async function generateContent(apiKey: string, request: { system: string;
       toolConfig: { functionCallingConfig: { mode: "AUTO" } },
       generationConfig: { temperature: 0, thinkingConfig: { thinkingBudget: 0 } },
     }),
-  });
+  }, request.signal);
   if (!res.ok) {
-    writeLog("warn", "gemini refused", { geminiStatus: res.status });
+    writeLog("warn", "gemini refused", { geminiStatus: res.status, geminiError: await readGeminiError(res) });
     if (res.status === 429 || res.status === 503) throw new AppError(503, "AI_BUSY", "The AI service is busy. Try again in a minute");
     throw new AppError(502, "AI_UNAVAILABLE", "The AI service did not answer. Try again");
   }

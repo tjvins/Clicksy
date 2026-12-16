@@ -9,6 +9,7 @@ import { writeLog } from "./log";
 import { jarvisRoute } from "./jarvis-route";
 import { liveRoute } from "./live-route";
 import { mappingRoute } from "./mapping-route";
+import { pickerRoute } from "./picker-page";
 import { buildOAuthRoutes } from "./oauth";
 import { signOutRoute } from "./revocation";
 import { toolsRoute } from "./tools-route";
@@ -46,11 +47,14 @@ export function buildApp(getGoogleKey: JWTVerifyGetKey) {
     return c.json({ status: "ready" });
   });
 
+  app.route("/picker", pickerRoute);
+
   app.use("/v1/*", requireGoogleUser(getGoogleKey));
   app.use("/v1/ask", limitPerStudio("ASK_RATE_LIMITER"));
   app.use("/v1/live/token", limitPerStudio("LIVE_TOKEN_RATE_LIMITER"));
   app.use("/v1/tools/*", limitPerStudio("TOOLS_RATE_LIMITER"));
-  app.use("/v1/mapping/*", limitPerStudio("TOOLS_RATE_LIMITER"));
+  // Setup asks Gemini to recognise the sheets, so it shares the AI limit with /v1/ask
+  app.use("/v1/mapping/*", limitPerStudio("ASK_RATE_LIMITER"));
   app.use("/v1/jarvis/session", limitPerStudio("TOOLS_RATE_LIMITER"));
   app.use("/v1/account/sign-out-everywhere", limitPerStudio("TOOLS_RATE_LIMITER"));
   app.use("/v1/account/ai-apps/*", limitPerStudio("TOOLS_RATE_LIMITER"));

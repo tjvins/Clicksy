@@ -17,18 +17,24 @@ async function callGoogle({ token, url, init, notFound }: GoogleCall): Promise<R
   const res = await fetch(url, { ...init, headers: { ...init?.headers, Authorization: `Bearer ${token}` } });
   if (res.ok) return res;
   const path = new URL(url).pathname;
-  writeLog("warn", "google api refused", { googleStatus: res.status, path });
+  const reasons = await readErrorReasons(res);
+  // Google's status words and reasons (PERMISSION_DENIED, SERVICE_DISABLED, ...) say why without carrying studio data
+  writeLog("warn", "google api refused", { googleStatus: res.status, path, googleReasons: reasons.join(",") });
   if (res.status === 401) throw new AppError(401, "GOOGLE_TOKEN_INVALID", "Your Google access has expired. Sign in again");
-  if (res.status === 429 || (res.status === 403 && (await isRateLimited(res)))) throw new AppError(503, "GOOGLE_BUSY", "Google is busy right now. Try again in a minute");
+  if (res.status === 429 || (res.status === 403 && reasons.some((reason) => /ratelimit|quota|resource_exhausted/i.test(reason)))) {
+    throw new AppError(503, "GOOGLE_BUSY", "Google is busy right now. Try again in a minute");
+  }
+  // An API switched off in the Cloud project is the operator's setup, not the owner's sheet, so never "pick it again"
+  if (res.status === 403 && reasons.includes("SERVICE_DISABLED")) throw new AppError(503, "GOOGLE_API_DISABLED", "Clicksy's Google setup is not finished. Try again later");
   if ((res.status === 403 || res.status === 404) && notFound) throw notFound;
   throw new Error(`google api ${path} returned ${res.status}`);
 }
 
 // Google answers quota and rate limits with 403 too; those mean "try later", not "pick the sheet again"
-async function isRateLimited(res: Response): Promise<boolean> {
-  const body = (await res.json().catch(() => null)) as { error?: { status?: string; errors?: { reason?: string }[] } } | null;
-  const reasons = [body?.error?.status ?? "", ...(body?.error?.errors ?? []).map((error) => error.reason ?? "")];
-  return reasons.some((reason) => /ratelimit|quota|resource_exhausted/i.test(reason));
+async function readErrorReasons(res: Response): Promise<string[]> {
+  const body = (await res.json().catch(() => null)) as { error?: { status?: string; errors?: { reason?: string }[]; details?: { reason?: string }[] } } | null;
+  return [body?.error?.status, ...(body?.error?.errors ?? []).map((e) => e.reason), ...(body?.error?.details ?? []).map((d) => d.reason)]
+    .filter((reason): reason is string => typeof reason === "string" && /^[A-Za-z_]{1,64}$/.test(reason));
 }
 
 async function readJson<T>(res: Response): Promise<T> {

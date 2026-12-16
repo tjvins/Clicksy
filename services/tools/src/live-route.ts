@@ -1,3 +1,4 @@
+import { readGeminiError } from "./gemini";
 import { todayInTimeZone } from "@clicksy/studio-core";
 import { Hono } from "hono";
 import { buildSystemInstruction } from "./ask-prompt";
@@ -42,20 +43,20 @@ liveRoute.post("/", async (c) => {
       uses: 1,
       expireTime: expiresAt,
       newSessionExpireTime: new Date(now + CONNECT_WINDOW_MS).toISOString(),
+      // The setup fields sit directly here (no "setup" wrapper; Google refuses one with INVALID_ARGUMENT, found in S1).
+      // With no fieldMask, every field set here is locked into the token
       bidiGenerateContentSetup: {
-        setup: {
-          model: `models/${LIVE_MODEL}`,
-          systemInstruction: { parts: [{ text: system }] },
-          tools: [{ functionDeclarations: FUNCTION_DECLARATIONS }],
-          generationConfig: { responseModalities: ["AUDIO"], temperature: 0 },
-          inputAudioTranscription: {},
-          outputAudioTranscription: {},
-        },
+        model: `models/${LIVE_MODEL}`,
+        systemInstruction: { parts: [{ text: system }] },
+        tools: [{ functionDeclarations: FUNCTION_DECLARATIONS }],
+        generationConfig: { responseModalities: ["AUDIO"], temperature: 0 },
+        inputAudioTranscription: {},
+        outputAudioTranscription: {},
       },
     }),
   });
   if (!res.ok) {
-    writeLog("warn", "gemini live token refused", { correlationId: c.get("correlationId"), geminiStatus: res.status });
+    writeLog("warn", "gemini live token refused", { correlationId: c.get("correlationId"), geminiStatus: res.status, geminiError: await readGeminiError(res) });
     if (res.status === 429 || res.status === 503) throw new AppError(503, "AI_BUSY", "The AI service is busy. Try again in a minute");
     throw new AppError(502, "AI_UNAVAILABLE", "Gemini Live did not start. Try again or switch to Hybrid");
   }

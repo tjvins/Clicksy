@@ -39,6 +39,19 @@ function functionResponses(request: GeminiRequest | undefined) {
 }
 
 describe("POST /v1/ask", () => {
+  it("ends a hung Gemini call before the Mac stops waiting, as busy and never as offline", async () => {
+    vi.spyOn(AbortSignal, "timeout").mockImplementation(() => AbortSignal.abort());
+    vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+      const isGemini = new URL(input instanceof Request ? input.url : String(input)).hostname === "generativelanguage.googleapis.com";
+      if (isGemini && init?.signal?.aborted) throw new DOMException("The operation was aborted", "AbortError");
+      return google.fetch(input, init);
+    });
+    const { status, body } = await ask({ question: "Who owes me money?" });
+    vi.restoreAllMocks();
+    expect(status).toBe(503);
+    expect(body.error).toMatchObject({ code: "AI_BUSY" });
+  });
+
   it("runs the tool the model picks and answers with cards and sources", async () => {
     google.gemini = [replyCall("getPendingPayments"), replyText("₹2,20,000 is pending across 2 bookings.")];
     const { status, body } = await ask({ question: "Who owes me money?" });

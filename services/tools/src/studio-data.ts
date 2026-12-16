@@ -5,6 +5,7 @@ import {
   createStudioData,
   mappingProfileSchema,
   normaliseTab,
+  tabLabel,
   type EntityName,
   type MappingProfile,
   type StudioData,
@@ -45,17 +46,17 @@ export async function loadStudioData(token: string, profile: MappingProfile, ent
     }),
   );
   const data = createStudioData();
-  for (const { tab, rows } of reads.flat()) await addTab(data, tab, rows);
+  for (const { tab, rows } of reads.flat()) await addTab(data, tab, tabLabel(tab, profile.sheets), rows);
   return data;
 }
 
-async function addTab(data: StudioData, tab: TabMapping, rows: Parameters<typeof normaliseTab>[0]): Promise<void> {
+async function addTab(data: StudioData, tab: TabMapping, name: string, rows: Parameters<typeof normaliseTab>[0]): Promise<void> {
   // A cut-off read would under-count money, so an oversized tab stops the answer instead
-  if (rows.length > MAX_TAB_ROWS) throw new AppError(422, "TAB_TOO_LARGE", `The tab ${tab.tab} has more than 10,000 rows. Move older rows to an archive tab`);
+  if (rows.length > MAX_TAB_ROWS) throw new AppError(422, "TAB_TOO_LARGE", `${name} has more than 10,000 rows. Move older rows to an archive tab`);
   const structure = await checkStructure(tab, rows[tab.headerRow - 1] ?? []);
   if (structure.status === "needs_remap") {
-    addRemapNeeded(data, tab, structure.missingHeaders, structure.duplicateHeaders);
+    addRemapNeeded(data, tab, name, structure.missingHeaders, structure.duplicateHeaders);
     return;
   }
-  addNormalisedTab(data, tab, normaliseTab(rows, tab));
+  addNormalisedTab(data, tab, name, normaliseTab(rows, tab));
 }

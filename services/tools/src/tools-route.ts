@@ -50,7 +50,7 @@ export async function runStudioTool(token: string, tool: Tool, input: unknown) {
   const syncedAt = new Date();
   const run = runTool(tool, data, input, { today: todayInTimeZone(profile.timezone, syncedAt) });
   const warnings = [...run.warnings, ...describeRejectedRows(data.quality)];
-  return { tool: tool.name, result: run.result, source: data.sources.map(({ spreadsheetId, tab }) => ({ spreadsheetId, tab })), syncedAt: syncedAt.toISOString(), warnings };
+  return { tool: tool.name, result: run.result, source: data.sources.map(({ spreadsheetId, tab, name }) => ({ spreadsheetId, tab, name })), syncedAt: syncedAt.toISOString(), warnings };
 }
 
 // An empty body means "no arguments"; anything else must be JSON
@@ -69,10 +69,10 @@ export function describeIssues(error: z.ZodError): string {
   return error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`).join("; ").slice(0, 300);
 }
 
-export function describeRejectedRows(quality: { tab: string; issues: { kind: string }[] }[]): string[] {
-  return quality.flatMap(({ tab, issues }) => {
+export function describeRejectedRows(quality: { name: string; issues: { kind: string }[] }[]): string[] {
+  return quality.flatMap(({ name, issues }) => {
     const count = issues.filter((issue) => issue.kind === "rejected_row").length;
-    return count > 0 ? [`${count} row(s) in ${tab} could not be read and are left out; see the data-quality report`] : [];
+    return count > 0 ? [`${count} row(s) in ${name} could not be read and are left out; see the data-quality report`] : [];
   });
 }
 
