@@ -3,7 +3,8 @@ import { describeCell, failed, parsed, type Cell, type ParseResult } from "./she
 // Studio status words mapped to the canonical values business rules use; unknown words are rejected, never guessed
 export const STATUS_SETS = {
   payment: {
-    received: ["received", "paid", "cleared", "done", "success", "successful", "credited", "completed"],
+    // A part payment is money that arrived (owner decision, S1 2026-12-16); the booking balance shows what is left
+    received: ["received", "paid", "cleared", "done", "success", "successful", "credited", "completed", "partial", "partially paid", "part paid", "part payment"],
     pending: ["pending", "due", "unpaid", "awaiting", "not paid"],
     failed: ["failed", "bounced", "declined", "rejected"],
     reversed: ["reversed", "chargeback", "charge back", "charged back"],
@@ -40,12 +41,26 @@ export function normaliseStatusWord(word: string): string {
   return word.toLowerCase().replace(/[-_]+/g, " ").replace(/[^a-z ]/g, "").replace(/\s+/g, " ").trim();
 }
 
-// Sheets checkbox cells arrive as booleans; they read as "yes" and "no"
-export function parseStatus(cell: Cell, setName: StatusSetName): ParseResult<string> {
-  if (typeof cell === "boolean") return parseStatus(cell ? "yes" : "no", setName);
+// Sheets checkbox cells arrive as booleans; they read as "yes" and "no". The owner's confirmed words (from the mapping)
+// are checked first, so a studio's own vocabulary wins over the built-in one
+export function parseStatus(cell: Cell, setName: StatusSetName, ownerWords: Readonly<Record<string, string>> = {}): ParseResult<string> {
+  if (typeof cell === "boolean") return parseStatus(cell ? "yes" : "no", setName, ownerWords);
   if (typeof cell !== "string") return failed(`${describeCell(cell)} is not a ${setName} status`);
   const word = normaliseStatusWord(cell);
+  const owned = Object.hasOwn(ownerWords, word) ? ownerWords[word] : undefined;
+  if (owned !== undefined) return parsed(owned);
   const entry = Object.entries(STATUS_SETS[setName]).find(([, words]) => (words as readonly string[]).includes(word));
-  if (!entry) return failed(`${describeCell(cell)} is not a known ${setName} status`);
-  return parsed(entry[0]);
+  if (entry) return parsed(entry[0]);
+  const phrased = setName === "payment" ? undefined : meaningInPhrase(word, setName);
+  return phrased ? parsed(phrased) : failed(`${describeCell(cell)} is not a known ${setName} status`);
+}
+
+// "Cancelled by client" or "booking confirmed" hold a known word; used only when every word found means the same thing.
+// Never for payments, where a wrong reading moves money
+function meaningInPhrase(phrase: string, setName: StatusSetName): string | undefined {
+  const padded = ` ${phrase} `;
+  const meanings = new Set(Object.entries(STATUS_SETS[setName])
+    .filter(([, words]) => (words as readonly string[]).some((known) => padded.includes(` ${known} `)))
+    .map(([meaning]) => meaning));
+  return meanings.size === 1 ? [...meanings][0] : undefined;
 }

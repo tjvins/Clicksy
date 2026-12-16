@@ -22,6 +22,8 @@ describe("parsePhone", () => {
 describe("parseStatus", () => {
   it.each([
     ["Paid", "payment", "received"],
+    ["Partial", "payment", "received"],
+    ["Part paid", "payment", "received"],
     ["BOUNCED", "payment", "failed"],
     ["charge-back", "payment", "reversed"],
     ["Refunded", "payment", "refunded"],

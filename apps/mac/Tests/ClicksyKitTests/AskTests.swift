@@ -17,6 +17,17 @@ private func card(_ tool: String, _ result: JSONValue, tab: String = "Payments",
 }
 
 @Suite struct CardPresenterTests {
+    @Test func saysSoWhenAWeekHasNoShoots() {
+        let display = CardPresenter.present(card("getUpcomingBookings", .object(["kind": .string("ok"), "from": .string("2026-12-16"), "events": .array([])])))
+        #expect(display.message == "No shoots in this period")
+    }
+
+    @Test func namesTheSpreadsheetNotItsSheet1Tab() {
+        let source = SheetSource(spreadsheetId: "s1", tab: "Sheet1", name: "Booking Register")
+        let display = CardPresenter.present(AnswerCard(tool: "getUpcomingBookings", result: .object(["kind": .string("ok"), "events": .array([])]), source: [source], warnings: []))
+        #expect(display.sourceTabs == ["Booking Register"])
+    }
+
     @Test func showsMoneyFiguresAndOneLinePerRecord() {
         let display = CardPresenter.present(card("getOverduePayments", .object([
             "kind": .string("ok"), "totalOverdue": .number(16_000_000),
@@ -66,11 +77,6 @@ private func card(_ tool: String, _ result: JSONValue, tab: String = "Payments",
         #expect(display.moreCount == 3)
         #expect(display.items.first == "Client 1 · 11 Dec 2026")
     }
-
-    @Test func keepsWarningsForIncompleteData() {
-        let display = CardPresenter.present(card("getPendingPayments", .object(["kind": .string("ok")]), warnings: ["2 row(s) in Payments could not be read"]))
-        #expect(display.warnings == ["2 row(s) in Payments could not be read"])
-    }
 }
 
 @Suite struct ConversationTests {
@@ -105,12 +111,16 @@ private func card(_ tool: String, _ result: JSONValue, tab: String = "Payments",
         return (EncryptedCache(file: file, keychain: keychain), file, keychain)
     }
 
-    private let sample: CachedState = {
-        var conversation = Conversation()
-        conversation.append(.init(role: .user, text: "Who owes money?"))
-        conversation.append(.init(role: .assistant, text: "Rahul Verma owes ₹1,60,000", syncedAt: Date(timeIntervalSince1970: 1_797_391_800)))
-        return CachedState(conversation: conversation)
-    }()
+    private let sample = CachedState(briefing: ToolResponse(tool: "getDailyBriefing", result: .object(["overdue": .string("Rahul Verma owes ₹1,60,000")]),
+                                                            source: [], syncedAt: Date(timeIntervalSince1970: 1_797_391_800), warnings: []))
+
+    // Caches written before S1 also held the conversation; loading one must bring back the briefing and no old questions
+    @Test func loadsALegacyCacheWithoutItsConversation() throws {
+        let legacy = Data(#"{"conversation":{"entries":[{"id":"7C1B2C1E-0000-4000-8000-000000000001","role":"user","text":"Who owes money?","cards":[]}]}}"#.utf8)
+        let state = try JSONDecoder().decode(CachedState.self, from: legacy)
+        #expect(state == CachedState())
+        #expect(String(decoding: try JSONEncoder().encode(state), as: UTF8.self).contains("conversation") == false)
+    }
 
     @Test func roundTripsAndStoresNoPlainText() throws {
         let (cache, file, _) = makeCache()
@@ -171,20 +181,30 @@ private func card(_ tool: String, _ result: JSONValue, tab: String = "Payments",
 
     private func section(_ title: String) -> BriefingDisplay.Section? { display.sections.first { $0.title == title } }
 
-    @Test func listsTheShootsDuesAndApprovalsInTheFixture() {
+    @Test func listsTheShootsAndDuesInTheFixture() {
         #expect(display.date == "16 Dec 2026")
-        #expect(section("Today's shoots")?.lines == ["Anita Rao · Wedding · 09:00 · Leela Palace · Karthik"])
-        #expect(section("Tomorrow's shoots")?.lines == ["Rahul Verma · Reception · no crew"])
+        #expect(section("Upcoming shoots")?.lines == ["16 Dec 2026 · Wedding · Anita Rao", "17 Dec 2026 · Reception · Rahul Verma"])
         #expect(section("Payments due in 7 days")?.total == "₹50,000")
         #expect(section("Payments due in 7 days")?.lines == ["Anita Rao · Event day · ₹50,000 · due 18 Dec 2026"])
         #expect(section("Overdue payments")?.lines == ["Rahul Verma · ₹1,60,000 overdue"])
-        #expect(section("Albums waiting for approval")?.lines == ["Meera Iyer · waiting 21 days"])
-        #expect(section("Clashes and unstaffed shoots")?.lines == ["17 Dec 2026 · Rahul Verma has no crew"])
+        #expect(display.sections.map(\.title) == ["Upcoming shoots", "Payments due in 7 days", "Overdue payments", "Deliveries at risk"])
+    }
+
+    @Test func marksATentativeShoot() {
+        let shoot = JSONValue.object(["clientName": .string("Priya Deshmukh"), "date": .string("2026-12-17"), "type": .string("Birthday"),
+                                      "bookingStatus": .string("tentative")])
+        #expect(BriefingPresenter.shootLine(shoot) == "17 Dec 2026 · Birthday · Priya Deshmukh · tentative")
+    }
+
+    @Test func leavesOutTheEventWhenAShootHasNone() {
+        let shoot = JSONValue.object(["clientName": .string("TechNova Corp Event"), "date": .string("2026-12-18"), "type": .null])
+        #expect(BriefingPresenter.shootLine(shoot) == "18 Dec 2026 · TechNova Corp Event")
     }
 
     @Test func tellsNothingDueApartFromNoRecords() {
         #expect(section("Deliveries at risk")?.note == "No deliveries at risk")
-        #expect(section("Quote follow-ups")?.note == "No enquiries sheet mapped")
+        let noSchedule = BriefingPresenter.present(.object(["date": .string("2026-12-16"), "upcomingShoots": .null]))
+        #expect(noSchedule.sections.first?.note == "No schedule sheet mapped")
     }
 
     @Test func speaksOnlySectionsWithSomethingInThem() {

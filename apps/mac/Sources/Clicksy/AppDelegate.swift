@@ -21,8 +21,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var widgetObserver: NSObjectProtocol?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // The microphone is used only while the panel is open
-        talkPanel.onClose = { [weak self] in self?.voice.shutdown() }
+        // The microphone is used only while the panel is open; each opening starts a fresh conversation (owner decision, S1)
+        talkPanel.onClose = { [weak self] in
+            self?.voice.shutdown()
+            self?.talk.clearHistory()
+        }
         hotKey = HotKey { [weak self] in self?.talkByVoice() }
         updateWidget()
         widgetObserver = NotificationCenter.default.addObserver(forName: WidgetPreference.changed, object: nil, queue: .main) { [weak self] _ in
@@ -39,7 +42,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         routine.start()
         lock.onLock = { [weak self] in
             guard let self else { return }
-            voice.shutdown()
+            voice.endSession()
             if talkPanel.isVisible { talkPanel.close() }
             settingsWindow.close()
         }

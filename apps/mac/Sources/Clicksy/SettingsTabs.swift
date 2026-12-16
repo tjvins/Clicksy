@@ -15,7 +15,7 @@ struct SettingsPage<Content: View>: View {
             .padding(.horizontal, 24)
             .padding(.vertical, 20)
         }
-        .frame(minWidth: 920, minHeight: 600)
+        .frame(minWidth: 760, minHeight: 420)
     }
 }
 
@@ -49,23 +49,32 @@ struct GeneralTab: View {
 
     var body: some View {
         SettingsPage(title: "General") {
-            SettingsCard(title: "Startup", description: "How Clicksy starts with your Mac") {
-                Toggle(isOn: $launchAtLogin) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Launch at Login").font(.system(size: 13))
-                        Text(LaunchAtLogin.needsApproval
-                             ? "Allow Clicksy in System Settings > General > Login Items"
-                             : "Clicksy opens in the menu bar when you log in")
-                            .font(.system(size: 12)).foregroundStyle(.secondary)
+            HStack(alignment: .top, spacing: 14) {
+                SettingsCard(title: "Startup", description: "How Clicksy starts with your Mac") {
+                    Toggle(isOn: $launchAtLogin) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Launch at Login").font(.system(size: 13))
+                            Text(LaunchAtLogin.needsApproval
+                                 ? "Allow Clicksy in System Settings > General > Login Items"
+                                 : "Clicksy opens in the menu bar when you log in")
+                                .font(.system(size: 12)).foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .toggleStyle(.switch)
+                    .tint(Theme.accent)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 10)
                 }
-                .toggleStyle(.switch)
-                .tint(Theme.accent)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
+                SettingsCard(title: "Language", description: "Clicksy understands and answers in English for now") {
+                    HStack {
+                        Text("Language").font(.system(size: 13))
+                        Spacer()
+                        Text("English (India) · ₹ in lakh and thousand").font(.system(size: 13)).foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+                }
             }
-            .frame(maxWidth: 440, alignment: .leading)
             HStack(alignment: .top, spacing: 14) {
                 SettingsCard(title: "Morning briefing", description: "Shoots, payments due and overdue, approvals, deliveries and follow-ups") {
                     VStack(spacing: 0) {
@@ -92,16 +101,6 @@ struct GeneralTab: View {
                     }
                 }
             }
-            .frame(maxWidth: 760, alignment: .leading)
-            SettingsCard(title: "Language", description: "Clicksy understands and answers in English for now") {
-                HStack {
-                    Text("Language").font(.system(size: 13))
-                    Spacer()
-                    Text("English (India) · ₹ in lakh and thousand").font(.system(size: 13)).foregroundStyle(.secondary)
-                }
-                .padding(.horizontal, 16).padding(.vertical, 10)
-            }
-            .frame(maxWidth: 440, alignment: .leading)
         }
         .onAppear { launchAtLogin = LaunchAtLogin.isEnabled }
         .onChange(of: launchAtLogin) { _, enabled in update(enabled) }

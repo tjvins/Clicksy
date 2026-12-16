@@ -7,6 +7,8 @@ public enum VoiceEvent: Sendable, Equatable {
     case assistantTranscript(String)
     case listening(Bool)
     case speaking(Bool)
+    /// The spoken reply played to its end, not cut off by Stop or the owner talking over it, so the conversation goes on
+    case finishedSpeaking
     case failed(String)
     /// Gemini Live answers within its own session; the finished turn goes into the transcript with its cards
     case exchange(LiveExchange)
@@ -16,6 +18,10 @@ public enum VoiceEvent: Sendable, Equatable {
 public protocol VoiceProvider: AnyObject {
     var modeName: String { get }
     var onEvent: ((VoiceEvent) -> Void)? { get set }
+    /// Called when the talk panel opens: sets up anything that needs no microphone, so Talk starts at once
+    func prepare() async
+    /// The owner's voice level (RMS, 0 to 1) while listening, for the listening bars; 0 when not listening
+    var inputLevel: Float { get }
     /// Opens the microphone; only called while the talk panel is open
     func startListening() async throws
     func stopListening()
@@ -24,6 +30,15 @@ public protocol VoiceProvider: AnyObject {
     func interrupt()
     /// Releases the microphone and stops speech; called when the talk panel closes
     func shutdown()
+    /// Ends everything, including a session kept for a quick reopen: on lock, mode change or disconnect
+    func endSession()
+}
+
+extension VoiceProvider {
+    /// Most providers have nothing to set up before the microphone opens
+    public func prepare() async {}
+    public func endSession() { shutdown() }
+    public var inputLevel: Float { 0 }
 }
 
 /// Decides when the owner has finished a sentence: no new words for `silence` seconds after some words arrived,

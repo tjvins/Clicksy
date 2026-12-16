@@ -33,8 +33,8 @@ struct VoiceTab: View {
                 }
                 .padding(12)
             }
-            .frame(maxWidth: 760, alignment: .leading)
-            jarvisCard.frame(maxWidth: 760, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            jarvisCard.frame(maxWidth: .infinity, alignment: .leading)
             HStack(alignment: .top, spacing: 14) {
                 SettingsCard(title: "Replies", description: "What Clicksy does with an answer to a spoken question") {
                     switchRow("Speak replies", detail: "Off: answers show as text only", isOn: $voice.spokenReplies)
@@ -43,7 +43,7 @@ struct VoiceTab: View {
                     switchRow("Show floating widget", detail: "The lens at the bottom right of your screen", isOn: $showWidget)
                 }
             }
-            .frame(maxWidth: 760, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .onChange(of: showWidget) { _, shown in WidgetPreference.isShown = shown }
         // macOS may finish preparing the model while Settings is open, so the state is re-read while it prepares

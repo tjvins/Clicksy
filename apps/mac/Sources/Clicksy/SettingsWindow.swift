@@ -1,22 +1,25 @@
 import AppKit
 import SwiftUI
 
-/// Settings window with toolbar tabs (DESIGN section 2 and 3: about 920 x 660, tabs centred)
+/// Settings window with toolbar tabs (DESIGN section 2 and 3: opens at 920 x 540, resizable, titled by the selected tab)
 @MainActor
 final class SettingsWindowController: NSWindowController {
     init(model: AppModel, voice: VoiceController, routine: RoutineSettings, lock: AppLock, talk: TalkModel) {
         let tabs = NSTabViewController()
         tabs.tabStyle = .toolbar
         for tab in SettingsTab.allCases {
-            let item = NSTabViewItem(viewController: NSHostingController(rootView: tab.view(model, voice, routine, lock, talk)))
+            let page = NSHostingController(rootView: tab.view(model, voice, routine, lock, talk))
+            page.title = tab.title
+            let item = NSTabViewItem(viewController: page)
             item.label = tab.title
             item.image = NSImage(systemSymbolName: tab.symbol, accessibilityDescription: tab.title)
             tabs.addTabViewItem(item)
         }
         let window = NSWindow(contentViewController: tabs)
-        window.styleMask = [.titled, .closable, .miniaturizable]
+        window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
         window.toolbarStyle = .preference
-        window.setContentSize(NSSize(width: 920, height: 660))
+        window.setContentSize(NSSize(width: 920, height: 540))
+        window.contentMinSize = NSSize(width: 760, height: 420)
         window.isReleasedWhenClosed = false
         window.center()
         super.init(window: window)

@@ -34,10 +34,10 @@ Clicksy is a native SwiftUI app, so it follows macOS conventions (system font, s
 | Menu bar icon | Idle, listening (filled), syncing, attention dot |
 | Menu bar menu | Header (logo, Clicksy, sync status dot and text), Talk ⌥Space, Reload (sync Google data), Launch at Login check, Settings… ⌘,, Quit ⌘Q |
 | Floating widget | Idle, listening (glowing ring), thinking, speaking, error; hideable |
-| Talk panel | Listening, thinking, answering with cards, error with retry; mode pill; Stop; transcript always visible |
-| Answer card | Title, figures, source sheet and synced time, warnings for incomplete data |
+| Talk panel | Listening, thinking, answering with cards, error with retry; mode pill; Stop; transcript always visible; closing the panel clears the conversation, any error and the typed text |
+| Answer card | Title, figures, source sheet and synced time; data warnings are not shown on cards or the briefing (owner decision 2026-12-16), the AI still receives them |
 | Settings window | Toolbar tabs: General, Voice, Integrations, Privacy & Security, Account |
-| Privacy & Security tab | App lock card (Require Touch ID switch, Lock after idle select) and Conversation history card (Keep history select, Clear history) side by side; Access and data card: activity log Open in Google Sheets, Sign out everywhere and Remove from this Mac (both destructive, confirmed in a dialog), result banner |
+| Privacy & Security tab | App lock card (Require Touch ID switch, Lock after idle select) and a read-only Conversations card ("Each time you open Clicksy it starts fresh") side by side; Access and data card: activity log Open in Google Sheets, Sign out everywhere and Remove from this Mac (both destructive, confirmed in a dialog), result banner |
 | Account tab | Google account card (email, Signed in pill, Sign out of this Mac) or Not signed in; Help card (Report a problem: Save report…, error count; Version) |
 | Settings card | Tinted header row, switch rows, select rows, button rows |
 | Switch | On, off, disabled, focus ring |
@@ -45,14 +45,14 @@ Clicksy is a native SwiftUI app, so it follows macOS conventions (system font, s
 | Integration card | Not connected (3-step guide), waiting for sign-in, connected (account, access, last sync, file list, Add files, Sync now, Disconnect), error |
 | AI app connector card | Connector URL with Copy; Claude and ChatGPT rows: connected / not connected |
 | Setup checklist | Each step pending, done, failed |
-| Mapping review | Suggested column per field, confirm, change, unmapped warning |
+| Mapping review | One card per spreadsheet (its name first, then the tab); what it holds, preselected from recognition, or "Don't use"; column per field; each of the owner's status words with what it means (a dropdown in plain words, e.g. "Pending" means "Not confirmed yet"); unmapped warning; confirm |
 | Reminder card | macOS notification with action button |
 
 ## 3. Layout and Navigation
 
 - Menu bar dropdown 300 px wide under the icon
 - Floating widget 112 px, bottom-right, 24 px from edges; talk panel 340 px above it
-- Settings window about 920 x 660, toolbar tabs centred; two-column card grids where rows are short
+- Settings window opens at 920 x 540 (min 760 x 420), resizable, titled by the selected tab, toolbar tabs centred; cards fill the width (no fixed width caps); two-column card grids where rows are short; Integrations puts the Setup steps in a 260 pt side panel beside the Drive card
 - First run: welcome, then Connect Google Drive, pick sheets, review mapping, first question; microphone permission is asked at the first Talk, not during setup
 
 ## 4. Copy Rules

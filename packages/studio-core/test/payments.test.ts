@@ -8,7 +8,7 @@ const TODAY = "2026-03-01";
 const PAYMENT_FIELDS = ["clientName", "bookingRef", "amount", "date", "status"] as const;
 
 function booking(overrides: Partial<BookingRecord>): BookingRecord {
-  return { bookingRef: null, clientName: "Client", packageValue: null, status: "confirmed", eventType: null, eventDate: null, ...overrides };
+  return { bookingRef: null, clientName: "Client", packageValue: null, amountPaid: null, balanceDue: null, status: "confirmed", eventType: null, eventDate: null, start: null, end: null, venue: null, ...overrides };
 }
 function payment(overrides: Partial<PaymentRecord>): PaymentRecord {
   return { clientName: "Client", bookingRef: null, amount: 0, date: "2026-01-10", status: "received", ...overrides };

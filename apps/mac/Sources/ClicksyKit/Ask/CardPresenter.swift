@@ -1,6 +1,6 @@
 import Foundation
 
-/// What an answer card shows (DESIGN section 2): title, figures, items, source and warnings, or the question back
+/// What an answer card shows (DESIGN section 2): title, figures, items and source, or the question back. Data warnings are not shown (owner decision 2026-12-16); the AI still gets them
 public struct CardDisplay: Sendable, Equatable {
     public struct Figure: Sendable, Equatable {
         public let label: String
@@ -16,7 +16,6 @@ public struct CardDisplay: Sendable, Equatable {
     public let choices: [String]
     public let draft: String?
     public let sourceTabs: [String]
-    public let warnings: [String]
     public let needsRemap: Bool
 }
 
@@ -26,21 +25,32 @@ public enum CardPresenter {
     public static func present(_ card: AnswerCard) -> CardDisplay {
         let result = card.result
         let kind = result["kind"]?.string ?? "ok"
-        let tabs = Array(Set(card.source.map(\.tab))).sorted()
+        let tabs = Array(Set(card.source.map(\.label))).sorted()
         let figures = topLevelFigures(result)
         let list = firstList(result)
         let items = list.prefix(maxItems).map(describeItem).filter { !$0.isEmpty }
         return CardDisplay(
             title: title(for: card.tool),
-            message: message(kind: kind, result: result, tabs: tabs),
+            message: message(kind: kind, result: result, tabs: tabs) ?? emptyMessage(card.tool, kind: kind, result: result, figures: figures),
             figures: kind == "ok" || kind == "found" ? figures : [],
             items: kind == "ambiguous" ? [] : items,
             moreCount: kind == "ambiguous" ? 0 : max(0, list.count - maxItems),
             choices: kind == "ambiguous" ? (result["matches"]?.array ?? []).compactMap(choiceLabel) : [],
             draft: kind == "draft" ? result["text"]?.string : nil,
             sourceTabs: tabs,
-            warnings: card.warnings,
             needsRemap: kind == "needs_remap")
+    }
+
+    /// An answer whose lists are all empty says so in words, so the card is never a bare title
+    static func emptyMessage(_ tool: String, kind: String, result: JSONValue, figures: [CardDisplay.Figure]) -> String? {
+        guard kind == "ok", figures.isEmpty, case .object(let fields) = result else { return nil }
+        let lists = fields.values.compactMap(\.array)
+        guard !lists.isEmpty, lists.allSatisfy(\.isEmpty) else { return nil }
+        return ["getTodaySchedule": "No shoots today", "getUpcomingBookings": "No shoots in this period",
+                "getCrewSchedule": "No shoots for this crew member", "getClashes": "No clashes",
+                "getPendingPayments": "Nobody owes anything", "getOverduePayments": "Nothing is overdue",
+                "getMilestonesDue": "No payments due in this period", "getPendingDeliveries": "No deliveries pending",
+                "getEnquiries": "No enquiries", "getQuoteFollowups": "No follow-ups due"][tool] ?? "Nothing to show"
     }
 
     /// DESIGN section 4: missing data is named as missing, never shown as zero

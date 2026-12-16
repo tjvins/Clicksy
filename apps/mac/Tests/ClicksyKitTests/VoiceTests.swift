@@ -30,6 +30,35 @@ import Testing
     }
 }
 
+@Suite struct SpeakingVoiceTests {
+    typealias Candidate = SpeakingVoice.Candidate
+    // Taken from a real Mac's voice list
+    let compactMaleIndian = Candidate(identifier: "com.apple.voice.compact.en-IN.Rishi", language: "en-IN", isFemale: false, quality: 1)
+    let compactFemaleIndian = Candidate(identifier: "com.apple.voice.compact.en-IN.Sangeeta", language: "en-IN", isFemale: true, quality: 1)
+    let premiumFemaleIndian = Candidate(identifier: "com.apple.voice.Tara.premium", language: "en-IN", isFemale: true, quality: 2)
+    let premiumFemaleBritish = Candidate(identifier: "com.apple.ttsbundle.gryphon_Martha_en-GB_premium", language: "en-GB", isFemale: true, quality: 2)
+    let siriFemaleBritish = Candidate(identifier: "com.apple.siri.natural.Martha", language: "en-GB", isFemale: true, quality: 3)
+    let enhancedMaleBritish = Candidate(identifier: "com.apple.voice.enhanced.en-GB.Oliver", language: "en-GB", isFemale: false, quality: 2)
+    let premiumFemaleAmerican = Candidate(identifier: "com.apple.voice.premium.en-US.Zoe", language: "en-US", isFemale: true, quality: 3)
+
+    @Test func prefersIndianFemaleOverBritishAtTheSameQuality() {
+        let all = [compactMaleIndian, premiumFemaleIndian, premiumFemaleBritish, enhancedMaleBritish]
+        #expect(SpeakingVoice.choose(from: all) == premiumFemaleIndian)
+    }
+
+    @Test func prefersABetterBritishVoiceOverACompactIndianOne() {
+        #expect(SpeakingVoice.choose(from: [compactFemaleIndian, premiumFemaleBritish]) == premiumFemaleBritish)
+    }
+
+    @Test func neverPicksSiriMaleOrOtherAccents() {
+        #expect(SpeakingVoice.choose(from: [siriFemaleBritish, compactMaleIndian, enhancedMaleBritish, premiumFemaleAmerican]) == nil)
+    }
+
+    @Test func fallsBackToACompactFemaleVoice() {
+        #expect(SpeakingVoice.choose(from: [compactMaleIndian, compactFemaleIndian]) == compactFemaleIndian)
+    }
+}
+
 @Suite struct EndOfSpeechDetectorTests {
     let start = Date(timeIntervalSince1970: 0)
 

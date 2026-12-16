@@ -263,9 +263,11 @@ final class AppModel {
         }
     }
 
-    func suggestMapping() async throws -> [TabReview] {
-        guard let tools, let files = settings?.pickedFiles, !files.isEmpty else { return [] }
-        return MappingReview.tabs(from: try await tools.suggestMapping(spreadsheetIds: files.map(\.id)))
+    /// The tabs to review, and whether Clicksy really read them (false: Gemini was unavailable and these are header matches)
+    func suggestMapping() async throws -> (tabs: [TabReview], isRecognised: Bool) {
+        guard let tools, let files = settings?.pickedFiles, !files.isEmpty else { return ([], true) }
+        let response = try await tools.suggestMapping(spreadsheetIds: files.map(\.id))
+        return (MappingReview.tabs(from: response), response.isRecognised)
     }
 
     /// Throws on any failed write, so the review stays open with the error instead of reporting a confirmation that was not saved

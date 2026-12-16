@@ -12,7 +12,7 @@ const DAY_MS = 86_400_000;
 // 31 Dec 9999; larger serials are not dates (often a phone number in the wrong column)
 const MAX_SERIAL = 2_958_465;
 
-// Numeric dates follow the tab's declared format; month-name dates ("5 Jan 2026", "05-Jan-26") are read in any tab
+// Numeric dates follow the tab's declared format, except year-first ones; month-name dates ("5 Jan 2026", "05-Jan-26") are read in any tab
 export function parseStudioDate(cell: Cell, format: DateFormat): ParseResult<CalendarDate> {
   if (typeof cell === "number") return dateFromSerial(cell);
   if (typeof cell !== "string") return failed(`${describeCell(cell)} is not a date`);
@@ -27,9 +27,14 @@ export function parseStudioDate(cell: Cell, format: DateFormat): ParseResult<Cal
   const parts = /^(\d{1,4})[/\-.](\d{1,2})[/\-.](\d{1,4})$/.exec(text);
   if (!parts) return failed(`${describeCell(cell)} is not a date in ${format}`);
   const [a, b, c] = [Number(parts[1]), Number(parts[2]), Number(parts[3])];
-  if (format === "YYYY-MM-DD") return buildDate(a, b, c, cell);
-  if (format === "MM/DD/YYYY") return buildDate(c, a, b, cell);
-  return buildDate(c, b, a, cell);
+  // A four-digit first part can only be a year, so a typed "2026-12-17" reads the same in any tab
+  if (format === "YYYY-MM-DD" || (parts[1] ?? "").length === 4) return buildDate(a, b, c, cell);
+  const declared = format === "MM/DD/YYYY" ? buildDate(c, a, b, cell) : buildDate(c, b, a, cell);
+  if (declared.ok) return declared;
+  // "12/17/2026" in a day-first tab has only one possible reading, so use it rather than drop the row. A date
+  // with both parts 12 or under is never swapped: it follows the declared format, as before
+  const swapped = format === "MM/DD/YYYY" ? buildDate(c, b, a, cell) : buildDate(c, a, b, cell);
+  return swapped.ok ? swapped : declared;
 }
 
 function dateFromSerial(serial: number): ParseResult<CalendarDate> {

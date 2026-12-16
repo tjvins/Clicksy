@@ -26,16 +26,12 @@ public struct BriefingDisplay: Sendable, Equatable {
 public enum BriefingPresenter {
     public static func present(_ result: JSONValue) -> BriefingDisplay {
         BriefingDisplay(date: result["date"]?.string.map(displayDate), sections: [
-            list(result["todayShoots"], "Today's shoots", empty: "No shoots today", missing: "No schedule sheet mapped", line: shootLine),
-            list(result["tomorrowShoots"], "Tomorrow's shoots", empty: "No shoots tomorrow", missing: "No schedule sheet mapped", line: shootLine),
+            list(result["upcomingShoots"], "Upcoming shoots", empty: "No upcoming shoots", missing: "No schedule sheet mapped", line: shootLine),
             money(result["paymentsDueNext7Days"], "Payments due in 7 days", totalKey: "totalDue", listKey: "milestones",
                   empty: "Nothing due in the next 7 days", missing: "No payment milestones in your sheets", line: milestoneLine),
             money(result["overdue"], "Overdue payments", totalKey: "totalOverdue", listKey: "bookings",
                   empty: "No overdue payments", missing: "No payment records in your sheets", line: overdueLine),
-            approvals(result["approvalWaits"]),
             list(result["deliveriesAtRisk"], "Deliveries at risk", empty: "No deliveries at risk", missing: "No delivery pipeline sheet mapped", line: deliveryLine),
-            list(result["clashesNext7Days"], "Clashes and unstaffed shoots", empty: "No clashes in the next 7 days", missing: "No schedule sheet mapped", line: clashLine),
-            list(result["quoteFollowUps"], "Quote follow-ups", empty: "No follow-ups due", missing: "No enquiries sheet mapped", line: followUpLine),
         ])
     }
 
@@ -52,21 +48,11 @@ public enum BriefingPresenter {
         return .init(title: title, total: items.isEmpty ? nil : total, lines: items.map(line), note: items.isEmpty ? empty : nil)
     }
 
-    private static func approvals(_ value: JSONValue?) -> BriefingDisplay.Section {
-        let title = "Albums waiting for approval"
-        guard let value, !value.isNull else { return .init(title: title, total: nil, lines: [], note: "No delivery pipeline sheet mapped") }
-        let late = (value["overdue"]?.array ?? []).map { item in
-            "\(name(item)) · waiting \(item["waitingDays"]?.paise.map(String.init) ?? "?") days"
-        }
-        let unknown = (value["unknownSince"]?.array ?? []).map { "\(name($0)) · since unknown" }
-        let lines = late + unknown
-        return .init(title: title, total: nil, lines: lines, note: lines.isEmpty ? "No albums waiting over 2 weeks" : nil)
-    }
-
+    /// Date, event, customer: a shoot from a job tracker has no event type, so that part is left out. A shoot not yet
+    /// confirmed says so, since the owner plans for it differently
     static func shootLine(_ event: JSONValue) -> String {
-        let crew = (event["crew"]?.array ?? []).compactMap { $0["crewName"]?.string }
-        return [name(event), event["type"]?.string, event["start"]?.string, event["venue"]?.string,
-                crew.isEmpty ? "no crew" : crew.joined(separator: ", ")].compactMap { $0 }.joined(separator: " · ")
+        let tentative = event["bookingStatus"]?.string == "tentative" ? "tentative" : nil
+        return [event["date"]?.string.map(displayDate), event["type"]?.string, name(event), tentative].compactMap { $0 }.joined(separator: " · ")
     }
 
     static func milestoneLine(_ item: JSONValue) -> String {
@@ -81,23 +67,6 @@ public enum BriefingPresenter {
     static func deliveryLine(_ item: JSONValue) -> String {
         let promised = item["promisedDate"]?.string.map(displayDate) ?? "?"
         return "\(name(item)) · \(item["isLate"]?.bool == true ? "late, promised \(promised)" : "promised \(promised)")"
-    }
-
-    static func clashLine(_ clash: JSONValue) -> String {
-        let date = clash["date"]?.string.map(displayDate) ?? ""
-        switch clash["kind"]?.string {
-        case "booking":
-            let names = (clash["events"]?.array ?? []).map(name)
-            return "\(date) · two bookings: \(names.joined(separator: ", "))"
-        case "crew":
-            return "\(date) · \(clash["crewName"]?.string ?? "crew") booked twice"
-        default:
-            return "\(date) · \(clash["event"].map(name) ?? "a shoot") has no crew"
-        }
-    }
-
-    static func followUpLine(_ enquiry: JSONValue) -> String {
-        [name(enquiry), enquiry["followUpDate"]?.string.map { "follow up \(displayDate($0))" }].compactMap { $0 }.joined(separator: " · ")
     }
 
     private static func name(_ item: JSONValue) -> String {

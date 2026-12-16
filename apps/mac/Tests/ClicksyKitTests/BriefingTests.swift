@@ -33,15 +33,12 @@ private func at(_ day: Int, _ hour: Int, _ minute: Int) -> Date {
         #expect(schedule.isDue(now: at(16, 9, 0), lastRun: nil, calendar: kolkata))
         let display = BriefingPresenter.present(briefingFixture)
         let listed = display.sections.filter { $0.note == nil }.map(\.title)
-        #expect(listed == ["Today's shoots", "Tomorrow's shoots", "Payments due in 7 days", "Overdue payments",
-                           "Albums waiting for approval", "Clashes and unstaffed shoots"])
+        #expect(listed == ["Upcoming shoots", "Payments due in 7 days", "Overdue payments"])
         #expect(display.sections.flatMap(\.lines) == [
-            "Anita Rao · Wedding · 09:00 · Leela Palace · Karthik",
-            "Rahul Verma · Reception · no crew",
+            "16 Dec 2026 · Wedding · Anita Rao",
+            "17 Dec 2026 · Reception · Rahul Verma",
             "Anita Rao · Event day · ₹50,000 · due 18 Dec 2026",
             "Rahul Verma · ₹1,60,000 overdue",
-            "Meera Iyer · waiting 21 days",
-            "17 Dec 2026 · Rahul Verma has no crew",
         ])
     }
 }
@@ -51,9 +48,34 @@ private let hasher = IDHasher(key: .init(size: .bits256))
 @Suite struct ReminderPlannerTests {
     @Test func coversEveryRuleThatHasItemsInTheFixture() {
         let reminders = ReminderPlanner.reminders(fromBriefing: briefingFixture)
-        #expect(reminders.map(\.kind) == [.shootTomorrow, .paymentOverdue, .approvalPending, .shootWithoutCrew])
+        #expect(reminders.map(\.kind) == [.shootTomorrow, .paymentOverdue])
+        #expect(reminders[0].title == "Shoot tomorrow: Rahul Verma")
         #expect(reminders[1].title == "Payment overdue: Rahul Verma")
         #expect(reminders[1].body == "₹1,60,000 overdue. Ask Clicksy to draft a reminder")
+    }
+
+    @Test func remindsAboutTomorrowsShootsOnlyAcrossAMonthEnd() {
+        let shoot = { (date: String) in JSONValue.object(["clientName": .string("Client \(date)"), "date": .string(date)]) }
+        let result = JSONValue.object(["date": .string("2026-12-31"), "upcomingShoots": .array([shoot("2026-12-31"), shoot("2027-01-01")])])
+        #expect(ReminderPlanner.reminders(fromBriefing: result).map(\.title) == ["Shoot tomorrow: Client 2027-01-01"])
+    }
+
+    @Test func remindsAboutAlbumsWaitingForApproval() {
+        let result = JSONValue.object(["approvalWaits": .object([
+            "overdue": .array([.object(["clientName": .string("Meera Iyer"), "bookingRef": .string("B-090"), "waitingDays": .number(21)])]),
+            "unknownSince": .array([]),
+        ])])
+        let reminders = ReminderPlanner.reminders(fromPendingDeliveries: result)
+        #expect(reminders.map(\.title) == ["Approval pending: Meera Iyer"])
+        #expect(reminders.first?.body == "Album waiting for approval for 21 days")
+    }
+
+    @Test func remindsAboutShootsWithNoCrewInTheNextSevenDaysOnly() {
+        let noCrew = { (date: String) in
+            JSONValue.object(["kind": .string("no_crew"), "date": .string(date), "event": .object(["clientName": .string("Client \(date)")])])
+        }
+        let result = JSONValue.object(["from": .string("2026-12-16"), "clashes": .array([noCrew("2026-12-17"), noCrew("2026-12-22"), noCrew("2026-12-23")])])
+        #expect(ReminderPlanner.reminders(fromClashes: result).map(\.title) == ["No crew: Client 2026-12-17", "No crew: Client 2026-12-22"])
     }
 
     @Test func remindsAboutDeliveriesNearTheirDate() {

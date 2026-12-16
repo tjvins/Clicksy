@@ -9,9 +9,16 @@ export type BookingRecord = {
   bookingRef: string | null;
   clientName: string;
   packageValue: number | null;
+  /** The owner's own "advance / paid so far" figure on the booking row */
+  amountPaid: number | null;
+  /** The owner's own balance figure on the booking row */
+  balanceDue: number | null;
   status: StatusOf<"booking"> | null;
   eventType: string | null;
   eventDate: CalendarDate | null;
+  start: string | null;
+  end: string | null;
+  venue: string | null;
 };
 export type PaymentRecord = {
   clientName: string;
@@ -35,6 +42,7 @@ export type StageStatus = StatusOf<"stage">;
 export type ProjectRecord = {
   clientName: string;
   bookingRef: string | null;
+  shootDate: CalendarDate | null;
   backup: StageStatus | null;
   selection: StageStatus | null;
   editing: StageStatus | null;

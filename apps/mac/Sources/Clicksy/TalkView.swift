@@ -36,7 +36,7 @@ struct TalkView: View {
             if talk.isOffline { Pill(text: "Offline", tone: .warning) }
             Spacer()
             if voice.isSpeaking {
-                Button("Stop") { voice.stopSpeaking() }.controlSize(.small)
+                Button("Stop") { voice.endConversation() }.controlSize(.small)
             }
             Button(action: close) { Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)) }
                 .buttonStyle(.borderless).help("Close (Esc)")
@@ -72,6 +72,7 @@ struct TalkView: View {
                 .padding(14)
             }
             .onChange(of: talk.conversation.entries.count) { proxy.scrollTo("bottom") }
+            .onChange(of: talk.generation) { question = "" }
             .onChange(of: voice.liveTranscript) { proxy.scrollTo("bottom") }
             .onChange(of: voice.liveReply) { proxy.scrollTo("bottom") }
         }
@@ -92,7 +93,12 @@ struct TalkView: View {
         switch talk.status {
         case .idle: EmptyView()
         case .listening:
-            statusRow(symbol: "waveform", text: "Listening…")
+            HStack(spacing: 8) {
+                VoiceBars { voice.inputLevel }
+                Text("Listening…").font(.system(size: 12)).foregroundStyle(.secondary)
+                Spacer()
+            }
+            .padding(.horizontal, 14).padding(.vertical, 8)
         case .thinking:
             statusRow(symbol: nil, text: "Checking your sheets…")
         case .speaking:
@@ -147,7 +153,7 @@ struct TalkView: View {
     private func send() {
         let text = question
         question = ""
-        voice.stopSpeaking()
+        voice.endConversation()
         Task { await talk.ask(text) }
     }
 
@@ -230,9 +236,6 @@ struct AnswerCardView: View {
                 }
                 if display.needsRemap {
                     Button("Review mapping", action: reviewMapping).controlSize(.small)
-                }
-                ForEach(Array(display.warnings.enumerated()), id: \.offset) { _, warning in
-                    Label(warning, systemImage: "exclamationmark.triangle").font(.system(size: 11)).foregroundStyle(Theme.warningText)
                 }
                 Text(sourceLine).font(.system(size: 11)).foregroundStyle(.secondary)
             }

@@ -43,8 +43,9 @@ public struct ToolsClient: Sendable {
         self.session = session
     }
 
+    /// Setup reads every picked sheet and asks the AI to recognise them, so it may take up to a minute
     public func suggestMapping(spreadsheetIds: [String]) async throws -> MappingSuggestionResponse {
-        try await post("v1/mapping/suggest", body: ["spreadsheetIds": spreadsheetIds])
+        try await post("v1/mapping/suggest", body: ["spreadsheetIds": spreadsheetIds], timeout: 90)
     }
 
     public func ask(question: String, turns: [AskTurn]) async throws -> AskResponse {
@@ -85,15 +86,15 @@ public struct ToolsClient: Sendable {
         let _: Reply = try await send("DELETE", "v1/account/ai-apps/\(kind.rawValue)", body: nil as String?)
     }
 
-    private func post<Body: Encodable, Reply: Decodable>(_ path: String, body: Body, headers: [String: String] = [:]) async throws -> Reply {
-        try await send("POST", path, body: body, headers: headers)
+    private func post<Body: Encodable, Reply: Decodable>(_ path: String, body: Body, headers: [String: String] = [:], timeout: TimeInterval = 30) async throws -> Reply {
+        try await send("POST", path, body: body, headers: headers, timeout: timeout)
     }
 
-    private func send<Body: Encodable, Reply: Decodable>(_ method: String, _ path: String, body: Body?, headers: [String: String] = [:]) async throws -> Reply {
+    private func send<Body: Encodable, Reply: Decodable>(_ method: String, _ path: String, body: Body?, headers: [String: String] = [:], timeout: TimeInterval = 30) async throws -> Reply {
         let tokens = try await account.currentTokens()
         var request = URLRequest(url: baseURL.appending(path: path))
         request.httpMethod = method
-        request.timeoutInterval = 30
+        request.timeoutInterval = timeout
         request.setValue("Bearer \(tokens.idToken)", forHTTPHeaderField: "Authorization")
         request.setValue(tokens.accessToken, forHTTPHeaderField: "X-Google-Access-Token")
         headers.forEach { request.setValue($1, forHTTPHeaderField: $0) }
@@ -125,15 +126,18 @@ public struct ToolsClient: Sendable {
 }
 
 private let offlineCodes: Set<URLError.Code> = [
-    .notConnectedToInternet, .networkConnectionLost, .cannotFindHost, .cannotConnectToHost, .timedOut, .dnsLookupFailed,
+    .notConnectedToInternet, .networkConnectionLost, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed,
 ]
 
-/// Network failures become `.offline` so the UI can fall back to the cache; every other error passes through
+/// Network failures become `.offline` so the UI can fall back to the cache. A timeout is not offline: the service was
+/// reached but too slow (found in S1, when a slow AI showed as "You're offline"). Every other error passes through
 func sendRequest(_ request: URLRequest, session: URLSession) async throws -> (Data, URLResponse) {
     do {
         return try await session.data(for: request)
     } catch let error as URLError where offlineCodes.contains(error.code) {
         throw ToolsError.offline
+    } catch let error as URLError where error.code == .timedOut {
+        throw ToolsError.service(status: 504, code: "TIMED_OUT", message: "Clicksy took too long to answer. Try again in a minute", correlationId: nil)
     }
 }
 
@@ -156,11 +160,16 @@ struct AskRequest: Encodable {
 public struct SheetSource: Codable, Sendable, Equatable, Hashable {
     public let spreadsheetId: String
     public let tab: String
+    /// The owner-facing label (the spreadsheet's name); absent from answers cached before S1
+    public let name: String?
 
-    public init(spreadsheetId: String, tab: String) {
+    public init(spreadsheetId: String, tab: String, name: String? = nil) {
         self.spreadsheetId = spreadsheetId
         self.tab = tab
+        self.name = name
     }
+
+    public var label: String { name ?? tab }
 }
 
 public struct AnswerCard: Codable, Sendable, Equatable {

@@ -16,6 +16,17 @@ describe("parseStudioDate", () => {
     expect(parseStudioDate(text, format)).toEqual({ ok: true, value: iso });
   });
 
+  it.each(["DD/MM/YYYY", "MM/DD/YYYY"] as const)("reads a typed year-first date like 2026-12-17 in a %s tab", (format) => {
+    expect(parseStudioDate("2026-12-17", format)).toEqual({ ok: true, value: "2026-12-17" });
+    expect(parseStudioDate("2026/1/5", format)).toEqual({ ok: true, value: "2026-01-05" });
+  });
+
+  it("reads a date typed in the other day-month order when only that order is a real date", () => {
+    expect(parseStudioDate("12/17/2026", "DD/MM/YYYY")).toEqual({ ok: true, value: "2026-12-17" });
+    expect(parseStudioDate("17/12/2026", "MM/DD/YYYY")).toEqual({ ok: true, value: "2026-12-17" });
+    expect(parseStudioDate("05/01/2026", "DD/MM/YYYY")).toEqual({ ok: true, value: "2026-01-05" });
+  });
+
   it("reads Sheets serial numbers, including across a month boundary", () => {
     expect(parseStudioDate(46027, "DD/MM/YYYY")).toEqual({ ok: true, value: "2026-01-05" });
     expect(parseStudioDate(46053, "DD/MM/YYYY")).toEqual({ ok: true, value: "2026-01-31" });

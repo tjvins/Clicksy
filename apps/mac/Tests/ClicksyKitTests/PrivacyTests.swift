@@ -2,46 +2,6 @@ import Foundation
 import Testing
 @testable import ClicksyKit
 
-@Suite struct HistoryRetentionTests {
-    let now = Date(timeIntervalSince1970: 1_800_000_000)
-
-    func conversation(ages: [TimeInterval]) -> Conversation {
-        var conversation = Conversation()
-        for age in ages { conversation.append(.init(role: .user, text: "q\(age)", at: now - age)) }
-        return conversation
-    }
-
-    @Test func dropsTurnsOlderThanSevenDays() {
-        var history = conversation(ages: [8 * 86_400, 6 * 86_400, 60])
-        history.prune(keeping: .week, now: now)
-        #expect(history.entries.map(\.text) == ["q518400.0", "q60.0"])
-    }
-
-    @Test func keepsEverythingUntilCleared() {
-        var history = conversation(ages: [400 * 86_400, 60])
-        history.prune(keeping: .forever, now: now)
-        #expect(history.entries.count == 2)
-    }
-
-    @Test func dontKeepDropsEveryEarlierTurn() {
-        var history = conversation(ages: [1, 60])
-        history.prune(keeping: .none, now: now)
-        #expect(history.entries.isEmpty)
-    }
-
-    @Test func entriesCachedWithoutATimeCountAsOld() throws {
-        let legacy = Data(#"{"entries":[{"id":"7C1B2C1E-0000-4000-8000-000000000001","role":"user","text":"old","cards":[]}]}"#.utf8)
-        var history = try JSONDecoder().decode(Conversation.self, from: legacy)
-        history.prune(keeping: .month, now: now)
-        #expect(history.entries.isEmpty)
-    }
-
-    @Test func defaultsToThirtyDays() {
-        let defaults = UserDefaults(suiteName: "clicksy.tests.\(UUID().uuidString)")!
-        #expect(HistoryRetention.current(defaults) == .month)
-    }
-}
-
 @Suite struct LockAfterIdleTests {
     @Test func locksOnceIdleReachesTheChosenTime() {
         #expect(!LockAfterIdle.fiveMinutes.shouldLock(idleSeconds: 299))
@@ -61,11 +21,9 @@ import Testing
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let suite = "clicksy.tests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
-        defaults.set("week", forKey: HistoryRetention.defaultsKey)
+        defaults.set(LockAfterIdle.oneHour.rawValue, forKey: LockAfterIdle.defaultsKey)
         let cache = EncryptedCache(file: folder.appending(path: "cache.bin"), keychain: keychain)
-        var history = Conversation()
-        history.append(.init(role: .user, text: "Who owes me?"))
-        try cache.save(CachedState(conversation: history))
+        try cache.save(CachedState(briefing: ToolResponse(tool: "getDailyBriefing", result: .object(["date": .string("2026-12-16")]), source: [], syncedAt: Date(), warnings: [])))
         try keychain.set(Data("refresh".utf8), for: "google-refresh-token")
         try keychain.set(Data("owner@example.com".utf8), for: "google-email")
         let data = ThisMacData(keychain: keychain, folder: folder, defaultsSuite: suite)

@@ -6,7 +6,7 @@ import { findTool, runTool, TOOLS } from "../src/tools/registry";
 const TODAY = "2026-03-01";
 
 function booking(overrides: Partial<BookingRecord>): BookingRecord {
-  return { bookingRef: null, clientName: "Client", packageValue: null, status: "confirmed", eventType: null, eventDate: null, ...overrides };
+  return { bookingRef: null, clientName: "Client", packageValue: null, amountPaid: null, balanceDue: null, status: "confirmed", eventType: null, eventDate: null, start: null, end: null, venue: null, ...overrides };
 }
 function event(overrides: Partial<EventRecord>): EventRecord {
   return { bookingRef: null, clientName: "Client", type: null, date: TODAY, start: null, end: null, venue: null, ...overrides };
@@ -19,7 +19,7 @@ function milestone(overrides: Partial<MilestoneRecord>): MilestoneRecord {
 }
 function project(overrides: Partial<ProjectRecord>): ProjectRecord {
   return {
-    clientName: "Client", bookingRef: null, backup: null, selection: null, editing: null, albumDesign: null, approval: null,
+    clientName: "Client", bookingRef: null, shootDate: null, backup: null, selection: null, editing: null, albumDesign: null, approval: null,
     printing: null, delivery: null, approvalSentDate: null, promisedDate: null, deliveredDate: null, ...overrides,
   };
 }
@@ -206,30 +206,62 @@ describe("pipeline, enquiries and summary", () => {
 describe("structure changes", () => {
   it("stops a money answer when a payments tab needs remapping", () => {
     const data = studio();
-    data.remap.push({ spreadsheetId: "s1", tab: "Payments", entity: "Payment", missingHeaders: ["Amount Paid"], duplicateHeaders: [] });
+    data.remap.push({ spreadsheetId: "s1", tab: "Payments", name: "Payments", entity: "Payment", missingHeaders: ["Amount Paid"], duplicateHeaders: [] });
     expect(run("getPendingPayments", {}, data).result).toMatchObject({ kind: "needs_remap", tabs: [{ tab: "Payments" }] });
     expect(run("getTodaySchedule", {}, data).result).toMatchObject({ kind: "ok" });
   });
 
   it("still runs the data-quality report and lists the tab to remap", () => {
     const data = studio();
-    data.remap.push({ spreadsheetId: "s1", tab: "Payments", entity: "Payment", missingHeaders: [], duplicateHeaders: ["Amount"] });
+    data.remap.push({ spreadsheetId: "s1", tab: "Payments", name: "Payments", entity: "Payment", missingHeaders: [], duplicateHeaders: ["Amount"] });
     expect(run("getDataQualityReport", {}, data).result).toMatchObject({ kind: "ok", needsRemap: [{ tab: "Payments" }] });
   });
 });
 
 describe("getDailyBriefing", () => {
-  it("collects today's shoots, overdue money, deliveries at risk and follow-ups", () => {
+  it("collects upcoming shoots, overdue money and deliveries at risk", () => {
     const { result, warnings } = run("getDailyBriefing");
     expect(result).toMatchObject({
       date: TODAY,
-      todayShoots: [{ clientName: "Meera Iyer", venue: "Taj" }],
-      tomorrowShoots: [],
+      upcomingShoots: [{ clientName: "Meera Iyer", venue: "Taj" }, { clientName: "Rahul Verma", date: "2026-03-05" }, { clientName: "Sana Khan", bookingStatus: "tentative" }],
       overdue: { totalOverdue: 10_000_00, bookings: [{ bookingRef: "BK-1", overdue: 10_000_00 }] },
       deliveriesAtRisk: [{ bookingRef: "BK-1" }],
-      quoteFollowUps: [{ name: "Kavya" }],
     });
+    expect(result).not.toHaveProperty("quoteFollowUps");
+    expect(result).not.toHaveProperty("clashesNext7Days");
+    expect(result).not.toHaveProperty("approvalWaits");
     expect(warnings).toEqual(expect.arrayContaining([expect.stringMatching(/no package value/)]));
+  });
+
+  it("lists a shoot by its date whatever the status says, leaving out only cancelled bookings", () => {
+    const data = studio();
+    data.bookings.push(
+      booking({ bookingRef: "BK-7", clientName: "Copied Row", eventDate: "2026-03-02", status: "completed" }),
+      booking({ bookingRef: "BK-8", clientName: "Called Off", eventDate: "2026-03-02", status: "cancelled" }),
+    );
+    const result = run("getDailyBriefing", {}, data).result as { upcomingShoots: { clientName: string; bookingStatus: string | null }[] };
+    expect(result.upcomingShoots.map((shoot) => `${shoot.clientName} ${shoot.bookingStatus}`)).toEqual(["Meera Iyer confirmed", "Copied Row completed"]);
+  });
+
+  it("lists every shoot on the next two shoot dates however far ahead, and none after", () => {
+    const data = studio();
+    data.bookings.push(
+      booking({ bookingRef: "BK-4", clientName: "Anita Rao", eventDate: "2026-03-05" }),
+      booking({ bookingRef: "BK-5", clientName: "Later Client", eventDate: "2026-04-30" }),
+    );
+    const result = run("getDailyBriefing", {}, data).result as { upcomingShoots: { clientName: string; date: string }[] };
+    expect(result.upcomingShoots.map((shoot) => `${shoot.date} ${shoot.clientName}`)).toEqual([
+      "2026-03-01 Meera Iyer", "2026-03-05 Rahul Verma", "2026-03-05 Sana Khan", "2026-03-05 Anita Rao",
+    ]);
+  });
+
+  it("skips past dates, so the next two dates can both be weeks away", () => {
+    const data = studio();
+    data.bookings.push(booking({ bookingRef: "BK-6", clientName: "Far Client", eventDate: "2026-05-10" }));
+    const tool = findTool("getDailyBriefing");
+    if (!tool) throw new Error("no tool getDailyBriefing");
+    const result = runTool(tool, data, {}, { today: "2026-03-06" }).result as { upcomingShoots: { clientName: string }[] };
+    expect(result.upcomingShoots.map((shoot) => shoot.clientName)).toEqual(["Far Client"]);
   });
 
   it("lists payments due in the next 7 days and only those", () => {
@@ -243,7 +275,9 @@ describe("getDailyBriefing", () => {
     const data = studio();
     data.projects.length = 0;
     data.enquiries.length = 0;
-    expect(run("getDailyBriefing", {}, data).result).toMatchObject({ approvalWaits: null, deliveriesAtRisk: null, quoteFollowUps: null });
+    data.events.length = 0;
+    data.bookings.length = 0;
+    expect(run("getDailyBriefing", {}, data).result).toMatchObject({ upcomingShoots: null, deliveriesAtRisk: null });
   });
 });
 

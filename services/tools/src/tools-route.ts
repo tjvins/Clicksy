@@ -1,4 +1,4 @@
-import { findTool, runTool, todayInTimeZone, type Tool } from "@clicksy/studio-core";
+import { findTool, runTool, todayInTimeZone, type QualityIssue, type Tool } from "@clicksy/studio-core";
 import { Hono, type Context } from "hono";
 import type { z } from "zod";
 import { scheduleActivity } from "./activity";
@@ -69,10 +69,16 @@ export function describeIssues(error: z.ZodError): string {
   return error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`).join("; ").slice(0, 300);
 }
 
-export function describeRejectedRows(quality: { name: string; issues: { kind: string }[] }[]): string[] {
+const NAMED_ROWS = 3;
+
+// Names the row only, never a header or cell text: warnings reach the AI outside the sheet-data fence
+export function describeRejectedRows(quality: { name: string; issues: QualityIssue[] }[]): string[] {
   return quality.flatMap(({ name, issues }) => {
-    const count = issues.filter((issue) => issue.kind === "rejected_row").length;
-    return count > 0 ? [`${count} row(s) in ${name} could not be read and are left out; see the data-quality report`] : [];
+    const rejected = issues.flatMap((issue) => (issue.kind === "rejected_row" ? [issue] : []));
+    const named = rejected.slice(0, NAMED_ROWS).map(({ row, columns }) =>
+      columns.length > 0 ? `Row ${row} in ${name} is left out: a value in it could not be read` : `Row ${row} in ${name} is left out: it looks like a totals row`);
+    const more = rejected.length - named.length;
+    return more > 0 ? [...named, `${more} more row(s) in ${name} are left out`] : named;
   });
 }
 

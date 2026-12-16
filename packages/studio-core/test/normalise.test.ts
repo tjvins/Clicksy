@@ -36,9 +36,9 @@ describe("normaliseTab on the sample payments sheet", () => {
   it("gives every rejected row a reason naming the field and value", async () => {
     const { rejected } = normaliseTab(PAYMENTS_TAB, await buildPaymentsTab());
     expect(rejected).toEqual([
-      { row: 13, reasons: ["clientName is empty"] },
-      { row: 14, reasons: ["amount: 'ten thousand' is not an amount"] },
-      { row: 15, reasons: ["date: '31/02/2026' is not a real calendar date"] },
+      { row: 13, reasons: ["clientName is empty"], columns: ["Client Name"] },
+      { row: 14, reasons: ["amount: 'ten thousand' is not an amount"], columns: ["Amount Paid"] },
+      { row: 15, reasons: ["date: '31/02/2026' is not a real calendar date"], columns: ["Paid On"] },
     ]);
   });
 
@@ -78,19 +78,19 @@ describe("normaliseTab safeguards", () => {
     const rows = [...PAYMENTS_TAB.slice(0, 4), ["Grand Total", "", 335000, "", "", ""]];
     const { records, rejected } = normaliseTab(rows, await buildPaymentsTab());
     expect(records.map((r) => r.row)).toEqual([4]);
-    expect(rejected).toEqual([{ row: 5, reasons: ["row looks like a totals row, not a record"] }]);
+    expect(rejected).toEqual([{ row: 5, reasons: ["row looks like a totals row, not a record"], columns: [] }]);
   });
 
   it("rejects a payment with an unknown status rather than guessing it", async () => {
-    const rows = [...PAYMENTS_TAB.slice(0, 3), ["Priya & Arjun", "BK-101", "10000", "05/01/2026", "UPI", "Part paid"]];
-    expect(normaliseTab(rows, await buildPaymentsTab()).rejected).toEqual([{ row: 4, reasons: ["status: 'Part paid' is not a known payment status"] }]);
+    const rows = [...PAYMENTS_TAB.slice(0, 3), ["Priya & Arjun", "BK-101", "10000", "05/01/2026", "UPI", "Maybe later"]];
+    expect(normaliseTab(rows, await buildPaymentsTab()).rejected).toEqual([{ row: 4, reasons: ["status: 'Maybe later' is not a known payment status"], columns: ["Status"] }]);
   });
 
   it("rejects a date cell holding a phone number without failing the tab", async () => {
     const rows = [...PAYMENTS_TAB.slice(0, 4), ["Meera Iyer", "BK-102", "500", 9876543210, "UPI", "Paid"]];
     const { records, rejected } = normaliseTab(rows, await buildPaymentsTab());
     expect(records).toHaveLength(1);
-    expect(rejected).toEqual([{ row: 5, reasons: ["date: 9876543210 is not a date"] }]);
+    expect(rejected).toEqual([{ row: 5, reasons: ["date: 9876543210 is not a date"], columns: ["Paid On"] }]);
   });
 
   it("throws when a mapped header appears twice, since the structure check must run first", async () => {

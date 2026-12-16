@@ -2,4 +2,5 @@
 useDefault = true
 
 [allowlist]
-paths = ['''node_modules/''', '''dist/''', '''\.wrangler/''', '''pnpm-lock\.yaml''']
+# keys/ is git-ignored and holds the developer's local Google client files and build ids; it is never committed
+paths = ['''node_modules/''', '''dist/''', '''\.wrangler/''', '''pnpm-lock\.yaml''', '''^keys/''']

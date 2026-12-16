@@ -54,11 +54,18 @@ private struct WidgetView: View {
         ZStack {
             Circle().fill(ringColor.opacity(look == .idle ? 0 : 0.25))
                 .frame(width: 104, height: 104)
-                .scaleEffect(pulse && look != .idle ? 1.0 : 0.9)
+                .scaleEffect(pulse && look != .idle && look != .listening ? 1.0 : 0.9)
             Circle().strokeBorder(ringColor, lineWidth: look == .idle ? 0 : 3).frame(width: 92, height: 92)
             BrandLogo(size: 84).shadow(color: .black.opacity(0.25), radius: 6, y: 3)
             if look == .thinking {
                 ProgressView().controlSize(.small).offset(y: 34)
+            }
+            // Listening shows the owner's voice instead of a pulse
+            if look == .listening {
+                VoiceBars { voice.inputLevel }
+                    .padding(.horizontal, 6).padding(.vertical, 3)
+                    .background(Capsule().fill(.background))
+                    .offset(y: 38)
             }
         }
         .frame(width: FloatingWidget.size, height: FloatingWidget.size)

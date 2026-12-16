@@ -29,7 +29,7 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 | T7 | MCP server for Claude and ChatGPT | DONE ([archive](PLAN_ARCHIVE.md#t7---mcp-server)) |
 | M9 | AI apps card in Integrations | DONE ([archive](PLAN_ARCHIVE.md#m9---ai-apps-card-in-integrations)) |
 | D1 | Pilot sheets inspection and mapping specification | PARKED |
-| S1 | Technical spikes: Picker, latency, models, speech, Live token | TODO |
+| S1 | Technical spikes: Picker, latency, models, speech, Live token | IN PROGRESS |
 | Q1 | Pilot release: notarized DMG, legal pages, reconciliation | TODO |
 | Q99 | Production hardening (last, before public launch) | PARKED |
 | P1 | Voice data entry (write back to Sheets) | PARKED |
@@ -91,6 +91,7 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 - [ ] MCP from T7: create the Google web client (same Cloud project as the Mac client), set `GOOGLE_WEB_CLIENT_ID` and `wrangler secret put GOOGLE_WEB_CLIENT_SECRET`; Claude and ChatGPT each connect to the staging URL, sign in with Google and answer "who has overdue payments?" with the Mac app's figures; confirm sheets picked through the Mac client are readable with the web client's `drive.file` token; disconnecting one grant leaves the other working
 - [ ] Full Jarvis from M7: staging Worker logs show no Gemini request while Full Jarvis is selected; Voice tab Full Jarvis card checked on screen in light and dark
 - [ ] Gemini Live from M6: confirm the Live model id and that the token locks prompt and tools (a client setup cannot override them); ask the 10 blueprint acceptance questions in Gemini Live mode and get the same figures as Hybrid; measure end of speech to first audio under 1.5 s (from M6)
+- [ ] Review findings carried from earlier S1 work (code review 2026-12-16), each with a failing test first: (1) Gemini Live `prepare()`/`startListening()` start the microphone after `connectOnce()` even if the panel closed meanwhile (hard rule: mic only while the panel is open); return when the session changed and stop audio in `closeSession`; (2) disconnect never calls `voice.endSession()`, so a lingering Live session can carry one account's answers into the next sign-in; (3) with no payments sheet, a booking with no paid figure reports every past-due instalment as overdue instead of unknown; (4) a job whose linked booking has a different date adds a second, phantom shoot; (5) `.gitleaks.toml` allowlists `keys/`, so a force-added client secret passes `pnpm check`; (6) `PickerWindow.swift` is dead code holding an access token: delete it
 - [ ] Run the T6 evaluation with the Gemini key: `GEMINI_API_KEY=... pnpm --filter @clicksy/tools eval:ask` scores at least 47 of 50 and every miss is a clarification; record the score in the T6 archive entry (from T6)
 
 **Exit criteria**

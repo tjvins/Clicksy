@@ -123,10 +123,15 @@ final class DailyRoutine: NSObject, UNUserNotificationCenterDelegate {
         do {
             let briefing = if let given { given } else { try await tools.runTool("getDailyBriefing") }
             let upcoming = try await tools.runTool("getUpcomingBookings", input: ["days": .number(90)])
+            // These two only add approval and no-crew reminders; when one fails the others still go out and the next hourly check retries it
+            let deliveries = try? await tools.runTool("getPendingDeliveries")
+            let clashes = try? await tools.runTool("getClashes")
             guard started == generation, app.isConnected else { return }
             app.noteResult(briefing.result)
             let hasher = try IDHasher.stored(in: keychain)
             var reminders = ReminderPlanner.reminders(fromBriefing: briefing.result)
+            if let deliveries { reminders += ReminderPlanner.reminders(fromPendingDeliveries: deliveries.result) }
+            if let clashes { reminders += ReminderPlanner.reminders(fromClashes: clashes.result) }
             reminders += ReminderPlanner.newBookings(fromUpcoming: upcoming.result, seen: &bookingWatch, hasher: hasher)
             save(bookingWatch, "bookingWatch")
             try await notify(reminders, hasher: hasher, generation: started)
@@ -160,7 +165,7 @@ final class DailyRoutine: NSObject, UNUserNotificationCenterDelegate {
         guard await allowNotifications() else { return }
         let content = UNMutableNotificationContent()
         content.title = "Your briefing is ready"
-        content.body = "Click to see today's shoots, payments and deliveries"
+        content.body = "Click to see upcoming shoots, payments and deliveries"
         content.categoryIdentifier = "briefing"
         do {
             try await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "briefing", content: content, trigger: nil))

@@ -25,6 +25,9 @@ final class PickerWindow: NSObject, WKScriptMessageHandler, WKNavigationDelegate
         configuration.websiteDataStore = .nonPersistent()
         let webView = WKWebView(frame: NSRect(x: 0, y: 0, width: 900, height: 620), configuration: configuration)
         webView.navigationDelegate = self
+        #if DEBUG
+        webView.isInspectable = true
+        #endif
         pageURL = config.toolsURL
         webView.loadHTMLString(Self.page(config: config, accessToken: accessToken), baseURL: config.toolsURL)
 
@@ -52,10 +55,15 @@ final class PickerWindow: NSObject, WKScriptMessageHandler, WKNavigationDelegate
     /// The page holds the owner's access token, so it may only load Google's Picker frames, never another site
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction) async -> WKNavigationActionPolicy {
         guard let url = action.request.url else { return .cancel }
-        if url.scheme == "about" || url == pageURL { return .allow }
+        if url.scheme == "about" || pageURL.map({ Self.isPage(url, of: $0) }) == true { return .allow }
         let host = url.host() ?? ""
         let isGoogle = url.scheme == "https" && Self.googleHosts.contains { host == $0 || host.hasSuffix(".\($0)") }
         return isGoogle ? .allow : .cancel
+    }
+
+    /// WebKit reports the base URL with a trailing slash, so compare origin and an empty or root path rather than the exact URL
+    static func isPage(_ url: URL, of pageURL: URL) -> Bool {
+        origin(of: url) == origin(of: pageURL) && (url.path().isEmpty || url.path() == "/") && url.query() == nil
     }
 
     private static let googleHosts = ["google.com", "googleapis.com", "gstatic.com", "googleusercontent.com"]
@@ -89,8 +97,16 @@ final class PickerWindow: NSObject, WKScriptMessageHandler, WKNavigationDelegate
         </head><body><p id="status">Opening Google Picker…</p>
         <script>
         const cfg = \(values);
+        function fail(text){ document.getElementById('status').textContent = 'Google Picker did not open: ' + text; }
+        window.addEventListener('error', function(e){ fail(e.message || 'script error'); });
+        window.addEventListener('unhandledrejection', function(e){ fail(String(e.reason)); });
+        setTimeout(function(){ if (!document.querySelector('iframe')) fail('no response from Google after 20 seconds'); }, 20000);
         function done(docs){ window.webkit.messageHandlers.picked.postMessage(docs); }
-        function open(){
+        // Not named `open`: a global `open` replaces window.open, which Google's loader calls
+        function openPicker(){
+          try { build(); } catch (e) { fail(e.message || String(e)); }
+        }
+        function build(){
           const view = new google.picker.DocsView(google.picker.ViewId.SPREADSHEETS).setIncludeFolders(true).setSelectFolderEnabled(false);
           new google.picker.PickerBuilder()
             .addView(view).enableFeature(google.picker.Feature.MULTISELECT_ENABLED)
@@ -101,7 +117,7 @@ final class PickerWindow: NSObject, WKScriptMessageHandler, WKNavigationDelegate
             }).build().setVisible(true);
         }
         </script>
-        <script src="https://apis.google.com/js/api.js" onload="gapi.load('picker', open)"
+        <script src="https://apis.google.com/js/api.js" onload="gapi.load('picker', openPicker)"
           onerror="document.getElementById('status').textContent='Google Picker could not load. Check your connection and try again.'"></script>
         </body></html>
         """

@@ -62,6 +62,16 @@ nonisolated(unsafe) let suggestionJSON: [String: Any] = [
         #expect(ToolsError.service(status: 409, code: "MAPPING_MISSING", message: "", correlationId: nil).needsMappingReview)
     }
 
+    @Test func reportsASlowServiceAsSlowNotOffline() async throws {
+        let account = try await connectedAccount()
+        let network = StubNetwork { _, _ in (-2, Data()) }
+        let client = ToolsClient(baseURL: testConfig.toolsURL, account: account, session: network.session)
+
+        await #expect(throws: ToolsError.service(status: 504, code: "TIMED_OUT", message: "Clicksy took too long to answer. Try again in a minute", correlationId: nil)) {
+            try await client.runTool("getDailyBriefing")
+        }
+    }
+
     @Test func reportsOfflineWhenTheNetworkIsDown() async throws {
         let account = try await connectedAccount()
         let network = StubNetwork { _, _ in (-1, Data()) }
@@ -129,7 +139,7 @@ nonisolated(unsafe) let suggestionJSON: [String: Any] = [
 
     @Test func buildsAProfileTheWorkerSchemaAccepts() throws {
         var tabs = MappingReview.tabs(from: response)
-        tabs[0].columns["date"] = "Date"
+        tabs[0].setColumn("Date", for: "date")
         let profile = try JSONSerialization.jsonObject(with: MappingReview.profile(from: tabs, timezone: "Asia/Kolkata")) as? [String: Any]
         #expect(profile?["version"] as? Int == 1)
         #expect(profile?["timezone"] as? String == "Asia/Kolkata")
@@ -144,9 +154,9 @@ nonisolated(unsafe) let suggestionJSON: [String: Any] = [
 
     @Test func refusesToConfirmWithAnUnmappedRequiredField() {
         var tabs = MappingReview.tabs(from: response)
-        tabs[0].columns["amount"] = nil
+        tabs[0].setColumn(nil, for: "amount")
         #expect(tabs[0].unmappedRequired == ["amount"])
-        #expect(throws: MappingReviewError.unmappedRequired(tab: "Payments", fields: ["amount"])) {
+        #expect(throws: MappingReviewError.unmappedRequired(tab: "Studio 2026", fields: ["amount"])) {
             try MappingReview.profile(from: tabs, timezone: "Asia/Kolkata")
         }
     }

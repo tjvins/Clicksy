@@ -1,37 +1,5 @@
 import Foundation
 
-/// How long the talk panel transcript is kept on this Mac (PRD 3.12)
-public enum HistoryRetention: String, CaseIterable, Codable, Sendable {
-    case forever, month, week, day, none
-
-    public static let defaultsKey = "historyRetention"
-
-    public var title: String {
-        switch self {
-        case .forever: "Until I clear it"
-        case .month: "30 days"
-        case .week: "7 days"
-        case .day: "1 day"
-        case .none: "Don't keep history"
-        }
-    }
-
-    /// Nil keeps everything; zero keeps nothing past the open panel
-    public var maxAge: TimeInterval? {
-        switch self {
-        case .forever: nil
-        case .month: 30 * 86_400
-        case .week: 7 * 86_400
-        case .day: 86_400
-        case .none: 0
-        }
-    }
-
-    public static func current(_ defaults: UserDefaults = .standard) -> HistoryRetention {
-        defaults.string(forKey: defaultsKey).flatMap(HistoryRetention.init(rawValue:)) ?? .month
-    }
-}
-
 /// When the app locks behind Touch ID (or the Mac password) once the Mac has been idle
 public enum LockAfterIdle: Int, CaseIterable, Codable, Sendable {
     case oneMinute = 60, fiveMinutes = 300, fifteenMinutes = 900, oneHour = 3600

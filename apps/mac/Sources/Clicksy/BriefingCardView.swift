@@ -40,9 +40,6 @@ struct BriefingCardView: View {
                 if let refreshError {
                     Label("Couldn't refresh: \(refreshError)", systemImage: "exclamationmark.triangle").font(.system(size: 11)).foregroundStyle(Theme.warningText)
                 }
-                ForEach(Array(response.warnings.enumerated()), id: \.offset) { _, warning in
-                    Label(warning, systemImage: "exclamationmark.triangle").font(.system(size: 11)).foregroundStyle(Theme.warningText)
-                }
                 Text("From your sheets, \(syncedText(response.syncedAt).lowercased())").font(.system(size: 11)).foregroundStyle(.secondary)
             }
             .padding(10)

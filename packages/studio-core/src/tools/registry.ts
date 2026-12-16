@@ -9,7 +9,7 @@ import { checkDateAvailability, findClashes, listActiveCrew, listScheduledEvents
 import { STATUS_SETS } from "../statuses";
 import { buildDailyBriefing } from "./briefing";
 import { searchClients } from "./clients";
-import type { RemapNeeded, StudioData } from "./data";
+import { hasSchedule, type RemapNeeded, type StudioData } from "./data";
 import { draftInput, draftMessage } from "./drafts";
 
 export type ToolContext = { today: CalendarDate };
@@ -34,7 +34,7 @@ function defineTool<S extends z.ZodType>(tool: ToolDefinition<S>): Tool {
 
 const calendarDate = z.iso.date();
 const noInput = z.strictObject({});
-const SCHEDULE: EntityName[] = ["Booking", "Event", "CrewAssignment"];
+const SCHEDULE: EntityName[] = ["Booking", "Event", "CrewAssignment", "Project"];
 const MONEY: EntityName[] = ["Booking", "Payment", "PaymentMilestone"];
 
 function ok(result: unknown, warnings: string[] = []): ToolOutput {
@@ -49,11 +49,7 @@ function fromRule<T extends object>(rule: RuleResult<T>, shape: (value: { kind: 
 }
 
 function scheduleOf(data: StudioData) {
-  return { bookings: data.bookings, events: data.events, crew: data.crew };
-}
-
-function hasSchedule(data: StudioData): boolean {
-  return data.bookings.length > 0 || data.events.length > 0;
+  return { bookings: data.bookings, events: data.events, crew: data.crew, projects: data.projects };
 }
 
 // calculateBalances lists live bookings in sheet order, so the position identifies the booking even without a ref
@@ -101,7 +97,7 @@ const getTodaySchedule = defineTool({
 
 const getUpcomingBookings = defineTool({
   name: "getUpcomingBookings",
-  description: "Confirmed shoots over the next N days counting today (default 7), in date and time order",
+  description: "Shoots going ahead over the next N days counting today (default 7), in date and time order; tentative and cancelled bookings are left out",
   input: z.strictObject({ days: z.number().int().min(1).max(90).default(7) }),
   entities: SCHEDULE,
   run: (data, { days }, { today }) => {
@@ -349,7 +345,7 @@ const getStudioSummary = defineTool({
 
 const getDailyBriefing = defineTool({
   name: "getDailyBriefing",
-  description: "Morning briefing: today's and tomorrow's shoots, payments due in 7 days, overdue money, albums awaiting approval, deliveries near deadline, clashes and unstaffed shoots, quote follow-ups",
+  description: "Morning briefing: upcoming shoots (the next 2 dates with a shoot, tentative ones marked), payments due in 7 days, overdue money, deliveries near deadline",
   input: noInput,
   entities: [...SCHEDULE, "Payment", "PaymentMilestone", "Project", "Enquiry"],
   run: (data, _input, { today }) => {

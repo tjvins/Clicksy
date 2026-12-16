@@ -40,20 +40,32 @@ export function countedAmount(payment: PaymentRecord): number {
   }
 }
 
-// Balance = package value - successful payments (blueprint 11.1); overdue = unpaid milestones due before today (11.2)
+/**
+ * Balance per booking (blueprint 11.1, owner decision S1 2026-12-16): the owner's own figures on the booking row win.
+ * A balance column is the balance; else a paid-so-far column is what was received; else successful payment rows are
+ * summed. Overdue = unpaid milestones due before today (11.2)
+ */
 export function calculateBalances(data: PaymentData, today: CalendarDate): BalancesResult {
-  if (data.payments.length === 0) return noRecords("no payment records");
   if (data.bookings.length === 0) return noRecords("no booking records");
+  const hasOwnerFigures = data.bookings.some((booking) => booking.amountPaid !== null || booking.balanceDue !== null);
+  if (data.payments.length === 0 && !hasOwnerFigures) return noRecords("no payment records");
   const warnings = describePaymentGaps(data);
   const activeBookings = data.bookings.filter((booking) => booking.status !== "cancelled");
   const paymentsByBooking = groupByBooking(data.payments, data.bookings);
   const milestonesByBooking = groupByBooking(data.milestones, data.bookings);
 
+  const mismatched: string[] = [];
+  const unknownPaid: BookingRecord[] = [];
   const bookings = activeBookings.map((booking) => {
     const linked = paymentsByBooking.get(booking) ?? [];
-    const received = linked.reduce((sum, payment) => sum + countedAmount(payment), 0);
-    const adjustments = linked.reduce((sum, payment) => sum + adjustmentAmount(payment), 0);
-    const balance = booking.packageValue === null ? null : booking.packageValue - received - adjustments;
+    const fromPayments = linked.reduce((sum, payment) => sum + countedAmount(payment), 0);
+    const owner = ownerFigures(booking, fromPayments);
+    // With no payments sheet and no figures on the row, what was paid is unknown, never zero
+    if (!owner && data.payments.length === 0) unknownPaid.push(booking);
+    const received = owner?.received ?? fromPayments;
+    const adjustments = owner ? 0 : linked.reduce((sum, payment) => sum + adjustmentAmount(payment), 0);
+    if (owner && linked.length > 0 && fromPayments !== owner.received) mismatched.push(booking.bookingRef ?? booking.clientName);
+    const balance = owner ? owner.balance : booking.packageValue === null || unknownPaid.includes(booking) ? null : booking.packageValue - received - adjustments;
     const milestones = allocateToMilestones(
       milestonesByBooking.get(booking) ?? [],
       received + adjustments,
@@ -63,8 +75,11 @@ export function calculateBalances(data: PaymentData, today: CalendarDate): Balan
     return { bookingRef: booking.bookingRef, clientName: booking.clientName, packageValue: booking.packageValue, received, adjustments, balance, overdue, milestones };
   });
 
+  if (mismatched.length > 0) warnings.push(`${mismatched.length} booking(s) show a different paid amount on the booking row than in the payments sheet; the booking row was used`);
   const unknownBalanceCount = bookings.filter((booking) => booking.balance === null).length;
-  if (unknownBalanceCount > 0) warnings.push(`${unknownBalanceCount} booking(s) have no package value, so their balance is unknown`);
+  if (unknownPaid.length > 0) warnings.push(`${unknownPaid.length} booking(s) have no paid or balance figure and no payments sheet, so their balance is unknown`);
+  const unpriced = unknownBalanceCount - unknownPaid.length;
+  if (unpriced > 0) warnings.push(`${unpriced} booking(s) have no package value, so their balance is unknown`);
   return {
     kind: "ok",
     bookings,
@@ -143,6 +158,17 @@ function allocateToMilestones(milestones: readonly MilestoneRecord[], received: 
     remaining -= paid;
     return { name: milestone.name, amount: milestone.amount, dueDate: milestone.dueDate, unpaid: milestone.amount - paid };
   });
+}
+
+// The owner's balance column is the balance; a paid-so-far column gives it from the package value. Null: no owner figures.
+// With only a balance column and no package value, received falls back to the payments sheet's sum (what is known)
+function ownerFigures(booking: BookingRecord, fromPayments: number): { received: number; balance: number | null } | null {
+  if (booking.balanceDue !== null) {
+    const received = booking.amountPaid ?? (booking.packageValue === null ? fromPayments : booking.packageValue - booking.balanceDue);
+    return { received, balance: booking.balanceDue };
+  }
+  if (booking.amountPaid === null) return null;
+  return { received: booking.amountPaid, balance: booking.packageValue === null ? null : booking.packageValue - booking.amountPaid };
 }
 
 function describePaymentGaps(data: PaymentData): string[] {

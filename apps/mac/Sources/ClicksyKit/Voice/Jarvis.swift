@@ -72,6 +72,7 @@ public enum JarvisError: Error, Equatable, CustomStringConvertible {
     case notReady(JarvisReadiness)
     case tooLong
     case refused
+    case noSheetRead
     case failed(String)
 
     public var description: String {
@@ -79,6 +80,7 @@ public enum JarvisError: Error, Equatable, CustomStringConvertible {
         case .notReady(let readiness): readiness.explanation
         case .tooLong: "That was too much for the on-device model. Ask something narrower, or switch to Hybrid in Settings > Voice"
         case .refused: "The on-device model wouldn't answer that. Try asking another way"
+        case .noSheetRead: "I didn't check your sheets for that, so I won't guess. Ask about bookings, payments or deliveries, or switch to Hybrid in Settings > Voice"
         case .failed(let detail): "The on-device model couldn't answer (\(detail.prefix(200))). Try again or switch to Hybrid"
         }
     }
@@ -89,6 +91,8 @@ public enum JarvisError: Error, Equatable, CustomStringConvertible {
 public enum JarvisPrompt {
     public static let maxResultCharacters = 6_000
     public static let maxToolRuns = 10
+    /// Sent when the first reply used no tool: an answer not read from the sheets is never shown to the owner
+    static let useTools = "You answered without calling a tool, so that answer was not shown. Call the tool that fits the question now, then answer only from its result."
 
     public static func question(_ question: String, turns: [AskTurn]) -> String {
         let context = turns.suffix(6).map { "\($0.role == .user ? "Owner" : "Clicksy"): \($0.text.prefix(400))" }
@@ -127,7 +131,8 @@ public actor JarvisToolRunner {
     private(set) var syncedAt: Date?
     /// A failure the owner must act on (offline, mapping changed) surfaces as the error when nothing was answered
     private(set) var blockingError: ToolsError?
-    private var runs = 0
+    /// Tool calls made, failed ones included; zero means the model answered from nothing
+    private(set) var runs = 0
 
     public init(tools: ToolsClient, nonce: String, allowed: Set<String>) {
         self.tools = tools
@@ -234,9 +239,13 @@ public struct JarvisAssistant: Sendable {
             throw JarvisError.failed("tool list not accepted: \(error)")
         }
         let model = LanguageModelSession(tools: modelTools, instructions: session.instructions)
-        let text: String
+        var text: String
         do {
             text = try await model.respond(to: JarvisPrompt.question(question, turns: turns), options: GenerationOptions(temperature: 0)).content
+            // The on-device model sometimes answers a studio question without calling a tool, which is a guess; ask once more
+            if await runner.runs == 0 {
+                text = try await model.respond(to: JarvisPrompt.useTools, options: GenerationOptions(temperature: 0)).content
+            }
         } catch let error as LanguageModelSession.GenerationError {
             throw Self.translate(error)
         } catch is CancellationError {
@@ -247,6 +256,7 @@ public struct JarvisAssistant: Sendable {
         }
         let cards = await runner.cards
         if cards.isEmpty, let blocking = await runner.blockingError { throw blocking }
+        guard await runner.runs > 0 else { throw JarvisError.noSheetRead }
         let answer = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !answer.isEmpty else { throw JarvisError.failed("empty reply") }
         var sources: [SheetSource] = []

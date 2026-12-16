@@ -7,7 +7,6 @@ struct PrivacyTab: View {
     @Bindable var model: AppModel
     @Bindable var lock: AppLock
     let talk: TalkModel
-    @AppStorage(HistoryRetention.defaultsKey) private var retention = HistoryRetention.month
     @State private var isConfirmingSignOut = false
     @State private var isConfirmingRemove = false
 
@@ -17,8 +16,8 @@ struct PrivacyTab: View {
                 lockCard
                 historyCard
             }
-            .frame(maxWidth: 760, alignment: .leading)
-            accessCard.frame(maxWidth: 760, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            accessCard
         }
         .confirmationDialog("Sign out everywhere?", isPresented: $isConfirmingSignOut) {
             Button("Sign out everywhere", role: .destructive) { Task { await model.signOutEverywhere() } }
@@ -58,23 +57,12 @@ struct PrivacyTab: View {
     }
 
     private var historyCard: some View {
-        SettingsCard(title: "Conversation history", description: "Kept only on this Mac, encrypted. Audio is never stored") {
+        SettingsCard(title: "Conversations", description: "Each time you open Clicksy it starts fresh") {
             VStack(alignment: .leading, spacing: 0) {
-                HStack {
-                    rowText("Keep history", detail: "Older questions and answers are deleted")
-                    Picker("Keep history", selection: $retention) {
-                        ForEach(HistoryRetention.allCases, id: \.self) { Text($0.title).tag($0) }
-                    }
-                    .labelsHidden().fixedSize()
-                }
-                .padding(.horizontal, 16).padding(.vertical, 10)
-                CardFooter(status: nil) {
-                    Spacer()
-                    Button("Clear history") { talk.clearHistory() }
-                }
+                rowText("Questions and answers are not saved", detail: "Only today's briefing is kept on this Mac, encrypted, for offline use. Audio is never stored")
+                    .padding(.horizontal, 16).padding(.vertical, 10)
             }
         }
-        .onChange(of: retention) { _, _ in talk.applyRetention() }
     }
 
     private var accessCard: some View {
@@ -124,7 +112,7 @@ struct AccountTab: View {
                     }
                 }
             }
-            .frame(maxWidth: 640, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
             SettingsCard(title: "Help", description: "Reports hold error codes and ids only, never your questions, answers or studio data") {
                 VStack(alignment: .leading, spacing: 0) {
                     CardRow(title: "Report a problem", detail: "\(model.problems.entries.count) error\(model.problems.entries.count == 1 ? "" : "s") recorded since Clicksy opened") {
@@ -139,7 +127,7 @@ struct AccountTab: View {
                     }
                 }
             }
-            .frame(maxWidth: 640, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

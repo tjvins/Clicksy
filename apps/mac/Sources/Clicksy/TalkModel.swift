@@ -24,7 +24,8 @@ final class TalkModel {
     var briefingError: String?
     private var isRefreshingBriefing = false
     /// Bumped by clearAll, so a reply arriving after a disconnect is dropped instead of cached
-    private var generation = 0
+    /// Bumped whenever the conversation is cleared, so in-flight answers are dropped and the panel resets its typed text
+    private(set) var generation = 0
 
     private let app: AppModel
     private let cache: EncryptedCache?
@@ -56,7 +57,6 @@ final class TalkModel {
             app.lastSync = reply.syncedAt
             isOffline = false
             status = .idle
-            saveCache()
             onAnswer?(reply.answer)
         } catch {
             guard generation == started else { return }
@@ -93,7 +93,6 @@ final class TalkModel {
         if let syncedAt = exchange.syncedAt { app.lastSync = syncedAt }
         app.firstQuestionAsked = true
         isOffline = false
-        saveCache()
     }
 
     func retry() async {
@@ -148,26 +147,19 @@ final class TalkModel {
         do { try cache?.wipe() } catch { cacheNotice = "Clicksy couldn't remove its saved answers from this Mac: \(error)" }
     }
 
-    /// Clears the transcript only; today's briefing stays for offline use
+    /// Starts a fresh conversation (the panel closed); today's briefing stays for offline use
     func clearHistory() {
         generation += 1
         conversation.clear()
         if case .failed = status { status = .idle }
-        saveCache()
-    }
-
-    /// Applies the owner's retention choice to what is on screen and on disk
-    func applyRetention() {
-        conversation.prune(keeping: HistoryRetention.current())
-        saveCache()
     }
 
     private func loadCache() {
         do {
             if let state = try cache?.load() {
-                conversation = state.conversation
-                conversation.prune(keeping: HistoryRetention.current())
                 briefing = state.briefing
+                // Rewrites the file with the briefing only, so a conversation saved before S1 does not stay on disk
+                saveCache()
             }
         } catch {
             cacheNotice = String(describing: error)
@@ -176,11 +168,7 @@ final class TalkModel {
 
     private func saveCache() {
         do {
-            // Pruned again at each save, so a long-running app never writes turns past retention; "Don't keep history"
-            // still shows this session's turns but writes none to disk
-            var kept = conversation
-            kept.prune(keeping: HistoryRetention.current())
-            try cache?.save(CachedState(conversation: kept, briefing: briefing))
+            try cache?.save(CachedState(briefing: briefing))
             cacheNotice = nil
         } catch {
             cacheNotice = "Clicksy couldn't save answers for offline use: \(error)"

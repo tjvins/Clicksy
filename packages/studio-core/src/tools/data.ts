@@ -7,7 +7,8 @@ import { viewRecords, type BookingRecord, type CrewRecord, type EnquiryRecord, t
 export type ClientRecord = { name: string; phone: string | null; email: string | null; externalRef: string | null };
 export type TaskRecord = { title: string; dueDate: string | null; status: "open" | "done" | null; clientName: string | null };
 
-export type TabRef = { spreadsheetId: string; tab: string; entity: EntityName };
+/** `name` is the owner-facing label from `tabLabel` */
+export type TabRef = { spreadsheetId: string; tab: string; name: string; entity: EntityName };
 export type RemapNeeded = TabRef & { missingHeaders: string[]; duplicateHeaders: string[] };
 
 /** Every record Clicksy derived from the mapped tabs it read for one request, plus what it could not read */
@@ -22,7 +23,7 @@ export type StudioData = {
   enquiries: EnquiryRecord[];
   tasks: TaskRecord[];
   sources: TabRef[];
-  quality: TabQuality[];
+  quality: (TabQuality & { name: string })[];
   remap: RemapNeeded[];
 };
 
@@ -38,19 +39,24 @@ const COLLECTION_OF = {
   Task: "tasks",
 } as const satisfies Record<EntityName, keyof StudioData>;
 
+/** Any record that can put a shoot on a date: bookings, event rows, or jobs with a shoot date */
+export function hasSchedule(data: StudioData): boolean {
+  return data.bookings.length > 0 || data.events.length > 0 || data.projects.some((job) => job.shootDate !== null);
+}
+
 export function createStudioData(): StudioData {
   return { clients: [], bookings: [], events: [], crew: [], payments: [], milestones: [], projects: [], enquiries: [], tasks: [], sources: [], quality: [], remap: [] };
 }
 
 /** Adds one normalised tab's records to the matching collection and its data-quality issues to the report */
-export function addNormalisedTab(data: StudioData, tab: TabMapping, normalised: NormalisedTab): void {
+export function addNormalisedTab(data: StudioData, tab: TabMapping, name: string, normalised: NormalisedTab): void {
   const fields = Object.keys(ENTITY_FIELDS[tab.entity]);
   const collection = data[COLLECTION_OF[tab.entity]] as unknown[];
   collection.push(...viewRecords<Record<string, unknown>>(normalised.records, fields));
-  data.sources.push({ spreadsheetId: tab.spreadsheetId, tab: tab.tab, entity: tab.entity });
-  data.quality.push(buildTabQuality(tab, normalised));
+  data.sources.push({ spreadsheetId: tab.spreadsheetId, tab: tab.tab, name, entity: tab.entity });
+  data.quality.push({ ...buildTabQuality(tab, normalised), name });
 }
 
-export function addRemapNeeded(data: StudioData, tab: TabMapping, missingHeaders: string[], duplicateHeaders: string[]): void {
-  data.remap.push({ spreadsheetId: tab.spreadsheetId, tab: tab.tab, entity: tab.entity, missingHeaders, duplicateHeaders });
+export function addRemapNeeded(data: StudioData, tab: TabMapping, name: string, missingHeaders: string[], duplicateHeaders: string[]): void {
+  data.remap.push({ spreadsheetId: tab.spreadsheetId, tab: tab.tab, name, entity: tab.entity, missingHeaders, duplicateHeaders });
 }

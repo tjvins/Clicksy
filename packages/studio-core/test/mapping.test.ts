@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { detectHeaderRow, suggestMapping } from "../src/headers";
-import { mappingProfileSchema } from "../src/mapping-profile";
+import { mappingProfileSchema, tabLabel } from "../src/mapping-profile";
 import { checkStructure, hashHeaderRow } from "../src/structure";
 import { buildPaymentsTab, CLIENT_HEADERS, PAYMENT_HEADERS, PAYMENTS_TAB } from "./fixtures/sample-sheets";
 
@@ -100,3 +100,24 @@ describe("structure check", () => {
   });
 });
 
+
+describe("tab labels", () => {
+  it("names a tab by its spreadsheet, since tab names are often just Sheet1", async () => {
+    const payments = { ...(await buildPaymentsTab()), spreadsheetId: "s-1", spreadsheetTitle: "Payment Register", tab: "Sheet1" };
+    const bookings = { ...payments, spreadsheetId: "s-2", spreadsheetTitle: "Booking Register" };
+    expect(tabLabel(payments, [payments, bookings])).toBe("Payment Register");
+    expect(tabLabel(bookings, [payments, bookings])).toBe("Booking Register");
+  });
+
+  it("adds the tab name when one spreadsheet has several mapped tabs", async () => {
+    const payments = { ...(await buildPaymentsTab()), spreadsheetId: "s-1", spreadsheetTitle: "Studio 2026", tab: "Payments" };
+    const clients = { ...payments, tab: "Clients" };
+    expect(tabLabel(payments, [payments, clients])).toBe("Studio 2026 › Payments");
+  });
+
+  it("falls back to the tab name for a mapping saved before titles were stored", async () => {
+    const payments = { ...(await buildPaymentsTab()), tab: "Sheet1" };
+    expect(tabLabel(payments, [payments])).toBe("Sheet1");
+    expect(mappingProfileSchema.safeParse({ version: 1, sheets: [payments], timezone: "Asia/Kolkata" }).success).toBe(true);
+  });
+});

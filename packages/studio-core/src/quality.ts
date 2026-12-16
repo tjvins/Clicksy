@@ -3,7 +3,7 @@ import type { TabMapping } from "./mapping-profile";
 import type { FieldValue, NormalisedRecord, NormalisedTab } from "./normalise";
 
 export type QualityIssue =
-  | { kind: "rejected_row"; row: number; reasons: string[] }
+  | { kind: "rejected_row"; row: number; reasons: string[]; columns: string[] }
   | { kind: "possible_duplicate"; fields: string[]; rows: number[] }
   | { kind: "same_name"; name: string; rows: number[] }
   | { kind: "missing_values"; field: string; rows: number[] }

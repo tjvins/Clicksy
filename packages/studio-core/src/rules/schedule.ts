@@ -1,7 +1,7 @@
 import type { CalendarDate } from "../dates";
-import { linkToBooking, nameKey, type BookingRecord, type CrewRecord, type EventRecord } from "./records";
+import { linkToBooking, nameKey, type BookingRecord, type CrewRecord, type EventRecord, type ProjectRecord } from "./records";
 
-export type ScheduleData = { bookings: readonly BookingRecord[]; events: readonly EventRecord[]; crew: readonly CrewRecord[] };
+export type ScheduleData = { bookings: readonly BookingRecord[]; events: readonly EventRecord[]; crew: readonly CrewRecord[]; projects: readonly ProjectRecord[] };
 
 export type ScheduledEvent = EventRecord & { bookingStatus: BookingRecord["status"]; bookingKey: string; crew: CrewRecord[] };
 
@@ -16,8 +16,9 @@ export function listScheduledEvents(data: ScheduleData): ScheduledEvent[] {
   const fromBookings = data.bookings
     .filter((booking) => booking.eventDate !== null && !linkedBookings.has(booking))
     .map((booking) => ({ event: eventFromBooking(booking, booking.eventDate ?? ""), booking }));
+  const fromJobs = jobShoots(data.projects, [...fromEvents, ...fromBookings], data.bookings);
 
-  const events = [...fromEvents, ...fromBookings]
+  const events = [...fromEvents, ...fromBookings, ...fromJobs]
     .filter((entry) => entry.booking?.status !== "cancelled")
     .map(({ event, booking }) => ({
       ...event,
@@ -29,7 +30,29 @@ export function listScheduledEvents(data: ScheduleData): ScheduledEvent[] {
 }
 
 function eventFromBooking(booking: BookingRecord, date: CalendarDate): EventRecord {
-  return { bookingRef: booking.bookingRef, clientName: booking.clientName, type: booking.eventType, date, start: null, end: null, venue: null };
+  return { bookingRef: booking.bookingRef, clientName: booking.clientName, type: booking.eventType, date, start: booking.start, end: booking.end, venue: booking.venue };
+}
+
+// A job with a shoot date schedules that shoot, unless a booking or event row already puts the same client on that date
+// The same shoot is recognised by client name or by its linked booking, so "Meera K" on BK-1002 is not a second shoot,
+// and two job rows for one shoot (photo and video) give one
+function jobShoots(projects: readonly ProjectRecord[], scheduled: readonly { event: EventRecord; booking: BookingRecord | null }[], bookings: readonly BookingRecord[]) {
+  const taken = new Set<string>();
+  const take = (date: string, clientName: string, booking: BookingRecord | null) => {
+    taken.add(`${date}|name:${nameKey(clientName)}`);
+    if (booking) taken.add(`${date}|booking:${bookings.indexOf(booking)}`);
+  };
+  for (const { event, booking } of scheduled) take(event.date, event.clientName, booking);
+  return projects.flatMap((job) => {
+    if (job.shootDate === null) return [];
+    const link = linkToBooking(job, bookings);
+    const booking = link.kind === "linked" ? link.booking : null;
+    const isTaken = taken.has(`${job.shootDate}|name:${nameKey(job.clientName)}`) || (booking !== null && taken.has(`${job.shootDate}|booking:${bookings.indexOf(booking)}`));
+    if (isTaken) return [];
+    take(job.shootDate, job.clientName, booking);
+    const event: EventRecord = { bookingRef: job.bookingRef, clientName: job.clientName, type: null, date: job.shootDate, start: null, end: null, venue: null };
+    return [{ event, booking }];
+  });
 }
 
 /** Crew rows, minus those for a client whose only booking is cancelled */
@@ -47,10 +70,15 @@ function crewFor(event: EventRecord, events: readonly EventRecord[], crew: reado
   return crew.filter((row) => row.eventDate === event.date && (row.clientName ? nameKey(row.clientName) === nameKey(event.clientName) : isOnlyEventThatDay));
 }
 
-/** Confirmed shoots from `from` to `to` inclusive, in date and start order (blueprint 11.3) */
+/**
+ * Shoots going ahead from `from` to `to` inclusive, in date and start order (blueprint 11.3): confirmed, or with no
+ * status at all (a booking row with an empty status, or a shoot in an event or job sheet), since a row in the owner's
+ * register is a shoot unless it says otherwise. Tentative and cancelled bookings are left out; a "completed" booking
+ * dated ahead is still listed, since its date shows it has not happened (often a row copied from a finished booking)
+ */
 export function listUpcomingEvents(data: ScheduleData, from: CalendarDate, to: CalendarDate): ScheduledEvent[] {
   return listScheduledEvents(data)
-    .filter((event) => event.date >= from && event.date <= to && event.bookingStatus === "confirmed")
+    .filter((event) => event.date >= from && event.date <= to && event.bookingStatus !== "tentative")
     .sort((a, b) => a.date.localeCompare(b.date) || (a.start ?? "99:99").localeCompare(b.start ?? "99:99"));
 }
 

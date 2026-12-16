@@ -15,10 +15,11 @@ public struct Reminder: Sendable, Equatable {
 
 /// Turns tool results into reminders. Every figure comes from the result; nothing is recalculated here
 public enum ReminderPlanner {
-    /// From a getDailyBriefing result: shoot tomorrow, payment overdue, delivery approaching, approval pending, no crew
+    /// From a getDailyBriefing result: shoot tomorrow, payment overdue, delivery approaching
     public static func reminders(fromBriefing result: JSONValue) -> [Reminder] {
         var reminders: [Reminder] = []
-        for event in result["tomorrowShoots"]?.array ?? [] {
+        let tomorrow = result["date"]?.string.flatMap { addingDays(1, to: $0) }
+        for event in result["upcomingShoots"]?.array ?? [] where event["date"]?.string == tomorrow {
             let name = clientName(event)
             let detail = [event["type"]?.string, event["start"]?.string, event["venue"]?.string].compactMap { $0 }.joined(separator: " · ")
             reminders.append(Reminder(kind: .shootTomorrow, id: "shoot|\(key(event))|\(event["date"]?.string ?? "")",
@@ -36,18 +37,36 @@ public enum ReminderPlanner {
                                       title: "\(isLate ? "Delivery late" : "Delivery due"): \(clientName(project))",
                                       body: isLate ? "Promised \(promised)" : "Promised for \(promised)"))
         }
-        for project in result["approvalWaits"]?["overdue"]?.array ?? [] {
-            let days = project["waitingDays"]?.paise.map { "\($0) days" } ?? "over 2 weeks"
-            reminders.append(Reminder(kind: .approvalPending, id: "approval|\(key(project))", title: "Approval pending: \(clientName(project))",
-                                      body: "Album waiting for approval for \(days)"))
-        }
-        for clash in result["clashesNext7Days"]?.array ?? [] where clash["kind"]?.string == "no_crew" {
-            guard let event = clash["event"] else { continue }
-            let date = clash["date"]?.string ?? ""
-            reminders.append(Reminder(kind: .shootWithoutCrew, id: "nocrew|\(key(event))|\(date)", title: "No crew: \(clientName(event))",
-                                      body: "Shoot on \(displayDate(date)) has no one assigned"))
-        }
         return reminders
+    }
+
+    /// From a getPendingDeliveries result: albums waiting for approval over 2 weeks
+    public static func reminders(fromPendingDeliveries result: JSONValue) -> [Reminder] {
+        (result["approvalWaits"]?["overdue"]?.array ?? []).map { project in
+            let days = project["waitingDays"]?.paise.map { "\($0) days" } ?? "over 2 weeks"
+            return Reminder(kind: .approvalPending, id: "approval|\(key(project))", title: "Approval pending: \(clientName(project))",
+                            body: "Album waiting for approval for \(days)")
+        }
+    }
+
+    /// From a getClashes result: shoots in the 7 days from its `from` date with no one assigned
+    public static func reminders(fromClashes result: JSONValue) -> [Reminder] {
+        guard let lastDay = result["from"]?.string.flatMap({ addingDays(6, to: $0) }) else { return [] }
+        return (result["clashes"]?.array ?? []).compactMap { clash in
+            guard clash["kind"]?.string == "no_crew", let event = clash["event"], let date = clash["date"]?.string, date <= lastDay else { return nil }
+            return Reminder(kind: .shootWithoutCrew, id: "nocrew|\(key(event))|\(date)", title: "No crew: \(clientName(event))",
+                            body: "Shoot on \(displayDate(date)) has no one assigned")
+        }
+    }
+
+    /// YYYY-MM-DD plus whole days, counted on the calendar so no time zone can shift the date
+    private static func addingDays(_ days: Int, to date: String) -> String? {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(identifier: "UTC")!
+        let parts = date.split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 3, let start = calendar.date(from: DateComponents(year: parts[0], month: parts[1], day: parts[2])),
+              let end = calendar.date(byAdding: .day, value: days, to: start) else { return nil }
+        return calendarDay(end, calendar: calendar)
     }
 
     /// From a getUpcomingBookings result: confirmed bookings not seen before. The first look only records what exists,

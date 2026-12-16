@@ -4,8 +4,12 @@ import SwiftUI
 /// DESIGN section 2 "Mapping review": suggested column per field, change, unmapped warning, confirm
 struct MappingReviewView: View {
     @State var tabs: [TabReview]
+    /// false: the AI could not read the sheets just now, and the choices below are only header matches
+    let isRecognised: Bool
     let confirm: ([TabReview]) async throws -> Void
+    let retry: () async -> Void
     let cancel: () -> Void
+    @State private var isRetrying = false
     @State private var error: String?
     @State private var isSaving = false
 
@@ -13,10 +17,21 @@ struct MappingReviewView: View {
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Review your sheets").font(.system(size: 17, weight: .semibold))
-                Text("Clicksy guessed what each tab holds. Check the columns; nothing is saved until you confirm")
+                Text("Clicksy read what each sheet holds and what your words mean. Check it; nothing is saved until you confirm")
                     .font(.system(size: 12)).foregroundStyle(.secondary)
             }
             .padding(.horizontal, 20).padding(.vertical, 14)
+            if !isRecognised {
+                HStack(spacing: 10) {
+                    Banner(symbol: "exclamationmark.triangle.fill",
+                           text: "Clicksy couldn't read your sheets automatically just now (the AI service was busy). Try again, or check each sheet below yourself")
+                    Button(isRetrying ? "Reading…" : "Try again") {
+                        Task { isRetrying = true; await retry(); isRetrying = false }
+                    }
+                    .disabled(isRetrying)
+                }
+                .padding(.horizontal, 20).padding(.bottom, 12)
+            }
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
@@ -53,8 +68,9 @@ private struct TabReviewCard: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(tab.tab).font(.system(size: 13, weight: .semibold))
-                    Text(tab.spreadsheetTitle).font(.system(size: 12)).foregroundStyle(.secondary)
+                    // The spreadsheet's name leads: tab names are often just "Sheet1" in every file
+                    Text(tab.spreadsheetTitle).font(.system(size: 13, weight: .semibold))
+                    Text("Tab: \(tab.tab)").font(.system(size: 12)).foregroundStyle(.secondary)
                 }
                 Spacer()
                 if tab.candidates.isEmpty {
@@ -83,18 +99,30 @@ private struct TabReviewCard: View {
         VStack(alignment: .leading, spacing: 6) {
             if !tab.unmappedRequired.isEmpty {
                 Banner(symbol: "exclamationmark.triangle.fill",
-                       text: "Choose a column for \(tab.unmappedRequired.map(fieldLabel).joined(separator: ", "))")
+                       text: "Choose a column for \(tab.unmappedRequired.map { ownerFieldLabel($0, entity: candidate.entity) }.joined(separator: ", "))")
             }
             Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
                 ForEach(candidate.fields, id: \.field) { field in
                     GridRow {
-                        Text(fieldLabel(field.field) + (field.required ? " *" : "")).font(.system(size: 13))
-                        Picker(fieldLabel(field.field), selection: column(for: field.field)) {
+                        Text(ownerFieldLabel(field.field, entity: candidate.entity) + (field.required ? " *" : "")).font(.system(size: 13))
+                        Picker(ownerFieldLabel(field.field, entity: candidate.entity), selection: column(for: field.field)) {
                             Text("Not mapped").tag(String?.none)
                             ForEach(uniqueHeaders, id: \.self) { Text($0).tag(Optional($0)) }
                         }
                         .labelsHidden()
                         .frame(width: 240)
+                    }
+                }
+                ForEach(statusFields(candidate), id: \.field) { field in
+                    ForEach((tab.statusWords[field.field] ?? [:]).keys.sorted(), id: \.self) { word in
+                        GridRow {
+                            Text("\(ownerFieldLabel(field.field, entity: candidate.entity)) \u{201C}\(word.capitalized)\u{201D} means").font(.system(size: 13))
+                            Picker(word, selection: meaning(of: word, for: field.field)) {
+                                ForEach(field.meanings ?? [], id: \.self) { Text(meaningLabel($0)).tag($0) }
+                            }
+                            .labelsHidden()
+                            .frame(width: 240)
+                        }
                     }
                 }
                 if candidate.fields.contains(where: { $0.type == "date" }) {
@@ -112,6 +140,15 @@ private struct TabReviewCard: View {
         .padding(.horizontal, 16).padding(.vertical, 10)
     }
 
+    /// Status fields mapped to a column, whose words the owner can see and correct
+    private func statusFields(_ candidate: EntityCandidate) -> [EntityCandidate.Field] {
+        candidate.fields.filter { $0.type == "status" && tab.columns[$0.field] != nil }
+    }
+
+    private func meaning(of word: String, for field: String) -> Binding<String> {
+        Binding(get: { tab.statusWords[field]?[word] ?? "" }, set: { tab.setMeaning($0, of: word, for: field) })
+    }
+
     /// A header written twice is listed once; mapping it makes the Worker ask for a remap, since the column is ambiguous
     private var uniqueHeaders: [String] {
         var seen = Set<String>()
@@ -119,13 +156,42 @@ private struct TabReviewCard: View {
     }
 
     private func column(for field: String) -> Binding<String?> {
-        Binding(get: { tab.columns[field] }, set: { tab.columns[field] = $0 })
+        Binding(get: { tab.columns[field] }, set: { tab.setColumn($0, for: field) })
     }
 }
 
 func entityLabel(_ entity: String) -> String {
-    ["Client": "Clients", "Booking": "Bookings", "Event": "Events", "CrewAssignment": "Crew", "Payment": "Payments",
-     "PaymentMilestone": "Payment milestones", "Project": "Delivery pipeline", "Enquiry": "Enquiries", "Task": "Tasks"][entity] ?? entity
+    ["Client": "Clients", "Booking": "Bookings", "Event": "Shoot schedule", "CrewAssignment": "Crew assignments", "Payment": "Payments from clients",
+     "PaymentMilestone": "Instalments due", "Project": "Editing and delivery", "Enquiry": "Enquiries", "Task": "To-do list"][entity] ?? entity
+}
+
+/// The left-hand labels in the owner's words, not Clicksy's field names
+func ownerFieldLabel(_ field: String, entity: String) -> String {
+    let common = ["clientName": "Client's name", "bookingRef": "Booking number", "status": "Status", "phone": "Phone", "email": "Email",
+                  "venue": "Venue", "start": "Start time", "end": "End time", "eventType": "Event type", "eventDate": "Event date"]
+    let byEntity: [String: [String: String]] = [
+        "Booking": ["packageValue": "Total amount", "amountPaid": "Paid so far (advance)", "balanceDue": "Balance still due", "status": "Booking status"],
+        "Payment": ["amount": "Amount received", "date": "Date received", "method": "Paid by (UPI, cash…)", "reference": "Transaction number", "status": "Payment status"],
+        "PaymentMilestone": ["name": "Instalment name", "amount": "Instalment amount", "dueDate": "Due date"],
+        "Client": ["name": "Client's name", "externalRef": "Client ID"],
+        "Event": ["type": "Event type", "date": "Shoot date"],
+        "CrewAssignment": ["eventDate": "Shoot date", "crewName": "Crew member", "role": "Role", "callTime": "Reporting time"],
+        "Project": ["shootDate": "Shoot date", "backup": "Backup", "selection": "Photo selection", "editing": "Editing", "albumDesign": "Album design",
+                    "approval": "Client approval", "printing": "Printing", "delivery": "Delivery", "approvalSentDate": "Sent for approval on",
+                    "promisedDate": "Promised delivery date", "deliveredDate": "Delivered on"],
+        "Enquiry": ["name": "Name", "askedDate": "Enquiry date", "status": "Enquiry status", "quoteAmount": "Quote or budget", "followUpDate": "Follow-up date"],
+        "Task": ["title": "Task", "dueDate": "Due date"],
+    ]
+    return byEntity[entity]?[field] ?? common[field] ?? fieldLabel(field)
+}
+
+/// What a status meaning is called on screen, in the owner's terms
+func meaningLabel(_ meaning: String) -> String {
+    ["received": "Money received", "pending": "Not received yet", "failed": "Failed", "reversed": "Reversed", "refunded": "Refunded",
+     "confirmed": "Confirmed, going ahead", "tentative": "Not confirmed yet", "cancelled": "Cancelled", "completed": "Completed",
+     "new": "New enquiry", "quoted": "Quote sent", "following_up": "Following up", "won": "Booked", "lost": "Lost",
+     "not_started": "Not started", "in_progress": "In progress", "waiting_approval": "Waiting for client", "done": "Done",
+     "open": "To do"][meaning] ?? meaning
 }
 
 /// camelCase field names as sentence case words: "packageValue" -> "Package value"

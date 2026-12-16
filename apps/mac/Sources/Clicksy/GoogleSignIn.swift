@@ -2,14 +2,15 @@ import AppKit
 import AuthenticationServices
 import ClicksyKit
 
-/// Google sign-in in the system browser sheet; the password never passes through Clicksy
+/// Google sign-in and Google Picker in the system browser sheet, which holds the owner's Google session; the password never passes through Clicksy
 @MainActor
 enum GoogleSignIn {
     private static var current: (session: ASWebAuthenticationSession, anchor: PresentationAnchor)?
 
     static func run(url: URL, callbackScheme: String) async throws -> URL {
         try await withCheckedThrowingContinuation { continuation in
-            let session = ASWebAuthenticationSession(url: url, callbackURLScheme: callbackScheme) { redirect, error in
+            // @Sendable keeps the handler off the main actor: AuthenticationServices calls it on a background queue
+            let session = ASWebAuthenticationSession(url: url, callbackURLScheme: callbackScheme) { @Sendable redirect, error in
                 Task { @MainActor in current = nil }
                 if let redirect { return continuation.resume(returning: redirect) }
                 if let error = error as? ASWebAuthenticationSessionError, error.code == .canceledLogin {

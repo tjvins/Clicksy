@@ -4,31 +4,38 @@ import SwiftUI
 
 struct IntegrationsTab: View {
     @Bindable var model: AppModel
-    @State private var picker = PickerWindow()
     @State private var review: [TabReview]?
+    @State private var isRecognised = true
+    @State private var reviewVersion = 0
     @State private var reviewError: String?
     @State private var isLoadingReview = false
 
     var body: some View {
         SettingsPage(title: "Integrations") {
-            if model.connection != .notConfigured {
-                ChecklistCard(checklist: model.checklist)
-            }
             if !model.remapTabs.isEmpty {
                 Banner(symbol: "exclamationmark.triangle.fill",
                        text: "The columns in \(model.remapTabs.joined(separator: ", ")) changed. Clicksy won't answer from them until you review the mapping",
                        actionTitle: "Review mapping") { Task { await openReview() } }
             }
-            driveCard
-            if model.isConnected {
-                AIAppsCard(model: model)
+            HStack(alignment: .top, spacing: 14) {
+                VStack(alignment: .leading, spacing: 14) {
+                    driveCard
+                    if model.isConnected {
+                        AIAppsCard(model: model)
+                    }
+                }
+                if model.connection != .notConfigured && !model.checklist.isComplete {
+                    ChecklistCard(checklist: model.checklist).frame(width: 260)
+                }
             }
         }
         .sheet(isPresented: Binding(get: { review != nil }, set: { if !$0 { review = nil } })) {
-            MappingReviewView(tabs: review ?? [], confirm: { tabs in
+            MappingReviewView(tabs: review ?? [], isRecognised: isRecognised, confirm: { tabs in
                 try await model.confirmMapping(tabs)
                 review = nil
-            }, cancel: { review = nil })
+            }, retry: { await openReview() }, cancel: { review = nil })
+            // A new reading replaces the screen's edited copy of the tabs
+            .id(reviewVersion)
         }
     }
 
@@ -37,8 +44,8 @@ struct IntegrationsTab: View {
         SettingsCard(title: "Google Drive", description: "Clicksy reads only the sheets you pick. Nothing else in your Drive is opened") {
             switch model.connection {
             case .notConfigured:
-                CardRow(title: "This build has no Google client set up",
-                        detail: "Build with CLICKSY_TOOLS_URL and CLICKSY_GOOGLE_CLIENT_ID to connect") { Pill(text: "Not available") }
+                CardRow(title: "Google sign-in is missing from this copy of Clicksy",
+                        detail: "Install the latest Clicksy to connect your Google account") { Pill(text: "Not available") }
             case .notConnected, .failed:
                 notConnected
             case .waitingForSignIn:
@@ -49,7 +56,7 @@ struct IntegrationsTab: View {
                 connected(email: email)
             }
         }
-        .frame(maxWidth: 640, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var notConnected: some View {
@@ -128,20 +135,29 @@ struct IntegrationsTab: View {
 
     private func pickFiles() async {
         guard let config = model.config, let token = await model.accessToken() else { return }
-        picker.show(config: config, accessToken: token) { files in
-            guard !files.isEmpty else { return }
-            Task {
-                await model.addPickedFiles(files)
-                await openReview()
-            }
+        let files: [PickedFile]
+        do {
+            let redirect = try await GoogleSignIn.run(url: StudioSheetPicker.pageURL(config: config, accessToken: token), callbackScheme: config.redirectScheme)
+            files = StudioSheetPicker.files(from: redirect)
+        } catch GoogleAuthError.cancelled {
+            return
+        } catch {
+            reviewError = "Google Picker didn't open. \(error)"
+            return
         }
+        guard !files.isEmpty else { return }
+        await model.addPickedFiles(files)
+        await openReview()
     }
 
     private func openReview() async {
         isLoadingReview = true
         defer { isLoadingReview = false }
         do {
-            review = try await model.suggestMapping()
+            let suggested = try await model.suggestMapping()
+            review = suggested.tabs
+            isRecognised = suggested.isRecognised
+            reviewVersion += 1
             reviewError = nil
         } catch {
             reviewError = "Clicksy couldn't read your picked sheets. \(error)"
@@ -162,7 +178,7 @@ struct ChecklistCard: View {
                 }
                 .padding(.horizontal, 16).padding(.vertical, 12)
             }
-            .frame(maxWidth: 640, alignment: .leading)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -204,7 +220,7 @@ struct AIAppsCard: View {
                 }
             }
         }
-        .frame(maxWidth: 640, alignment: .leading)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .task { await model.loadAIApps() }
         .confirmationDialog("Disconnect \(confirming?.title ?? "")?", isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
                             presenting: confirming) { kind in

@@ -104,3 +104,25 @@ func syncedText(_ date: Date?, now: Date = Date()) -> String {
     formatter.unitsStyle = .full
     return "Synced \(formatter.localizedString(for: date, relativeTo: now))"
 }
+
+/// Five bars that follow the owner's voice level while Clicksy listens, so the owner can see their voice is heard
+struct VoiceBars: View {
+    let level: () -> Float
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1.0 / 24)) { context in
+            let time = context.date.timeIntervalSinceReferenceDate
+            // Speech RMS is about 0.01 to 0.1, so it is scaled up; a slow breath keeps the bars alive in a pause
+            let voice = CGFloat(min(max(level() * 12, 0), 1))
+            HStack(spacing: 2) {
+                ForEach(0..<5, id: \.self) { index in
+                    let wobble = 0.55 + 0.45 * sin(time * 9 + Double(index) * 1.3)
+                    let breath = 0.12 + 0.08 * sin(time * 2 + Double(index) * 0.7)
+                    Capsule().fill(Theme.accent).frame(width: 3, height: 3 + 13 * max(voice * wobble, breath))
+                }
+            }
+            .frame(height: 16)
+        }
+        .accessibilityHidden(true)
+    }
+}

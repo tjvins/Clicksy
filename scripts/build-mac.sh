@@ -1,11 +1,25 @@
 #!/usr/bin/env bash
 # Builds apps/mac into a sandboxed, hardened-runtime Clicksy.app (no Xcode needed).
 # Signs ad hoc unless CLICKSY_SIGN_IDENTITY names a certificate (use a stable one for dev builds, or Keychain items
-# written by one build prompt or fail in the next). Public config, none of it secret, is read from:
-#   CLICKSY_TOOLS_URL, CLICKSY_GOOGLE_CLIENT_ID, CLICKSY_PICKER_API_KEY, CLICKSY_PICKER_APP_ID
-# Without the first two the app runs but shows Google Drive as not available. Usage: scripts/build-mac.sh [debug|release]
+# written by one build prompt or fail in the next). Public config, none of it secret, is read from apps/mac/.env.mac
+# (git-ignored) or the environment: CLICKSY_TOOLS_URL, CLICKSY_GOOGLE_CLIENT_ID, CLICKSY_PICKER_API_KEY,
+# CLICKSY_PICKER_APP_ID, and optionally CLICKSY_SIGN_IDENTITY. Usage: scripts/build-mac.sh [debug|release]
 set -euo pipefail
 cd "$(dirname "$0")/../apps/mac"
+
+if [ -f .env.mac ]; then
+  set -a
+  # shellcheck source=/dev/null
+  . ./.env.mac
+  set +a
+fi
+# A build without these cannot connect to Google, so an owner would open an app with no way in; refuse to make one
+for name in CLICKSY_TOOLS_URL CLICKSY_GOOGLE_CLIENT_ID CLICKSY_PICKER_API_KEY CLICKSY_PICKER_APP_ID; do
+  if [ -z "${!name:-}" ]; then
+    echo "error: $name is empty; set it in apps/mac/.env.mac (see the header of scripts/build-mac.sh)" >&2
+    exit 1
+  fi
+done
 
 config="${1:-release}"
 identity="${CLICKSY_SIGN_IDENTITY:--}"

@@ -1,13 +1,12 @@
 import CryptoKit
 import Foundation
 
-/// What Clicksy shows when offline: the last answers and the last briefing, each with its synced time
+/// What Clicksy keeps on this Mac for offline use: only the last briefing. Questions and answers are never saved,
+/// so each opening of Clicksy starts a fresh conversation (owner decision, S1 2026-12-16)
 public struct CachedState: Codable, Sendable, Equatable {
-    public var conversation = Conversation()
     public var briefing: ToolResponse?
 
-    public init(conversation: Conversation = Conversation(), briefing: ToolResponse? = nil) {
-        self.conversation = conversation
+    public init(briefing: ToolResponse? = nil) {
         self.briefing = briefing
     }
 }

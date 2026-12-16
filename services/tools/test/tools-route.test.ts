@@ -54,14 +54,14 @@ describe("POST /v1/tools/:name against the fixture sheets", () => {
   it("computes balances from the sheet, ignoring the grand total row", async () => {
     const { body } = await call("/v1/tools/getPendingPayments");
     expect(body.result).toMatchObject({ totalOutstanding: 2_20_000_00, bookings: [{ bookingRef: "BK-2", balance: 1_60_000_00 }, { bookingRef: "BK-1", balance: 60_000_00 }] });
-    expect(body.warnings).toEqual(expect.arrayContaining([expect.stringMatching(/1 row\(s\) in Payments could not be read/)]));
+    expect(body.warnings).toEqual(expect.arrayContaining([expect.stringMatching(/^Row \d+ in Payments is left out: it looks like a totals row$/)]));
   });
 
   it("names sources and warnings by spreadsheet title, not the tab name", async () => {
     const profile = await buildMappingProfile();
     google.mapping = JSON.stringify({ ...profile, sheets: profile.sheets.map((tab) => ({ ...tab, spreadsheetTitle: "Studio 2026" })) });
     const { body } = await call("/v1/tools/getPendingPayments");
-    expect(body.warnings).toEqual(expect.arrayContaining([expect.stringMatching(/1 row\(s\) in Studio 2026 › Payments could not be read/)]));
+    expect(body.warnings).toEqual(expect.arrayContaining([expect.stringMatching(/^Row \d+ in Studio 2026 › Payments is left out/)]));
     expect(body.source).toEqual(expect.arrayContaining([{ spreadsheetId: SPREADSHEET, tab: "Payments", name: "Studio 2026 › Payments" }]));
   });
 

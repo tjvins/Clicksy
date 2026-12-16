@@ -40,6 +40,25 @@ private func toolReply(_ tool: String, fenced: String = "<sheet-data-n>{}</sheet
         #expect(network.requests.isEmpty)
     }
 
+    @Test func countsOnlyToolsThatReachedTheSheetsAsRuns() async throws {
+        let account = try await connectedAccount()
+        let network = StubNetwork { _, _ in (200, toolReply("getUpcomingBookings")) }
+        let runner = JarvisToolRunner(tools: ToolsClient(baseURL: testConfig.toolsURL, account: account, session: network.session),
+                                      nonce: "n", allowed: ["getUpcomingBookings"])
+
+        #expect(await runner.runs == 0)
+        _ = await runner.run("madeUpTool", input: [:])
+        #expect(await runner.runs == 0)
+        _ = await runner.run("getUpcomingBookings", input: [:])
+        #expect(await runner.runs == 1)
+    }
+
+    @Test func tellsTheOwnerNoSheetWasReadInsteadOfGuessing() {
+        let copy = ErrorCopy(JarvisError.noSheetRead)
+        #expect(copy.message.hasPrefix("I didn't check your sheets for that, so I won't guess"))
+        #expect(!copy.canRetry)
+    }
+
     @Test func stopsAfterTenToolRuns() async throws {
         let account = try await connectedAccount()
         let network = StubNetwork { _, _ in (200, toolReply("getTodaySchedule")) }

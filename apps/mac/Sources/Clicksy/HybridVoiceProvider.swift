@@ -77,8 +77,7 @@ final class HybridVoiceProvider: NSObject, VoiceProvider, AVSpeechSynthesizerDel
     }
 
     func speak(_ text: String) {
-        let utterance = AVSpeechUtterance(string: SpeechText.prepare(text))
-        utterance.voice = AVSpeechSynthesisVoice(language: "en-IN") ?? AVSpeechSynthesisVoice(language: "en-GB")
+        let utterance = SpeakingVoice.makeUtterance(text)
         isSpeaking = true
         onEvent?(.speaking(true))
         startBargeInMonitor()
@@ -145,6 +144,9 @@ final class HybridVoiceProvider: NSObject, VoiceProvider, AVSpeechSynthesizerDel
         silenceTimer?.invalidate()
         silenceTimer = nil
         engine?.inputNode.removeTap(onBus: 0)
+        // Left on, echo cancellation leaves the input device in a 3-channel state where the next listening engine
+        // receives no audio at all, so the owner's follow-up is never heard (reproduced 2026-12-16)
+        if engine?.inputNode.isVoiceProcessingEnabled == true { try? engine?.inputNode.setVoiceProcessingEnabled(false) }
         engine?.stop()
         engine = nil
     }
@@ -156,6 +158,8 @@ final class HybridVoiceProvider: NSObject, VoiceProvider, AVSpeechSynthesizerDel
         stopMicrophone()
         guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { return }
         let engine = AVAudioEngine()
+        // The output chain must exist before voice processing is switched on, or engine.start fails with -10875 (found in S1)
+        _ = engine.mainMixerNode
         do {
             try engine.inputNode.setVoiceProcessingEnabled(true)
         } catch {
@@ -196,7 +200,11 @@ final class HybridVoiceProvider: NSObject, VoiceProvider, AVSpeechSynthesizerDel
     }
 
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-        Task { @MainActor in if self.isSpeaking { self.speechEnded() } }
+        Task { @MainActor in
+            guard self.isSpeaking else { return }
+            self.speechEnded()
+            self.onEvent?(.finishedSpeaking)
+        }
     }
 
     // MARK: Callbacks built outside the main actor

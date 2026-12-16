@@ -3,6 +3,10 @@ import Foundation
 /// `POST /v1/mapping/suggest` response (ARCHITECTURE section 5)
 public struct MappingSuggestionResponse: Codable, Sendable, Equatable {
     public let spreadsheets: [SpreadsheetSuggestion]
+    /// "done" when Gemini recognised every tab; "unavailable" when it failed and the suggestions are only header matches; "off" with no AI
+    public let recognition: String?
+
+    public var isRecognised: Bool { recognition == "done" }
 }
 
 public struct SpreadsheetSuggestion: Codable, Sendable, Equatable {
@@ -18,6 +22,20 @@ public struct TabSuggestion: Codable, Sendable, Equatable {
     public let headers: [String]
     public let structureHash: String?
     public let candidates: [EntityCandidate]
+    /// What Gemini recognised at setup: the entity to preselect (nil = not used) and the owner's status words.
+    /// Absent when recognition did not run; then the best header-word candidate is preselected
+    public let recommended: Recommendation?
+}
+
+public struct Recommendation: Codable, Sendable, Equatable {
+    public struct StatusWord: Codable, Sendable, Equatable {
+        public let field: String
+        public let word: String
+        public let meaning: String
+    }
+
+    public let entity: String?
+    public let statusWords: [StatusWord]
 }
 
 public struct EntityCandidate: Codable, Sendable, Equatable {
@@ -31,11 +49,18 @@ public struct EntityCandidate: Codable, Sendable, Equatable {
         public let field: String
         public let required: Bool
         public let type: String
+        /// For a status field, the meanings its words can have
+        public let meanings: [String]?
     }
 
     public let entity: String
     public let suggestions: [Suggestion]
     public let fields: [Field]
+
+    /// Every required field found a header by an exact name match
+    public var isConfident: Bool {
+        fields.filter(\.required).allSatisfy { field in suggestions.contains { $0.field == field.field && $0.confidence == "high" } }
+    }
 }
 
 public enum DateFormat: String, Codable, Sendable, CaseIterable {
@@ -54,10 +79,15 @@ public struct TabReview: Sendable, Equatable, Identifiable {
     public let headers: [String]
     public let structureHash: String?
     public let candidates: [EntityCandidate]
+    /// Status words Gemini found for the recommended entity: field -> normalised word -> meaning
+    public let recognisedWords: [String: [String: String]]
+    public let recommendedEntity: String?
     /// nil = the owner chose not to use this tab
     public var entity: String?
     /// field -> header
-    public var columns: [String: String]
+    public private(set) var columns: [String: String]
+    /// field -> the owner's own word -> what it means; saved so their rows are read with their words
+    public private(set) var statusWords: [String: [String: String]]
     public var dateFormat: DateFormat
 
     public var candidate: EntityCandidate? { candidates.first { $0.entity == entity } }
@@ -68,10 +98,22 @@ public struct TabReview: Sendable, Equatable, Identifiable {
         return candidate.fields.filter { $0.required && columns[$0.field] == nil }.map(\.field)
     }
 
-    /// Switching entity replaces the columns with that entity's suggestions
+    /// Switching entity replaces the columns with that entity's suggestions; status words apply only to the recognised entity
     public mutating func choose(entity newEntity: String?) {
         entity = newEntity
         columns = Dictionary(uniqueKeysWithValues: (candidate?.suggestions ?? []).map { ($0.field, $0.header) })
+        statusWords = newEntity != nil && newEntity == recommendedEntity ? recognisedWords : [:]
+    }
+
+    /// Moving a field to another column drops its status words: they described the old column's values
+    public mutating func setColumn(_ header: String?, for field: String) {
+        guard columns[field] != header else { return }
+        columns[field] = header
+        statusWords[field] = nil
+    }
+
+    public mutating func setMeaning(_ meaning: String, of word: String, for field: String) {
+        statusWords[field, default: [:]][word] = meaning
     }
 }
 
@@ -93,11 +135,16 @@ public enum MappingReview {
     public static func tabs(from response: MappingSuggestionResponse) -> [TabReview] {
         response.spreadsheets.flatMap { sheet in
             sheet.tabs.map { tab in
+                let words = Dictionary(grouping: tab.recommended?.statusWords ?? [], by: \.field)
+                    .mapValues { Dictionary($0.map { ($0.word, $0.meaning) }, uniquingKeysWith: { first, _ in first }) }
                 var review = TabReview(spreadsheetId: sheet.spreadsheetId, spreadsheetTitle: sheet.title, tab: tab.tab,
                                        headerRow: tab.headerRow, headers: tab.headers, structureHash: tab.structureHash,
-                                       candidates: tab.headerRow == nil ? [] : tab.candidates, entity: nil, columns: [:],
+                                       candidates: tab.headerRow == nil ? [] : tab.candidates, recognisedWords: words,
+                                       recommendedEntity: tab.recommended?.entity, entity: nil, columns: [:], statusWords: [:],
                                        dateFormat: .dayFirst)
-                review.choose(entity: review.candidates.first?.entity)
+                // Recognition decides when it ran, including "not used". Without it, a header-word candidate is preselected only
+                // when every required field matched a header outright: "Vendor Name" is not a client, so an expenses tab starts unused
+                review.choose(entity: tab.recommended.map(\.entity) ?? review.candidates.first(where: \.isConfident)?.entity)
                 return review
             }
         }
@@ -108,11 +155,12 @@ public enum MappingReview {
         let chosen = tabs.filter { $0.entity != nil && $0.headerRow != nil && $0.structureHash != nil }
         guard !chosen.isEmpty else { throw MappingReviewError.nothingSelected }
         if let incomplete = chosen.first(where: { !$0.unmappedRequired.isEmpty }) {
-            throw MappingReviewError.unmappedRequired(tab: incomplete.tab, fields: incomplete.unmappedRequired)
+            throw MappingReviewError.unmappedRequired(tab: incomplete.spreadsheetTitle, fields: incomplete.unmappedRequired)
         }
         let sheets = chosen.map { tab in
-            ProfileSheet(spreadsheetId: tab.spreadsheetId, tab: tab.tab, entity: tab.entity ?? "", headerRow: tab.headerRow ?? 1,
-                         columns: tab.columns, dateFormat: tab.dateFormat.rawValue, currency: "INR", structureHash: tab.structureHash ?? "")
+            ProfileSheet(spreadsheetId: tab.spreadsheetId, spreadsheetTitle: String(tab.spreadsheetTitle.prefix(200)), tab: tab.tab, entity: tab.entity ?? "", headerRow: tab.headerRow ?? 1,
+                         columns: tab.columns, dateFormat: tab.dateFormat.rawValue, currency: "INR", structureHash: tab.structureHash ?? "",
+                         statusWords: tab.statusWords.filter { tab.columns[$0.key] != nil && !$0.value.isEmpty })
         }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
@@ -127,6 +175,8 @@ public enum MappingReview {
 
     struct ProfileSheet: Encodable {
         let spreadsheetId: String
+        /// Labels answers and warnings with the spreadsheet's name, since tab names are often just "Sheet1"
+        let spreadsheetTitle: String
         let tab: String
         let entity: String
         let headerRow: Int
@@ -134,6 +184,7 @@ public enum MappingReview {
         let dateFormat: String
         let currency: String
         let structureHash: String
+        let statusWords: [String: [String: String]]
     }
 }
 

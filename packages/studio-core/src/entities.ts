@@ -28,9 +28,16 @@ export const ENTITY_FIELDS = {
     bookingRef: bookingRef(),
     clientName: clientName(true),
     packageValue: money(false, "package", "package value", "package amount", "total", "total amount", "deal value", "contract value", "price"),
+    // The owner's own running figures on the booking row; when present they are the truth for that booking (S1 decision)
+    amountPaid: money(false, "advance", "advance amount", "advance paid", "advance received", "total paid", "paid so far"),
+    balanceDue: money(false, "balance", "balance amount", "balance due", "pending amount", "outstanding", "amount due"),
     status: status("booking", "status", "booking status"),
     eventType: text(false, "event", "event type", "function", "occasion", "type"),
     eventDate: date(false, "event date", "date", "shoot date", "function date", "wedding date"),
+    // A booking register often holds the shoot's time and place too, so the booking alone schedules the shoot
+    start: time("start", "start time", "from", "time"),
+    end: time("end", "end time", "to"),
+    venue: text(false, "venue", "location", "place", "hall"),
   },
   Event: {
     bookingRef: bookingRef(),
@@ -67,6 +74,8 @@ export const ENTITY_FIELDS = {
   Project: {
     clientName: clientName(true),
     bookingRef: bookingRef(),
+    // A job tracker often records the shoot date; such a job schedules the shoot when no booking row does
+    shootDate: date(false, "shoot date", "event date", "function date"),
     backup: stage("backup", "data backup"),
     selection: stage("selection", "photo selection", "client selection"),
     editing: stage("editing", "edit", "photo editing", "video editing"),

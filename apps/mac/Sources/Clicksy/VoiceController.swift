@@ -22,13 +22,14 @@ final class VoiceController {
         didSet {
             guard mode != oldValue else { return }
             UserDefaults.standard.set(mode.rawValue, forKey: "voiceMode")
-            providers[oldValue]?.shutdown()
+            providers[oldValue]?.endSession()
             // The old provider's stop events are ignored once the mode changed, so the state is reset here
             isListening = false
             isSpeaking = false
             if talk.status == .listening || talk.status == .speaking { talk.status = .idle }
             liveTranscript = ""
             liveReply = ""
+            if isPanelOpen { Task { await provider.prepare() } }
         }
     }
     static var isSpokenRepliesOn: Bool { UserDefaults.standard.object(forKey: "spokenReplies") as? Bool ?? true }
@@ -45,6 +46,9 @@ final class VoiceController {
     private let talk: TalkModel
     /// Answers are spoken only for questions asked by voice; typed questions get text only
     private var lastQuestionWasSpoken = false
+    /// Hybrid and Full Jarvis listen again after each reply, like a conversation, until the owner goes quiet
+    /// (the no-speech timeout), presses Stop, types, or closes the panel. Gemini Live keeps its own microphone open
+    private var isInConversation = false
     /// Set by the talk panel; nothing here opens the microphone or speaks while it is closed
     private(set) var isPanelOpen = false
 
@@ -63,6 +67,8 @@ final class VoiceController {
     }
 
     var modeName: String { provider.modeName }
+    /// Read every frame by the listening bars, so it is polled rather than observed
+    var inputLevel: Float { provider.inputLevel }
 
     func toggleListening() {
         if isListening { return provider.stopListening() }
@@ -71,6 +77,7 @@ final class VoiceController {
 
     func panelOpened() {
         isPanelOpen = true
+        Task { await provider.prepare() }
     }
 
     func startListening() {
@@ -91,16 +98,29 @@ final class VoiceController {
         provider.interrupt()
     }
 
+    /// Stop pressed or a question typed: the owner took over, so the microphone does not reopen after this reply
+    func endConversation() {
+        isInConversation = false
+        stopSpeaking()
+    }
+
     /// Reads text aloud, such as the morning briefing when the owner chose to hear it; only with the panel open
     func speak(_ text: String) {
         guard isPanelOpen, !text.isEmpty else { return }
         provider.speak(text)
     }
 
+    /// The Mac locked: nothing of the session is kept, not even an idle Live connection
+    func endSession() {
+        shutdown()
+        provider.endSession()
+    }
+
     /// The talk panel closed: the microphone must be off, and an answer still on its way is not spoken
     func shutdown() {
         isPanelOpen = false
         lastQuestionWasSpoken = false
+        isInConversation = false
         provider.shutdown()
         liveTranscript = ""
         liveReply = ""
@@ -116,13 +136,19 @@ final class VoiceController {
             if on { talk.status = .speaking } else if talk.status == .speaking { talk.status = .idle }
         case .userTranscript(let text, let isFinal):
             liveTranscript = isFinal ? "" : text
-            guard isFinal, !text.isEmpty else { return }
+            guard isFinal else { return }
+            // Nothing heard before the no-speech timeout: the owner has gone quiet, so the conversation ends here
+            isInConversation = !text.isEmpty
+            guard !text.isEmpty else { return }
             lastQuestionWasSpoken = true
             Task {
                 await talk.ask(text)
-                // A failed or refused question must not leave the next typed one marked as spoken
+                // A failed or refused question must not leave the next typed one marked as spoken, nor reopen the microphone
+                if lastQuestionWasSpoken { isInConversation = false }
                 lastQuestionWasSpoken = false
             }
+        case .finishedSpeaking:
+            continueConversation()
         case .assistantTranscript(let text):
             liveTranscript = ""
             liveReply = text
@@ -137,7 +163,14 @@ final class VoiceController {
 
     private func answered(_ answer: String) {
         defer { lastQuestionWasSpoken = false }
-        guard spokenReplies, lastQuestionWasSpoken, isPanelOpen else { return }
+        guard lastQuestionWasSpoken, isPanelOpen else { return }
+        // With spoken replies off the reply is only shown, so listening resumes at once
+        guard spokenReplies else { return continueConversation() }
         provider.speak(answer)
+    }
+
+    private func continueConversation() {
+        guard isInConversation, isPanelOpen, mode != .live, !isListening else { return }
+        startListening()
     }
 }

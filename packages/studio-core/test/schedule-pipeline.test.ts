@@ -8,7 +8,7 @@ import { checkCrewAvailability, checkDateAvailability, findClashes, listUpcoming
 const TODAY = "2026-03-01";
 
 const booking = (ref: string, clientName: string, status: BookingRecord["status"] = "confirmed"): BookingRecord => ({
-  bookingRef: ref, clientName, packageValue: null, status, eventType: null, eventDate: null,
+  bookingRef: ref, clientName, packageValue: null, amountPaid: null, balanceDue: null, status, eventType: null, eventDate: null, start: null, end: null, venue: null,
 });
 const event = (ref: string, clientName: string, date: string, start: string | null = null): EventRecord => ({
   bookingRef: ref, clientName, type: "Wedding", date, start, end: null, venue: null,
@@ -25,6 +25,7 @@ const data: ScheduleData = {
     event("B4", "Sana", "2026-03-10"),
   ],
   crew: [crew("Vikram", "2026-03-05", "Priya"), crew("Vikram", "2026-03-10", "Meera"), crew("vikram ", "2026-03-10", "Sana")],
+  projects: [],
 };
 
 describe("schedule", () => {
@@ -94,7 +95,7 @@ describe("studio dates", () => {
 });
 
 const project = (overrides: Partial<ProjectRecord>): ProjectRecord => ({
-  clientName: "Client", bookingRef: null, backup: "done", selection: "done", editing: "done", albumDesign: "done",
+  clientName: "Client", bookingRef: null, shootDate: null, backup: "done", selection: "done", editing: "done", albumDesign: "done",
   approval: null, printing: null, delivery: null, approvalSentDate: null, promisedDate: null, deliveredDate: null, ...overrides,
 });
 

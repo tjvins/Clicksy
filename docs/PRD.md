@@ -32,7 +32,7 @@ All "must" items ship in the first release (full MVP, decided 2026-12-15)
 
 ### 3.1 Setup and data connection - must
 - Sign in with Google; connect Google Drive; pick the studio's sheets and docs (Clicksy can open only the files picked)
-- Clicksy suggests what each sheet and column means (bookings, events, crew, clients, payments, projects, enquiries); the owner confirms with a few clicks
+- Clicksy works out what each sheet, column and status word means, whatever the studio calls them (bookings, events, crew, clients, payments, projects, enquiries, or not used); the owner confirms in plain words with a few clicks
 - A setup checklist that ticks itself: connected, sheets picked, columns confirmed, first question asked
 - Re-mapping prompt when a sheet's structure changes, instead of answering wrongly
 - A Clicksy sheet template for studios with no system, or to fill gaps in their sheets
@@ -74,7 +74,7 @@ The owner chooses in Settings and can switch at any time:
 - Enquiries with no quote yet, quotes needing a follow-up, enquiries for a given date
 
 ### 3.8 Daily briefing and reminders - must
-- Morning briefing at a chosen time: today's and tomorrow's shoots, payments due and overdue, albums awaiting approval, deliveries near deadline, unassigned shoots, follow-ups
+- Morning briefing at a chosen time: upcoming shoots (every shoot on the next 2 dates that have one, shown as date, event, customer), payments due and overdue, deliveries near deadline. Approvals, clashes, unassigned shoots and quote follow-ups are left out of the briefing (owner decision 2026-12-16); approvals and unassigned shoots stay as reminders
 - Desktop reminder cards (not spoken): new confirmed booking, shoot tomorrow, payment overdue, delivery approaching, approval pending, shoot with no crew
 - Reminders run while the Mac is on (accepted trade-off)
 
@@ -91,7 +91,7 @@ The owner chooses in Settings and can switch at any time:
 ### 3.12 Trust, privacy and control - must
 - Activity log in the owner's Drive: connections, syncs, AI app requests, settings changes
 - Touch ID lock option, lock after idle, sign out everywhere (revokes access on every Mac and AI app)
-- Conversation history kept only as long as the owner chooses; audio never stored
+- Questions and answers are never saved: each opening of Clicksy (panel close or app quit) starts a fresh conversation; only the last briefing is kept, encrypted, for offline use; audio never stored
 - Remove all Clicksy data from this Mac
 - Privacy policy and terms before the first paying studio
 

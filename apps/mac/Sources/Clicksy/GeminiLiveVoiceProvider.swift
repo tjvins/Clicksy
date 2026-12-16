@@ -1,3 +1,4 @@
+import OSLog
 import AVFoundation
 import ClicksyKit
 
@@ -17,6 +18,9 @@ final class GeminiLiveVoiceProvider: NSObject, VoiceProvider {
 
     private var socket: URLSessionWebSocketTask?
     private var grant: LiveGrant?
+    /// The one connection in progress, shared by prepare and Talk so a click mid-connect never asks for a second token
+    private var connecting: Task<Void, Error>?
+    private let gate = MicGate()
     private var engine: AVAudioEngine?
     private var player: AVAudioPlayerNode?
     private var isMicrophoneOn = false
@@ -26,10 +30,14 @@ final class GeminiLiveVoiceProvider: NSObject, VoiceProvider {
     private var isSpeaking = false
     /// Set when the owner stops a reply locally; Gemini's remaining audio for that turn is dropped
     private var isDiscardingReply = false
-    private var idle = EndOfSpeechDetector(silence: 30, noSpeechTimeout: 15)
+    private var idle = EndOfSpeechDetector(silence: 8, noSpeechTimeout: 10)
     private var idleTimer: Timer?
-    /// Bumped on shutdown and on every new connection, so callbacks from an ended session do nothing
+    /// Bumped when a session closes and on every new connection, so callbacks from an ended session do nothing
     private var session = 0
+    /// An idle session is kept this long after the panel closes, so reopening the panel reuses it instead of using another
+    /// single-use token (the token route allows 5 a minute); the microphone is off throughout
+    private static let lingerSeconds: TimeInterval = 120
+    private var lingerTimer: Timer?
 
     nonisolated private static let playbackFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: LiveProtocol.outputSampleRate, channels: 1, interleaved: false)!
     nonisolated private static let sendFormat = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: LiveProtocol.inputSampleRate, channels: 1, interleaved: true)!
@@ -44,10 +52,12 @@ final class GeminiLiveVoiceProvider: NSObject, VoiceProvider {
         if AVCaptureDevice.authorizationStatus(for: .audio) != .authorized {
             guard await AVCaptureDevice.requestAccess(for: .audio) else { throw LiveError.microphoneDenied }
         }
-        if socket == nil { try await connect() }
-        try startAudio()
+        if socket == nil { try await connectOnce() }
+        if engine == nil { try startAudio() }
+        gate.setSending(true)
         isMicrophoneOn = true
-        idle = EndOfSpeechDetector(silence: 30, noSpeechTimeout: 15)
+        // Gemini ends each turn itself; this only closes the microphone once the conversation goes quiet (8 s, owner feedback in S1)
+        idle = EndOfSpeechDetector(silence: 8, noSpeechTimeout: 10)
         idle.started(at: Date())
         let current = session
         idleTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true, block: Self.timerBlock { [weak self] in
@@ -62,15 +72,13 @@ final class GeminiLiveVoiceProvider: NSObject, VoiceProvider {
         isMicrophoneOn = false
         idleTimer?.invalidate()
         idleTimer = nil
-        engine?.inputNode.removeTap(onBus: 0)
+        gate.setSending(false)
         send(LiveProtocol.audioStreamEnd)
-        if !isSpeaking { stopAudio() }
         onEvent?(.listening(false))
     }
 
     func speak(_ text: String) {
-        let utterance = AVSpeechUtterance(string: SpeechText.prepare(text))
-        utterance.voice = AVSpeechSynthesisVoice(language: "en-IN") ?? AVSpeechSynthesisVoice(language: "en-GB")
+        let utterance = SpeakingVoice.makeUtterance(text)
         synthesizer.speak(utterance)
     }
 
@@ -82,24 +90,80 @@ final class GeminiLiveVoiceProvider: NSObject, VoiceProvider {
         if isSpeaking { speechEnded() }
     }
 
+    /// Connects to Gemini Live when the panel opens (no audio is sent until Talk), so Talk only has to start the microphone
+    /// The microphone starts here too (owner decision, S1): audio reaches Gemini only once Talk opens the gate,
+    /// so Talk is instant. macOS shows its microphone dot while the panel is open
+    func prepare() async {
+        lingerTimer?.invalidate()
+        lingerTimer = nil
+        // Disconnected since the panel last closed: a kept session belonged to that account
+        guard tools() != nil else { return closeSession() }
+        do {
+            if socket == nil { try await connectOnce() }
+            if engine == nil { try startAudio() }
+        } catch {
+            // Recovered: Talk connects and starts the microphone again, and shows its own error to the owner
+        }
+    }
+
+    var inputLevel: Float { gate.level }
+
+    /// The panel closed: the microphone and audio stop now. An idle session lingers for reuse; one mid-reply is closed,
+    /// so the rest of that reply can never land in the next, fresh panel
     func shutdown() {
-        session += 1
+        let canLinger = socket != nil && isTurnComplete && !isMicrophoneOn
+        gate.setSending(false)
         synthesizer.stopSpeaking(at: .immediate)
         let wasListening = isMicrophoneOn
         isMicrophoneOn = false
         idleTimer?.invalidate()
         idleTimer = nil
-        socket?.cancel(with: .normalClosure, reason: nil)
-        socket = nil
-        grant = nil
         turn = LiveTurn()
         queuedBuffers = 0
         stopAudio()
         if isSpeaking { speechEnded() }
         if wasListening { onEvent?(.listening(false)) }
+        guard canLinger else { return closeSession() }
+        lingerTimer?.invalidate()
+        lingerTimer = Timer.scheduledTimer(withTimeInterval: Self.lingerSeconds, repeats: false, block: Self.timerBlock { [weak self] in self?.closeSession() })
+    }
+
+    func endSession() {
+        shutdown()
+        closeSession()
+    }
+
+    private func closeSession() {
+        lingerTimer?.invalidate()
+        lingerTimer = nil
+        session += 1
+        gate.setSocket(nil)
+        connecting?.cancel()
+        connecting = nil
+        socket?.cancel(with: .normalClosure, reason: nil)
+        socket = nil
+        grant = nil
     }
 
     // MARK: Session
+
+    nonisolated private static let log = Logger(subsystem: "com.clicksy.mac", category: "live")
+
+    /// Google's close code and reason say why a session was refused (model, setup); never the token or audio
+    nonisolated private static func logRefusal(_ socket: URLSessionWebSocketTask, _ error: Error) {
+        let reason = socket.closeReason.map { String(decoding: $0, as: UTF8.self) } ?? ""
+        // Domain and code only: a URLError's description holds the socket URL, which carries the Live token
+        let failure = error as NSError
+        log.error("live setup refused: close \(socket.closeCode.rawValue, privacy: .public) \(String(reason.prefix(200)), privacy: .public) domain \(failure.domain, privacy: .public) code \(failure.code, privacy: .public)")
+    }
+
+    private func connectOnce() async throws {
+        if let connecting { return try await connecting.value }
+        let task = Task { try await connect() }
+        connecting = task
+        defer { if connecting == task { connecting = nil } }
+        try await task.value
+    }
 
     private func connect() async throws {
         guard let tools = tools() else { throw LiveError.notConnected }
@@ -117,16 +181,19 @@ final class GeminiLiveVoiceProvider: NSObject, VoiceProvider {
             }
             guard current == session else { throw CancellationError() }
         } catch let error as LiveError {
+            Self.logRefusal(socket, error)
             socket.cancel(with: .normalClosure, reason: nil)
             throw error
         } catch is CancellationError {
             socket.cancel(with: .normalClosure, reason: nil)
             throw CancellationError()
         } catch {
+            Self.logRefusal(socket, error)
             socket.cancel(with: .normalClosure, reason: nil)
             throw LiveError.setupRefused
         }
         self.socket = socket
+        gate.setSocket(socket)
         self.grant = grant
         isTurnComplete = true
         receive(on: socket, session: current)
@@ -217,9 +284,11 @@ final class GeminiLiveVoiceProvider: NSObject, VoiceProvider {
     }
 
     private func sessionEnded(message: String) {
-        let wasOpen = socket != nil
+        // A session opened ahead of Talk that Google closes while unused is not the owner's problem: Talk reconnects
+        let wasInUse = socket != nil && (isMicrophoneOn || !isTurnComplete || isSpeaking)
         shutdown()
-        if wasOpen { onEvent?(.failed(message)) }
+        closeSession()
+        if wasInUse { onEvent?(.failed(message)) }
     }
 
     // MARK: Audio
@@ -228,6 +297,8 @@ final class GeminiLiveVoiceProvider: NSObject, VoiceProvider {
         let engine = self.engine ?? AVAudioEngine()
         if self.engine == nil {
             // Echo cancellation: without it Gemini would hear its own reply and interrupt itself, so Live does not start
+            // The output chain must exist before voice processing is switched on, or engine.start fails with -10875 (found in S1)
+            _ = engine.mainMixerNode
             do {
                 try engine.inputNode.setVoiceProcessingEnabled(true)
             } catch {
@@ -240,12 +311,13 @@ final class GeminiLiveVoiceProvider: NSObject, VoiceProvider {
         }
         let input = engine.inputNode
         let inputFormat = input.outputFormat(forBus: 0)
-        guard let converter = AVAudioConverter(from: inputFormat, to: Self.sendFormat) else { throw LiveError.microphoneUnavailable }
-        let socket = self.socket
+        // Echo cancellation gives several channels (7 on a MacBook) and AVAudioConverter turns that downmix into silence,
+        // so channel 0, the cleaned voice, is copied out first and only mono is converted (found in S1)
+        guard inputFormat.commonFormat == .pcmFormatFloat32,
+              let mono = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: inputFormat.sampleRate, channels: 1, interleaved: false),
+              let converter = AVAudioConverter(from: mono, to: Self.sendFormat) else { throw LiveError.microphoneUnavailable }
         input.removeTap(onBus: 0)
-        input.installTap(onBus: 0, bufferSize: 1600, format: inputFormat, block: Self.sendTap(converter: converter) { pcm in
-            socket?.send(.string(LiveProtocol.audio(pcm))) { _ in }
-        })
+        input.installTap(onBus: 0, bufferSize: 1600, format: inputFormat, block: Self.sendTap(mono: mono, converter: converter, gate: gate))
         if !engine.isRunning {
             engine.prepare()
             do {
@@ -286,7 +358,6 @@ final class GeminiLiveVoiceProvider: NSObject, VoiceProvider {
     private func speechEnded() {
         isSpeaking = false
         onEvent?(.speaking(false))
-        if !isMicrophoneOn { stopAudio() }
     }
 
     /// 16-bit little-endian PCM from Gemini into a float buffer for the player
@@ -305,9 +376,17 @@ final class GeminiLiveVoiceProvider: NSObject, VoiceProvider {
 
     // MARK: Callbacks built outside the main actor (see HybridVoiceProvider)
 
-    nonisolated private static func sendTap(converter: AVAudioConverter, send: @escaping @Sendable (Data) -> Void) -> AVAudioNodeTapBlock {
-        return { buffer, _ in
-            nonisolated(unsafe) let buffer = buffer
+    nonisolated private static func sendTap(mono: AVAudioFormat, converter: AVAudioConverter, gate: MicGate) -> AVAudioNodeTapBlock {
+        return { input, _ in
+            guard let voice = input.floatChannelData?[0], input.frameLength > 0 else { return }
+            var sum: Float = 0
+            for index in 0..<Int(input.frameLength) { sum += voice[index] * voice[index] }
+            // Nothing leaves this Mac until Talk opens the gate
+            guard let socket = gate.heard(level: (sum / Float(input.frameLength)).squareRoot()),
+                  let monoBuffer = AVAudioPCMBuffer(pcmFormat: mono, frameCapacity: input.frameLength) else { return }
+            monoBuffer.frameLength = input.frameLength
+            monoBuffer.floatChannelData?[0].update(from: voice, count: Int(input.frameLength))
+            nonisolated(unsafe) let buffer = monoBuffer
             let ratio = sendFormat.sampleRate / buffer.format.sampleRate
             let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 16
             guard let output = AVAudioPCMBuffer(pcmFormat: sendFormat, frameCapacity: capacity) else { return }
@@ -323,7 +402,7 @@ final class GeminiLiveVoiceProvider: NSObject, VoiceProvider {
                 return buffer
             }
             guard error == nil, output.frameLength > 0, let samples = output.int16ChannelData?[0] else { return }
-            send(Data(bytes: samples, count: Int(output.frameLength) * 2))
+            socket.send(.string(LiveProtocol.audio(Data(bytes: samples, count: Int(output.frameLength) * 2)))) { _ in }
         }
     }
 
@@ -359,6 +438,39 @@ enum LiveError: Error, CustomStringConvertible {
         case .echoCancellationUnavailable:
             "This Mac's microphone can't cancel echo, so Gemini Live would hear itself. Use Hybrid in Settings > Voice"
         case .setupRefused: "Gemini Live didn't start. Try again, or switch to Hybrid in Settings > Voice"
+        }
+    }
+}
+
+/// Shared with the audio thread: whether Talk is on (audio reaches Gemini only then), the open session, and the voice
+/// level that drives the listening bars
+private final class MicGate: Sendable {
+    private struct State {
+        var isSending = false
+        var socket: URLSessionWebSocketTask?
+        var level: Float = 0
+    }
+
+    private let state = OSAllocatedUnfairLock(uncheckedState: State())
+
+    var level: Float { state.withLock { $0.level } }
+
+    func setSending(_ isOn: Bool) {
+        state.withLock { current in
+            current.isSending = isOn
+            if !isOn { current.level = 0 }
+        }
+    }
+
+    func setSocket(_ socket: URLSessionWebSocketTask?) {
+        state.withLockUnchecked { $0.socket = socket }
+    }
+
+    /// Audio thread: records the level and returns where to send, or nil while Talk is off
+    func heard(level: Float) -> URLSessionWebSocketTask? {
+        state.withLockUnchecked { current in
+            current.level = current.isSending ? level : 0
+            return current.isSending ? current.socket : nil
         }
     }
 }
