@@ -2,11 +2,12 @@ import AppKit
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    private let model = AppModel()
     private var statusMenu: StatusMenu?
-    private lazy var settingsWindow = SettingsWindowController()
+    private lazy var settingsWindow = SettingsWindowController(model: model)
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        statusMenu = StatusMenu(openSettings: { [weak self] in self?.showSettings() })
+        statusMenu = StatusMenu(model: model, openSettings: { [weak self] in self?.showSettings() })
     }
 
     private func showSettings() {

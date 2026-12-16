@@ -17,6 +17,10 @@
 	<key>LSUIElement</key><true/>
 	<key>NSHighResolutionCapable</key><true/>
 	<key>NSMicrophoneUsageDescription</key><string>Clicksy listens only while the talk panel is open, so you can ask about your studio by voice. No audio is stored.</string>
+	<key>ClicksyToolsURL</key><string></string>
+	<key>ClicksyGoogleClientID</key><string></string>
+	<key>ClicksyPickerAPIKey</key><string></string>
+	<key>ClicksyPickerAppID</key><string></string>
 	<key>NSHumanReadableCopyright</key><string>Clicksy</string>
 </dict>
 </plist>

@@ -4,11 +4,11 @@ import SwiftUI
 /// Settings window with toolbar tabs (DESIGN section 2 and 3: about 920 x 660, tabs centred)
 @MainActor
 final class SettingsWindowController: NSWindowController {
-    init() {
+    init(model: AppModel) {
         let tabs = NSTabViewController()
         tabs.tabStyle = .toolbar
         for tab in SettingsTab.allCases {
-            let item = NSTabViewItem(viewController: NSHostingController(rootView: tab.view))
+            let item = NSTabViewItem(viewController: NSHostingController(rootView: tab.view(model)))
             item.label = tab.title
             item.image = NSImage(systemSymbolName: tab.symbol, accessibilityDescription: tab.title)
             tabs.addTabViewItem(item)
@@ -52,17 +52,14 @@ enum SettingsTab: CaseIterable {
     }
 
     @MainActor @ViewBuilder
-    var view: some View {
+    func view(_ model: AppModel) -> some View {
         switch self {
         case .general: GeneralTab()
         case .voice:
             EmptyTab(title: "Voice", symbol: "waveform",
                      headline: "Choose how Clicksy listens and speaks",
                      detail: "Voice modes appear here once Google Drive is connected.")
-        case .integrations:
-            EmptyTab(title: "Integrations", symbol: "square.grid.2x2",
-                     headline: "Google Drive not connected",
-                     detail: "Connect Google Drive so Clicksy can read the sheets you pick. Nothing else in your Drive is opened.")
+        case .integrations: IntegrationsTab(model: model)
         case .privacy:
             EmptyTab(title: "Privacy & Security", symbol: "lock.shield",
                      headline: "Your studio data stays in Google Sheets",

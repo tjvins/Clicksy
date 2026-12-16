@@ -154,3 +154,29 @@ Completed phases, moved here from [PLAN.md](PLAN.md)
 Exit criteria evidence: the app ran sandboxed (container `~/Library/Containers/com.clicksy.mac` created; `codesign -d` shows the three entitlements and flags `adhoc,runtime`); idle CPU 0.0% over three `top` samples. The views were rendered offscreen in light and dark and checked. Not verifiable from this session (no screen recording or Accessibility access): seeing the icon in real light and dark menu bars, timing the menu open, and Launch at Login surviving a logout. These three moved to S1 as manual checks.
 
 Recorded, not fixed: ad hoc signatures change every build, so Keychain items written by one build may prompt or fail in the next; M2 signs with a stable identity (Apple Development or Developer ID) before storing the Google token.
+
+---
+
+## M2 - Google connect
+
+**Goal:** a new owner connects Google and confirms their sheets in under 10 minutes
+**Depends on:** M1, T5
+
+**Tasks**
+- [x] Stable code-signing identity for dev builds (Keychain items survive rebuilds), set through `CLICKSY_SIGN_IDENTITY` (script support; creating the certificate moved to S1)
+- [x] Google sign-in with PKCE through the browser; tokens in Keychain
+- [x] Picker flow (web view built; proving it with the real Picker key moved to S1); picked files listed in Integrations
+- [x] Mapping review screen using `/v1/mapping/suggest`; save mapping and settings to `drive.appdata`
+- [x] Setup checklist that ticks itself
+- [x] Remap prompt when the structure hash changes; Disconnect revokes and clears
+
+**Exit criteria**
+- Fresh install to confirmed mapping of 3 pilot sheets in under 10 minutes (timed)
+- Clicksy cannot open a Drive file that was not picked (test with a known file id returns forbidden)
+- Disconnect removes the Keychain token and the Integrations card returns to "Not connected"
+
+**Result (2026-12-16):** DONE. ClicksyKit now holds the Google connection and the Tools API client. It has PKCE (RFC 7636 test vector) and an installed-app OAuth client asking only for `openid`, `email`, `drive.file` and `drive.appdata`. A grant without both Drive scopes is refused. `GoogleAccount` keeps the refresh token in the Keychain and access and ID tokens in memory, with one shared refresh. Disconnect revokes the grant and clears the Keychain, even when Google is unreachable, and stops a refresh that is still running from restoring tokens. `ToolsClient` sends the ID token and the access token and turns the Worker error shape into `ToolsError` (network failures become `offline`). `DriveAppData` reads and writes `clicksy-mapping.json` and `clicksy-settings.json` in the app data folder. ClicksyKit also has the mapping review model, which builds the profile `mappingProfileSchema` accepts and blocks confirm on an unmapped required field, the self-ticking setup checklist and remap detection. The app target adds sign-in through `ASWebAuthenticationSession`, a Google Picker web view (Tools URL origin, Google hosts only, ids checked), and the Integrations tab with these states: not connected (3-step guide), waiting for sign-in, connected (account, access, last sync, picked files, Sync now, Review mapping, Add files, Disconnect) and error. It also adds the mapping review sheet, the setup checklist card, a remap banner, a menu header with live status, and Reload enabled when connected. The Worker's `/v1/mapping/suggest` now returns each candidate's `fields` (name, required, type), so the Mac app never hardcodes studio-core rules (test added). `scripts/build-mac.sh` writes the public config into Info.plist and registers the redirect scheme. The new ARCHITECTURE section 4.4 describes it.
+
+Exit criteria proven locally: Disconnect removes the Keychain token and the account reads "not connected" (tests, including the revoke-failure and refresh-during-disconnect cases). The Integrations card follows `connection` back to the not-connected guide. `pnpm check` passes: 188 studio-core, 140 Worker and 35 Swift tests. Code review: 9 findings, all fixed. The fixes cover a failed settings read that let "Add files" overwrite the saved list, picking more than the 10 sheets the Worker maps, a second Picker window sharing one completion, the Picker origin including a path, stale errors after disconnect, a refresh restoring tokens after disconnect (regression test), a confirm reported as saved when the settings write failed, duplicate header names in the column picker, and confirmation reset when no new file was added. Security review: the skill could not run (no git remote for its diff base), so it was done by hand on the diff. Fixed: the Picker web view could navigate to any site while holding the access token; it is now limited to Google hosts. Accepted: the Picker page loads Google's `api.js` without an SRI hash, because Google does not publish a pinned version.
+
+**Moved to S1** (needs the Google Cloud project, Apple certificate or pilot sheets): create an Apple Development certificate and build with `CLICKSY_SIGN_IDENTITY` (this Mac has only Apple Distribution certificates); prove the Picker web view returns ids with the Picker API key and app id; time a fresh install to confirmed mapping of 3 pilot sheets (under 10 minutes); show that a known file id that was not picked returns forbidden; run Disconnect against real Google.

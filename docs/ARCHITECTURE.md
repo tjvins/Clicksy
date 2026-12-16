@@ -47,7 +47,7 @@ assets/                Brand artwork (widget.png)
 | Data | Location |
 |---|---|
 | Studio records | The owner's Google Sheets and Docs |
-| Mapping profile and settings | JSON file in the owner's Drive app data folder (`drive.appdata`) |
+| Mapping profile and settings | JSON files in the owner's Drive app data folder (`drive.appdata`): `clicksy-mapping.json` (profile) and `clicksy-settings.json` (picked files, at most 10, and when the mapping was confirmed) |
 | Activity log | "Clicksy Activity" sheet created by Clicksy in the owner's Drive, appended only by Clicksy |
 | Google refresh token (Mac) | Keychain |
 | Google refresh token (MCP connector) | Inside the OAuth grant in Workers KV, encrypted with a key derived from the connector's own token, so the service cannot read it without that token |
@@ -109,6 +109,12 @@ A mapped header that appears twice in the header row also prompts a remap, since
 | `apps/mac/Voice` | Provider interface plus Hybrid, Full Jarvis and Gemini Live adapters | UI |
 | `apps/mac/Sync` | Google auth, Picker flow, cache, reminder scheduling | UI |
 
+### 4.4 Mac app (ClicksyKit + Clicksy)
+- `ClicksyKit` holds everything testable without a screen: PKCE and Google token client, `GoogleAccount` (refresh token in Keychain, access and ID tokens in memory, one shared refresh, disconnect revokes then clears even when Google is unreachable), `ToolsClient` (ID token as `Authorization`, access token as `X-Google-Access-Token`, the Worker error shape as `ToolsError`, network failures as `offline`), `DriveAppData`, the mapping review model and setup checklist. Tests fake HTTP with a `URLProtocol` stub
+- `Clicksy` (app target) holds AppKit and SwiftUI: menu, settings, `ASWebAuthenticationSession` sign-in, the Picker web view
+- Build-time public config in Info.plist, set by `scripts/build-mac.sh` from `CLICKSY_TOOLS_URL`, `CLICKSY_GOOGLE_CLIENT_ID`, `CLICKSY_PICKER_API_KEY`, `CLICKSY_PICKER_APP_ID` (identifiers, not secrets; the app shows Google Drive as not available without the first two). Sign-in uses Google's installed-app client (PKCE, no client secret) and the reversed client id as redirect scheme
+- Google Picker runs in a `WKWebView` (non-persistent data store) whose page has the Tools URL as origin and may navigate only to Google hosts; picked ids are checked against Drive's id pattern
+
 ### 4.1 Tool registry (MVP, all read-only)
 getTodaySchedule, getUpcomingBookings, getBookingDetails, checkAvailability, getCrewSchedule, getClashes, searchClient (name or phone), getClientDetails, getPendingPayments, getOverduePayments, getMilestonesDue, getMonthlyCollections, getDeliveryPipeline, getPendingDeliveries, getEnquiries, getQuoteFollowups, getDailyBriefing, draftMessage, getDataQualityReport, getStudioSummary
 
@@ -148,7 +154,7 @@ Write tools (record payment, update stage) return a proposed change; the owner c
 |---|---|---|
 | `POST /v1/ask` | Text question plus recent turns, returns answer, cards, sources | Google ID token + access token |
 | `POST /v1/tools/:name` | Run one tool | Same |
-| `POST /v1/mapping/suggest` | Suggest mapping for picked sheets (`{ spreadsheetIds }`, max 10; first 10 rows of up to 30 tabs each; returns header row, headers, structure hash and up to 3 entity candidates per tab, plus `tabCount`) | Same |
+| `POST /v1/mapping/suggest` | Suggest mapping for picked sheets (`{ spreadsheetIds }`, max 10; first 10 rows of up to 30 tabs each; returns header row, headers, structure hash and up to 3 entity candidates per tab, each with its suggested columns and every `fields` entry (name, required, type) for the review screen, plus `tabCount`) | Same |
 | `POST /v1/live/token` | Short-lived Gemini Live token | Same |
 | `/mcp` | MCP endpoint (streamable HTTP) | Clicksy OAuth access token |
 | `/authorize`, `/token`, `/register` | OAuth for MCP clients, sign-in delegated to Google | Public, rate limited |

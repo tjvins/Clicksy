@@ -7,9 +7,12 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let menu = NSMenu()
     private let launchAtLoginItem = NSMenuItem(title: "Launch at Login", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
+    private let reloadItem = NSMenuItem(title: "Reload Google Data", action: #selector(reload), keyEquivalent: "")
+    private let model: AppModel
     private let openSettings: () -> Void
 
-    init(openSettings: @escaping () -> Void) {
+    init(model: AppModel, openSettings: @escaping () -> Void) {
+        self.model = model
         self.openSettings = openSettings
         super.init()
         statusItem.button?.image = MenuBarIcon.make()
@@ -19,6 +22,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         launchAtLoginItem.state = LaunchAtLogin.isEnabled ? .on : LaunchAtLogin.needsApproval ? .mixed : .off
+        reloadItem.isEnabled = model.isConnected && !model.isSyncing
     }
 
     private func buildMenu() {
@@ -26,7 +30,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.minimumWidth = 300
 
         let header = NSMenuItem()
-        let headerView = NSHostingView(rootView: MenuHeaderView())
+        let headerView = NSHostingView(rootView: MenuHeaderView(model: model))
         headerView.frame = NSRect(x: 0, y: 0, width: 300, height: 52)
         header.view = headerView
         menu.addItem(header)
@@ -37,9 +41,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         talk.isEnabled = false
         menu.addItem(talk)
 
-        let reload = NSMenuItem(title: "Reload Google Data", action: nil, keyEquivalent: "")
-        reload.isEnabled = false
-        menu.addItem(reload)
+        reloadItem.target = self
+        menu.addItem(reloadItem)
         menu.addItem(.separator())
 
         launchAtLoginItem.target = self
@@ -52,6 +55,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
         menu.addItem(NSMenuItem(title: "Quit Clicksy", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         menu.autoenablesItems = false
+    }
+
+    @objc private func reload() {
+        Task { await model.syncNow() }
     }
 
     @objc private func showSettings() {
@@ -76,14 +83,16 @@ func presentLaunchAtLoginError(_ error: Error) {
 }
 
 private struct MenuHeaderView: View {
+    let model: AppModel
+
     var body: some View {
         HStack(spacing: 10) {
             BrandLogo(size: 30)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Clicksy").font(.system(size: 13, weight: .semibold))
                 HStack(spacing: 5) {
-                    Circle().fill(Color.secondary).frame(width: 7, height: 7)
-                    Text("Google Drive not connected")
+                    Circle().fill(statusColor).frame(width: 7, height: 7)
+                    Text(statusText)
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                 }
@@ -92,6 +101,23 @@ private struct MenuHeaderView: View {
         }
         .padding(.horizontal, 14)
         .frame(width: 300, height: 52)
+    }
+
+    private var statusText: String {
+        if !model.remapTabs.isEmpty { return "Sheet columns changed. Review mapping" }
+        if model.isSyncing { return "Syncing Google data…" }
+        switch model.connection {
+        case .connected: return model.syncError == nil ? syncedText(model.lastSync) : "Last sync failed"
+        case .waitingForSignIn: return "Waiting for Google sign-in"
+        case .failed: return "Google connection needs attention"
+        case .notConfigured, .notConnected: return "Google Drive not connected"
+        }
+    }
+
+    private var statusColor: Color {
+        if !model.remapTabs.isEmpty || model.syncError != nil { return Theme.warningText }
+        if case .failed = model.connection { return Theme.danger }
+        return model.isConnected ? Theme.successText : .secondary
     }
 }
 

@@ -193,6 +193,14 @@ describe("POST /v1/mapping/suggest", () => {
     expect(payments?.candidates[0]?.entity).toBe("Payment");
   });
 
+  it("lists every field of a candidate entity with its required flag, for the mapping review", async () => {
+    const { body } = await call("/v1/mapping/suggest", { spreadsheetIds: [SPREADSHEET] });
+    const [sheet] = body.spreadsheets as { tabs: { tab: string; candidates: { entity: string; fields: { field: string; required: boolean; type: string }[] }[] }[] }[];
+    const payment = sheet?.tabs.find((tab) => tab.tab === "Payments")?.candidates.find((candidate) => candidate.entity === "Payment");
+    expect(payment?.fields).toContainEqual({ field: "amount", required: true, type: "money" });
+    expect(payment?.fields).toContainEqual({ field: "status", required: false, type: "status" });
+  });
+
   it("refuses a file id that is not a Picker id", async () => {
     expect((await call("/v1/mapping/suggest", { spreadsheetIds: ["../../files"] })).status).toBe(400);
   });

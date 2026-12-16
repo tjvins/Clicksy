@@ -1,4 +1,4 @@
-import { detectHeaderRow, ENTITY_NAMES, hashHeaderRow, suggestMapping, type Cell, type MappingSuggestion } from "@clicksy/studio-core";
+import { detectHeaderRow, ENTITY_NAMES, getFieldSpecs, hashHeaderRow, suggestMapping, type Cell, type EntityName, type MappingSuggestion } from "@clicksy/studio-core";
 import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "./env";
@@ -38,11 +38,17 @@ async function suggestForTab(tab: string, rows: Cell[][]) {
   return { tab, headerRow, headers: headers.map((cell) => String(cell ?? "")), structureHash: await hashHeaderRow(headers), candidates: rankEntities(headers) };
 }
 
-/** Entities whose required fields all found a column, best covered first */
-function rankEntities(headers: readonly Cell[]): MappingSuggestion[] {
+/** Entities whose required fields all found a column, best covered first, each with every field it can map */
+function rankEntities(headers: readonly Cell[]) {
   const highCount = (suggestion: MappingSuggestion) => suggestion.suggestions.filter((field) => field.confidence === "high").length;
   return ENTITY_NAMES.map((entity) => suggestMapping(entity, headers))
     .filter((suggestion) => suggestion.missingRequired.length === 0)
     .sort((a, b) => highCount(b) - highCount(a) || b.suggestions.length - a.suggestions.length)
-    .slice(0, MAX_CANDIDATES);
+    .slice(0, MAX_CANDIDATES)
+    .map((suggestion) => ({ ...suggestion, fields: describeFields(suggestion.entity) }));
+}
+
+// The Mac app's mapping review lists these so the owner can map optional columns and is stopped on a missing required one
+function describeFields(entity: EntityName) {
+  return Object.entries(getFieldSpecs(entity)).map(([field, spec]) => ({ field, required: spec.required, type: typeof spec.type === "string" ? spec.type : "status" }));
 }

@@ -1,5 +1,5 @@
 export { DATE_FORMATS, parseStudioDate, parseTimeOfDay, type CalendarDate, type DateFormat } from "./dates";
-export { ENTITY_FIELDS, ENTITY_NAMES, type EntityName, type FieldSpec } from "./entities";
+export { ENTITY_FIELDS, ENTITY_NAMES, getFieldSpecs, type EntityName, type FieldSpec } from "./entities";
 export { detectHeaderRow, suggestMapping, type FieldSuggestion, type MappingSuggestion } from "./headers";
 export { mappingProfileSchema, tabMappingSchema, type MappingProfile, type TabMapping } from "./mapping-profile";
 export { formatRupees, parseAmountToPaise } from "./money";

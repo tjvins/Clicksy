@@ -19,8 +19,8 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 | T5 | Tools API: registry, sheet reads, activity log, data-quality report | DONE ([archive](PLAN_ARCHIVE.md#t5---tools-api)) |
 | T6 | Ask: Gemini tool loop, briefing, message drafts | DONE ([archive](PLAN_ARCHIVE.md#t6---ask)) |
 | M1 | Mac foundation: menu bar, settings shell, Keychain | DONE ([archive](PLAN_ARCHIVE.md#m1---mac-foundation)) |
-| M2 | Google connect: sign-in, Picker, mapping review, setup checklist | TODO |
-| M3 | Ask by text: talk panel, answer cards, cache | TODO |
+| M2 | Google connect: sign-in, Picker, mapping review, setup checklist | DONE ([archive](PLAN_ARCHIVE.md#m2---google-connect)) |
+| M3 | Ask by text: talk panel, answer cards, cache | IN PROGRESS |
 | M4 | Hybrid voice, shortcut and floating widget | TODO |
 | M5 | Briefing and reminders | TODO |
 | M6 | Gemini Live mode | TODO |
@@ -40,27 +40,6 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 
 ---
 
-## M2 - Google connect
-
-**Goal:** a new owner connects Google and confirms their sheets in under 10 minutes
-**Depends on:** M1, T5
-
-**Tasks**
-- [ ] Stable code-signing identity for dev builds (Keychain items survive rebuilds), set through `CLICKSY_SIGN_IDENTITY`
-- [ ] Google sign-in with PKCE through the browser; tokens in Keychain
-- [ ] Picker flow from S1; picked files listed in Integrations
-- [ ] Mapping review screen using `/v1/mapping/suggest`; save mapping and settings to `drive.appdata`
-- [ ] Setup checklist that ticks itself
-- [ ] Remap prompt when the structure hash changes; Disconnect revokes and clears
-
-**Exit criteria**
-- Fresh install to confirmed mapping of 3 pilot sheets in under 10 minutes (timed)
-- Clicksy cannot open a Drive file that was not picked (test with a known file id returns forbidden)
-- Disconnect removes the Keychain token and the Integrations card returns to "Not connected"
-
-**Result:** (filled in when DONE)
-
----
 
 ## M3 - Ask by text
 
@@ -246,6 +225,7 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 - [ ] Account setup deferred from code phases: `wrangler login`, first `deploy:staging`, verify staging `/health` 200 and `/ready` 503 (from T1)
 - [ ] Google Cloud project, OAuth consent screen (testing mode), Mac and web client ids into `GOOGLE_CLIENT_IDS`; start verification paperwork (from T2)
 - [ ] Run every T5 tool against a staging Google account with fixture sheets; confirm correct results and `/v1/tools` p95 under 1.5 s (from T5)
+- [ ] Mac from M2: create an Apple Development certificate and build with `CLICKSY_SIGN_IDENTITY`; build with `CLICKSY_TOOLS_URL`, `CLICKSY_GOOGLE_CLIENT_ID`, `CLICKSY_PICKER_API_KEY`, `CLICKSY_PICKER_APP_ID`; Picker web view returns ids; fresh install to confirmed mapping of 3 pilot sheets under 10 minutes (timed); a known unpicked file id returns forbidden; Disconnect revokes at Google and the card returns to "Not connected"
 - [ ] Run the T6 evaluation with the Gemini key: `GEMINI_API_KEY=... pnpm --filter @clicksy/tools eval:ask` scores at least 47 of 50 and every miss is a clarification; record the score in the T6 archive entry (from T6)
 
 **Exit criteria**
