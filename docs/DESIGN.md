@@ -52,7 +52,7 @@ Clicksy is a native SwiftUI app, so it follows macOS conventions (system font, s
 ## 3. Layout and Navigation
 
 - Menu bar dropdown 300 px wide under the icon
-- Floating widget 112 px, 24 px from the edges, bottom-right by default; dragged, it snaps to the nearest screen corner and remembers it; the talk panel 340 px opens beside it on the screen side (above a bottom corner, below a top corner)
+- Floating widget 112 px, 24 px from the edges, bottom-right by default; dragged, it snaps to the nearest corner of the display it is dropped on and remembers both the corner and the display (the main display when that one is disconnected); the talk panel 340 px opens beside it on the screen side (above a bottom corner, below a top corner)
 
 ### Floating widget motion
 
@@ -61,15 +61,15 @@ The widget is a camera lens and moves like one (owner decision 2026-12-16). Iris
 | When | Motion |
 |---|---|
 | Appears | Iris opens from closed, 0.4 s |
-| Idle | Ring glows softly once every 20-30 s (one 1.2 s animation, nothing runs between glows) |
+| Idle | Every 4-6 s one 1.2 s move, alternating: the ring glows softly, then the iris breathes a little shut and open, so the lens always looks alive (owner decision 2026-12-16; nothing runs between moves) |
 | Hover | Scales to 105%, ring brighter and turning slowly; tooltip "Talk to Clicksy" |
-| Click | Shutter: presses to 92% and springs back, iris snaps shut and open, short white flash; soft shutter click sound (Voice tab switch "Shutter sound", on by default) |
+| Click | Shutter: presses to 92% and springs back, iris snaps shut and open, short white flash; soft shutter click sound (Voice tab switch "Shutter sound", on by default), 60 ms, made in code from two decaying noise bursts so there is no sound file to license; listening starts only after the click ends, and there is no click while Clicksy speaks |
 | Listening | Iris opens wider with the owner's voice level (replaces the voice bars) |
 | Thinking | A bright spot travels round the neon ring (replaces the spinner) |
-| Speaking | Ring glow follows Clicksy's voice level |
+| Speaking | Green ring glow breathes (0.6 s in, 0.6 s out) while Clicksy speaks; the voice providers expose no output level, so it does not follow the voice itself (decided while building M11) |
 | Answer ready | One shutter click and flash, no sound |
 | Error | Short side-to-side shake, red ring |
-| Something waiting | The bottom dot blinks like a recording light while a reminder or the briefing is unread |
+| Something waiting | A red dot over the artwork's bottom dot blinks like a recording light from the moment a reminder or the briefing card is posted while the talk panel is closed, until the owner opens Talk or the briefing |
 | Dragging | Tilts slightly toward the drag direction; snaps to a corner on release |
 
 - macOS Reduce Motion: no scaling, shake, tilt, rotation or idle glow; states show as a still ring colour and the dot stays lit without blinking

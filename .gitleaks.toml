@@ -2,5 +2,6 @@
 useDefault = true
 
 [allowlist]
-# keys/ is git-ignored and holds the developer's local Google client files and build ids; it is never committed
-paths = ['''node_modules/''', '''dist/''', '''\.wrangler/''', '''pnpm-lock\.yaml''', '''^keys/''']
+# keys/ and apps/mac/.env.mac are git-ignored and hold the developer's local Google client files, build ids and keys;
+# they are never committed
+paths = ['''node_modules/''', '''dist/''', '''\.wrangler/''', '''pnpm-lock\.yaml''', '''^keys/''', '''^apps/mac/\.env\.mac$''']

@@ -20,6 +20,8 @@ final class TalkModel {
     var status: Status = .idle
     var isOffline = false
     var cacheNotice: String?
+    /// A reminder or the briefing was posted and the owner has not opened Talk since; the widget's recording light
+    var hasSomethingWaiting = false
     /// A briefing refresh that failed while an older briefing is still shown; kept apart from the question status
     var briefingError: String?
     private var isRefreshingBriefing = false
@@ -169,6 +171,7 @@ final class TalkModel {
     }
 
     func clearAll() {
+        hasSomethingWaiting = false
         generation += 1
         jarvisPreparation = nil
         conversation.clear()

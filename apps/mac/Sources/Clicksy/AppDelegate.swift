@@ -8,13 +8,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var talk = TalkModel(app: model)
     private var statusMenu: StatusMenu?
     private lazy var settingsWindow = SettingsWindowController(model: model, voice: voice, routine: routine.settings, lock: lock, talk: talk)
-    private lazy var routine = DailyRoutine(app: model, talk: talk, openPanel: { [weak self] speak in self?.showBriefing(speak: speak) })
+    private lazy var routine = DailyRoutine(app: model, talk: talk, openPanel: { [weak self] speak in self?.showBriefing(speak: speak) },
+                                              markWaiting: { [weak self] in
+                                                  guard let self, !talkPanel.isVisible else { return }
+                                                  talk.hasSomethingWaiting = true
+                                              })
     private lazy var voice = VoiceController(providers: [
         .hybrid: HybridVoiceProvider(),
         .jarvis: HybridVoiceProvider(modeName: "Full Jarvis"),
         .live: GeminiLiveVoiceProvider(tools: { [model] in model.tools }, isAudioWanted: { VoiceController.isSpokenRepliesOn }),
     ], talk: talk)
-    private lazy var talkPanel = TalkPanelController(talk: talk, app: model, voice: voice, openSettings: { [weak self] in self?.showSettings() })
+    private lazy var talkPanel = TalkPanelController(talk: talk, app: model, voice: voice, openSettings: { [weak self] in self?.showSettings() },
+                                                     placement: { [weak self] in self?.widget.placement })
     private lazy var widget = FloatingWidget(talk: talk, voice: voice, onClick: { [weak self] in self?.talkByVoice() },
                                              onHide: { WidgetPreference.isShown = false })
     private var hotKey: HotKey?
@@ -25,6 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         talkPanel.onClose = { [weak self] in
             self?.voice.shutdown()
             self?.talk.clearHistory()
+            self?.talk.hasSomethingWaiting = false
         }
         hotKey = HotKey { [weak self] in self?.talkByVoice() }
         updateWidget()
@@ -65,6 +71,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func showBriefing(speak: Bool) {
         // Locked: the 9:00 briefing waits behind the lock instead of opening over it
         guard !(lock.isRequired && lock.isLocked) else { return }
+        talk.hasSomethingWaiting = false
         if !talkPanel.isVisible {
             voice.panelOpened()
             talk.prepareJarvis()
@@ -87,6 +94,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func openTalk() {
+        talk.hasSomethingWaiting = false
         voice.panelOpened()
         talk.prepareJarvis()
         talkPanel.show()

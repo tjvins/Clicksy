@@ -17,6 +17,7 @@ enum WidgetPreference {
 struct VoiceTab: View {
     @Bindable var voice: VoiceController
     @State private var showWidget = WidgetPreference.isShown
+    @State private var shutterSound = ShutterSound.isOn
     @State private var jarvis = JarvisReadiness.current()
 
     var body: some View {
@@ -41,12 +42,15 @@ struct VoiceTab: View {
                     switchRow("Speak replies", detail: "Off: answers show as text only", isOn: $voice.spokenReplies)
                 }
                 SettingsCard(title: "Talking to Clicksy", description: "Press ⌥Space anywhere, choose Talk in the menu, or click the widget") {
-                    switchRow("Show floating widget", detail: "The lens at the bottom right of your screen", isOn: $showWidget)
+                    switchRow("Show floating widget", detail: "The lens in a corner of your screen; drag it to another corner", isOn: $showWidget)
+                    Divider()
+                    switchRow("Shutter sound", detail: "A soft click when you click the widget", isOn: $shutterSound)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .onChange(of: showWidget) { _, shown in WidgetPreference.isShown = shown }
+        .onChange(of: shutterSound) { _, on in ShutterSound.isOn = on }
         // macOS may finish preparing the model while Settings is open, so the state is re-read while it prepares
         .task {
             jarvis = JarvisReadiness.current()

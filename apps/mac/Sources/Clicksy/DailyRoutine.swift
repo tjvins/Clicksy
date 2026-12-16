@@ -41,6 +41,8 @@ final class DailyRoutine: NSObject, UNUserNotificationCenterDelegate {
     private let talk: TalkModel
     private let keychain = KeychainStore(service: "com.clicksy.mac")
     private let openPanel: (_ speakBriefing: Bool) -> Void
+    /// Lights the widget's recording dot, unless the talk panel is already open
+    private let markWaiting: () -> Void
     private var timer: Timer?
     private var wakeObserver: NSObjectProtocol?
     private var lastReminderCheck: Date?
@@ -52,7 +54,8 @@ final class DailyRoutine: NSObject, UNUserNotificationCenterDelegate {
     private var bookingWatch = DailyRoutine.load(BookingWatch.self, "bookingWatch") ?? BookingWatch()
     private var calendar: Calendar { .current }
 
-    init(app: AppModel, talk: TalkModel, openPanel: @escaping (_ speakBriefing: Bool) -> Void) {
+    init(app: AppModel, talk: TalkModel, openPanel: @escaping (_ speakBriefing: Bool) -> Void, markWaiting: @escaping () -> Void) {
+        self.markWaiting = markWaiting
         self.app = app
         self.talk = talk
         self.openPanel = openPanel
@@ -154,6 +157,7 @@ final class DailyRoutine: NSObject, UNUserNotificationCenterDelegate {
             content.categoryIdentifier = "reminder"
             try await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
             guard started == generation else { return }
+            markWaiting()
             ledger.markShown(reminder, today: today, hasher: hasher)
             save(ledger, "reminderLedger")
         }
@@ -169,6 +173,7 @@ final class DailyRoutine: NSObject, UNUserNotificationCenterDelegate {
         content.categoryIdentifier = "briefing"
         do {
             try await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "briefing", content: content, trigger: nil))
+            markWaiting()
         } catch {
             settings.lastError = "Clicksy couldn't show the briefing card: \(error.localizedDescription)"
         }

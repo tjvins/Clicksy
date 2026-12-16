@@ -29,7 +29,7 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 | T7 | MCP server for Claude and ChatGPT | DONE ([archive](PLAN_ARCHIVE.md#t7---mcp-server)) |
 | M9 | AI apps card in Integrations | DONE ([archive](PLAN_ARCHIVE.md#m9---ai-apps-card-in-integrations)) |
 | M10 | Fast answers: local studio copy, answers in 2 s on slow internet | DONE ([archive](PLAN_ARCHIVE.md#m10---fast-answers)) |
-| M11 | Living widget: lens animations, shutter click, corner snap | IN PROGRESS |
+| M11 | Living widget: lens animations, shutter click, corner snap | DONE ([archive](PLAN_ARCHIVE.md#m11---living-widget)) |
 | M12 | Read any sheet: every tab and column, sheet map, general query tool | TODO |
 | D1 | Pilot sheets inspection and mapping specification | PARKED |
 | S1 | Technical spikes: Picker, latency, models, speech, Live token | IN PROGRESS |
@@ -47,34 +47,6 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 
 
 
-
-## M11 - Living widget
-
-**Goal:** the floating widget feels like a live camera lens instead of a still picture: it clicks like a shutter, shows each state through the lens itself and tells the owner when something is waiting (owner decision 2026-12-16)
-**Depends on:** M10 (built after it is DONE; both touch `AppDelegate` and the talk flow)
-
-**Tasks**
-- [ ] Lens layers in `FloatingWidget.swift`: iris blades and ring glow drawn in SwiftUI over the artwork, sized to the artwork's iris and ring
-- [ ] Every motion in [DESIGN section 3, Floating widget motion](DESIGN.md#floating-widget-motion): appear, idle glow, hover, shutter click, listening iris, thinking ring spot, speaking glow, answer ready, error shake
-- [ ] Shutter sound: a short bundled click (licensed for redistribution, under 30 KB), quiet; Voice tab switch "Shutter sound", on by default
-- [ ] Recording-light dot: blinks while a reminder or the briefing is unread, from the existing M5 reminders state; stops when the owner opens Talk or the briefing
-- [ ] Drag: tilt while dragging, snap to the nearest corner on release, corner saved in UserDefaults; the talk panel opens beside the widget's corner, never off screen, on every display
-- [ ] Reduce Motion and cost: honour Reduce Motion as DESIGN states; nothing animates while the widget is hidden or the screen is asleep; the idle glow is a single animation, not a timer running between glows
-- [ ] Update DESIGN if anything changes while building
-
-**Exit criteria**
-- Each state in the DESIGN motion table seen on the real app (listening, thinking, speaking, answer ready, error, reminder waiting), with a screen recording of the click and the state changes
-- Idle widget CPU in Activity Monitor averages under 0.5% over 2 minutes; while listening, under 5%
-- With Reduce Motion on, no motion plays and every state can still be told apart by colour
-- Dragged to each of the four corners, the widget snaps and the talk panel opens fully on screen; the corner is kept after quitting and opening again
-- The Shutter sound switch off makes the click silent; the shutter never plays a sound during Live or Full Jarvis speech
-- `pnpm check` passes; `/code-review` and `/security-review` run and findings fixed or recorded
-
-**Six hats:** product owner: makes Clicksy feel alive and clickable, nothing more; no new feature hides behind it; end user: the owner keeps it on screen all day, so it must never distract while idle or click loudly in a client meeting (sound switch, rare idle glow); architect: animation is view-only state from `TalkModel`, `VoiceController` and reminders; no new model; developer: SwiftUI layers over the artwork, one file plus panel placement; reuse `inputLevel`; designer: one motion language (a camera lens), Reduce Motion respected, the panel follows the corner; QA: measured CPU, all four corners on multiple displays, Reduce Motion on and off, sound switch on and off
-
-**Result:** (filled in when DONE)
-
----
 
 ## M12 - Read any sheet
 
