@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "check": "scripts/check.sh",
+    "build:mac": "scripts/build-mac.sh",
     "deploy:staging": "pnpm --filter @clicksy/tools deploy:staging",
     "deploy:prod": "pnpm --filter @clicksy/tools deploy:prod"
   },

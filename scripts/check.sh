@@ -20,12 +20,12 @@ pnpm -r --silent test
 step "worker build"
 pnpm --filter @clicksy/tools --silent build >/dev/null
 
-step "xcode build"
-if compgen -G "apps/mac/*.xcodeproj" >/dev/null; then
-  xcodebuild -project apps/mac/*.xcodeproj -scheme Clicksy -configuration Debug build -quiet
-else
-  echo "no Xcode project yet (created in phase M1): skipped"
-fi
+step "mac app: tests and signed bundle"
+# Command Line Tools ship swift-testing outside the default search paths, so point the compiler and loader at it
+devdir="$(xcode-select -p)/Library/Developer"
+(cd apps/mac && swift test --quiet -Xswiftc -F"$devdir/Frameworks" -Xlinker -F"$devdir/Frameworks" \
+  -Xlinker -rpath -Xlinker "$devdir/Frameworks" -Xlinker -rpath -Xlinker "$devdir/usr/lib")
+scripts/build-mac.sh debug >/dev/null
 
 step "dependency audit"
 pnpm audit --audit-level high

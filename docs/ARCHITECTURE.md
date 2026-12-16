@@ -8,7 +8,7 @@ The original blueprint in [ref/](../ref/Panda-Studio-AI-Engineering-Development-
 
 | Layer | Choice | Why |
 |---|---|---|
-| Mac app | Swift, SwiftUI + AppKit, sandboxed | Native menu bar app; TestFlight and App Store ready |
+| Mac app | Swift, SwiftUI + AppKit, sandboxed and hardened runtime; Swift Package Manager (no Xcode project), bundled and signed by `scripts/build-mac.sh` | Native menu bar app; shipped as a notarized Developer ID DMG |
 | Menu bar / widget | `NSStatusItem` + `NSMenu`; `NSPanel` floating widget | Native behaviour, template icon |
 | Talk shortcut | Carbon `RegisterEventHotKey` | Works inside the sandbox, no Accessibility permission |
 | Speech to text (Hybrid, Full Jarvis) | Apple Speech framework, on-device, en-IN | No cost, no audio leaves the Mac |
@@ -24,13 +24,13 @@ The original blueprint in [ref/](../ref/Panda-Studio-AI-Engineering-Development-
 | MCP | MCP TypeScript SDK, streamable HTTP, on the Worker; Cloudflare `workers-oauth-provider` for OAuth | Remote connector for Claude and ChatGPT |
 | Rate limiting | Workers Rate Limiting binding, keyed by Google account id | No storage needed |
 | Error tracking | Structured JSON logs with redaction and correlation id (Cloudflare Workers logs); Sentry deferred to Q99 | Errors traceable by correlation id without a third-party account |
-| Billing | App Store (StoreKit 2); model OPEN | Pricing undecided |
+| Billing | Model OPEN (not through the App Store) | Pricing undecided |
 | Quality checks | `scripts/check.sh` run by hand | No CI or automatic pipelines |
 
 ## 2. Repo Layout
 
 ```
-apps/mac/              Xcode project: Clicksy menu bar app
+apps/mac/              Swift package: Clicksy menu bar app (ClicksyKit library + Clicksy executable)
 services/tools/        Cloudflare Worker: /v1 API, /mcp, OAuth, Gemini relay
 packages/studio-core/  Sheet mapping, normalisation, business rules, tool registry (pure TS)
 scripts/check.sh       typecheck, lint, test, build, audit, secrets scan (run by hand)
@@ -174,7 +174,7 @@ Write tools (record payment, update stage) return a proposed change; the owner c
 - **Mac app:** sandboxed, hardened runtime, microphone used only while talking, visible listening indicator, Touch ID / idle lock through LocalAuthentication
 - **Privacy:** no audio stored; conversation retention user-set; logs (and Sentry, when added in Q99) scrub tokens, names, phones and amounts
 - **Activity log limits:** the owner can edit their own activity sheet, so it is a transparency log, not tamper-proof (accepted)
-- **Legal:** privacy policy and terms before first paying studio; DPDP Act 2023 processor terms; Gemini paid-tier terms (no training on inputs) confirmed in S1; App Store privacy disclosures
+- **Legal:** privacy policy and terms before first paying studio; DPDP Act 2023 processor terms; Gemini paid-tier terms (no training on inputs) confirmed in S1
 
 ## 7. Performance Budgets
 
@@ -210,6 +210,7 @@ Rules: read each spreadsheet with one batched call; read only mapped tabs and co
 | 2026-12-15 | trigger.dev not used | No server-side schedules exist; revisit with WhatsApp |
 | 2026-12-16 | Message drafts are templates filled by studio-core, not AI-written | Amounts in a message a client receives must come from the rules |
 | 2026-12-16 | The model is shown money as ₹ text, the app gets paise | The model never divides or adds to present a figure |
+| 2026-12-16 | Mac app built with Swift Package Manager and Command Line Tools, no Xcode; distributed as a notarized Developer ID DMG, not TestFlight or the App Store; bundle id `com.clicksy.mac`, macOS 14+ | User decision; no TestFlight, so Xcode is not required. Sandbox kept |
 | 2026-12-15 | Platform superadmin: not applicable; abuse handled by a Google account denylist in Worker config | No user store exists |
 | 2026-12-15 | Tenant management: a studio is the owner's Google account; suspend = denylist; no rename/create screens | No tenant store exists |
 | 2026-12-15 | First-user bootstrap and break-glass reset: not applicable | Google sign-in, no accounts to seed |

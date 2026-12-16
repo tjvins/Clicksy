@@ -18,7 +18,7 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 | T4 | studio-core: business rules | DONE ([archive](PLAN_ARCHIVE.md#t4---studio-core-business-rules)) |
 | T5 | Tools API: registry, sheet reads, activity log, data-quality report | DONE ([archive](PLAN_ARCHIVE.md#t5---tools-api)) |
 | T6 | Ask: Gemini tool loop, briefing, message drafts | DONE ([archive](PLAN_ARCHIVE.md#t6---ask)) |
-| M1 | Mac foundation: menu bar, settings shell, Keychain | TODO |
+| M1 | Mac foundation: menu bar, settings shell, Keychain | DONE ([archive](PLAN_ARCHIVE.md#m1---mac-foundation)) |
 | M2 | Google connect: sign-in, Picker, mapping review, setup checklist | TODO |
 | M3 | Ask by text: talk panel, answer cards, cache | TODO |
 | M4 | Hybrid voice, shortcut and floating widget | TODO |
@@ -30,7 +30,7 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 | M9 | AI apps card in Integrations | TODO |
 | D1 | Pilot sheets inspection and mapping specification | PARKED |
 | S1 | Technical spikes: Picker, latency, models, speech, Live token | TODO |
-| Q1 | Pilot release: TestFlight, legal pages, reconciliation | TODO |
+| Q1 | Pilot release: notarized DMG, legal pages, reconciliation | TODO |
 | Q99 | Production hardening (last, before public launch) | PARKED |
 | P1 | Voice data entry (write back to Sheets) | PARKED |
 | P2 | Billing | PARKED |
@@ -40,33 +40,13 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 
 ---
 
-## M1 - Mac foundation
-
-**Goal:** a sandboxed menu bar app with the settings window shell
-**Depends on:** T1
-
-**Tasks**
-- [ ] Xcode project, sandbox and hardened runtime entitlements (network client, microphone)
-- [ ] Template menu bar icon and menu per DESIGN section 2
-- [ ] Launch at Login via ServiceManagement
-- [ ] Settings window with the five tabs (empty states)
-- [ ] Keychain wrapper
-
-**Exit criteria**
-- App runs sandboxed; icon appears next to the clock in light and dark menu bars
-- Launch at Login survives a logout and login
-- Menu opens in under 100 ms; idle CPU under 1%
-
-**Result:** (filled in when DONE)
-
----
-
 ## M2 - Google connect
 
 **Goal:** a new owner connects Google and confirms their sheets in under 10 minutes
 **Depends on:** M1, T5
 
 **Tasks**
+- [ ] Stable code-signing identity for dev builds (Keychain items survive rebuilds), set through `CLICKSY_SIGN_IDENTITY`
 - [ ] Google sign-in with PKCE through the browser; tokens in Keychain
 - [ ] Picker flow from S1; picked files listed in Integrations
 - [ ] Mapping review screen using `/v1/mapping/suggest`; save mapping and settings to `drive.appdata`
@@ -262,6 +242,7 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 - [ ] Apple on-device speech recognition accuracy on 30 recorded Indian English studio questions with client names and ₹ amounts
 - [ ] Choose a local model for Full Jarvis; measure tool-choice accuracy and RAM on Apple Silicon
 - [ ] Confirm `workers-oauth-provider` grant encryption meets ARCHITECTURE section 6
+- [ ] Manual checks from M1: template icon visible in light and dark menu bars; menu opens in under 100 ms; Launch at Login survives a logout and login
 - [ ] Account setup deferred from code phases: `wrangler login`, first `deploy:staging`, verify staging `/health` 200 and `/ready` 503 (from T1)
 - [ ] Google Cloud project, OAuth consent screen (testing mode), Mac and web client ids into `GOOGLE_CLIENT_IDS`; start verification paperwork (from T2)
 - [ ] Run every T5 tool against a staging Google account with fixture sheets; confirm correct results and `/v1/tools` p95 under 1.5 s (from T5)
@@ -283,13 +264,13 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 **Depends on:** all D, S, T and M phases
 
 **Tasks**
-- [ ] Manual `release:testflight` script (build, sign, upload); notarized DMG script as fallback
-- [ ] Privacy policy and terms pages; App Store privacy answers; DPDP processor terms
+- [ ] Manual `release:dmg` script: Developer ID signing, notarization (`notarytool`), stapled DMG (needs an Apple Developer account)
+- [ ] Privacy policy and terms pages; DPDP processor terms
 - [ ] Reconcile all financial answers against the pilot sheets with the owner, including the T4 totals against D1 owner-confirmed figures and the T4 assumptions (blank status = received, negative received = discount)
 - [ ] Two-week pilot; collect wrong answers and missing data
 
 **Exit criteria**
-- Owner installs from TestFlight and completes setup without help
+- Owner installs from the DMG (no Gatekeeper warning) and completes setup without help
 - Financial answers match the sheets 100% in the reconciliation session (signed off by the owner)
 - Pilot log shows 10 or more meaningful questions a day on at least 5 days
 
@@ -304,7 +285,7 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 
 **Tasks**
 - [ ] Full OWASP Agentic Top 10 audit (ASI01-ASI10), with user approval
-- [ ] Google OAuth verification completed; App Store review
+- [ ] Google OAuth verification completed
 - [ ] Load test the Worker at 10x pilot traffic; budgets in ARCHITECTURE section 7 hold
 - [ ] Sentry for the Worker and Mac app with scrubbing; status page; Sentry alerts; staging to production release checklist
 

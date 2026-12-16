@@ -8,7 +8,9 @@ coverage/
 .dev.vars.*
 *.log
 .DS_Store
-# Xcode
+# Swift / Xcode
+.build/
+.swiftpm/
 DerivedData/
 build/
 xcuserdata/

@@ -17,7 +17,7 @@ Update the owning doc in the same change when a decision changes. Each fact live
 
 ## Stack
 
-Swift (SwiftUI + AppKit, sandboxed) Mac app · TypeScript Clicksy Tools service on Cloudflare Workers (Hono, Zod) · `packages/studio-core` pure TS business logic (Vitest) · Google Sheets/Drive as the data store · Gemini (text and Live) · MCP over streamable HTTP. Details: `docs/ARCHITECTURE.md`
+Swift (SwiftUI + AppKit, sandboxed, Swift Package Manager) Mac app · TypeScript Clicksy Tools service on Cloudflare Workers (Hono, Zod) · `packages/studio-core` pure TS business logic (Vitest) · Google Sheets/Drive as the data store · Gemini (text and Live) · MCP over streamable HTTP. Details: `docs/ARCHITECTURE.md`
 
 ## Layout
 
@@ -25,9 +25,10 @@ Swift (SwiftUI + AppKit, sandboxed) Mac app · TypeScript Clicksy Tools service 
 
 ## Commands
 
-- `pnpm check` (`scripts/check.sh`): install, typecheck, lint, Vitest, Worker build, Xcode build (from M1), audit, gitleaks secrets scan; needs `gitleaks` installed
+- `pnpm check` (`scripts/check.sh`): install, typecheck, lint, Vitest, Worker build, Mac Swift tests and signed bundle, audit, gitleaks secrets scan; needs `gitleaks` installed
+- `pnpm build:mac` (`scripts/build-mac.sh [debug|release]`): builds `apps/mac/build/Clicksy.app`, ad-hoc signed unless `CLICKSY_SIGN_IDENTITY` is set; Command Line Tools only, no Xcode
 - `pnpm deploy:staging` / `pnpm deploy:prod`: deploy the Tools Worker by hand (secrets set with `wrangler secret put --env <env>`)
-- `release:testflight` is created in Q1
+- `release:dmg` (notarized DMG) is created in Q1
 
 ## Current Phase
 
@@ -50,7 +51,7 @@ Status lives only in `docs/PLAN.md` (never log phases here)
 - Every tool call (Mac or MCP) appends a row to the owner's "Clicksy Activity" sheet with a correlation id
 - No audio is ever stored; the microphone is active only while the talk panel is open
 - Every voice mode shows the user's words and Clicksy's reply as text
-- Mac app stays sandbox-compatible (TestFlight and App Store); talk shortcut via Carbon hotkey, no Accessibility permission
+- Mac app stays sandboxed with hardened runtime (shipped as a notarized DMG, no TestFlight); talk shortcut via Carbon hotkey, no Accessibility permission
 - Pre-build validation is done (BUILD); do not ask again
 
 ## Conventions
