@@ -169,7 +169,7 @@ final class VoiceController {
             liveTranscript = isFinal ? "" : text
             guard isFinal else { return }
             // Only "thank you" or "bye" ends the conversation; silence keeps listening until the panel closes (owner decision 2026-12-16)
-            isInConversation = SmallTalk.classify(text) == nil
+            isInConversation = SmallTalk.classify(text)?.endsConversation != true
             guard !text.isEmpty else { return continueConversation() }
             lastQuestionWasSpoken = true
             Task {
@@ -187,6 +187,9 @@ final class VoiceController {
             liveTranscript = ""
             liveReply = ""
             talk.record(exchange)
+            // Gemini Live keeps the microphone open between turns, so "thank you" or "bye" is what closes it;
+            // Gemini's spoken reply to it still plays
+            if SmallTalk.classify(exchange.question)?.endsConversation == true { provider.stopListening() }
         case .failed(let message):
             talk.status = .failed(ErrorCopy(message: message, canRetry: false), retry: nil)
         }

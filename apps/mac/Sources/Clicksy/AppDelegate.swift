@@ -113,9 +113,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// Clicksy is a menu bar app, so macOS may refuse NSApp.activate() when Settings is chosen from the menu bar;
+    /// makeKeyAndOrderFront alone then left the window behind the frontmost app. orderFrontRegardless puts it in front either way
     private func presentSettings() {
+        guard let window = settingsWindow.window else { return }
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.orderFrontRegardless()
         NSApp.activate()
-        settingsWindow.showWindow(nil)
-        settingsWindow.window?.makeKeyAndOrderFront(nil)
+        window.makeKey()
     }
 }

@@ -59,6 +59,8 @@ final class WidgetStage {
     var isOnScreen = false
     var tilt: Double = 0
     var appearCount = 0
+    /// How far the lens leans toward the pointer, in points (SwiftUI axes); zero while nothing is tracked
+    var gaze: CGSize = .zero
 }
 
 /// The floating lens widget, 112 pt, in a screen corner 24 pt from the edges (DESIGN section 3). Shown by default,
@@ -74,6 +76,7 @@ final class FloatingWidget {
     private var grabOffset = NSPoint.zero
     private var lastMouseX: CGFloat = 0
     private var isScreenAsleep = false
+    private var pointerMonitors: [Any] = []
 
     init(talk: TalkModel, voice: VoiceController, onClick: @escaping () -> Void, onHide: @escaping () -> Void) {
         panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: Self.size, height: Self.size),
@@ -145,6 +148,39 @@ final class FloatingWidget {
 
     private func updateOnScreen() {
         stage.isOnScreen = panel.isVisible && panel.occlusionState.contains(.visible) && !isScreenAsleep
+        trackPointer(stage.isOnScreen)
+    }
+
+    /// The lens watches the pointer only while it can be seen. Mouse-moved monitors need no Accessibility permission
+    /// (only key events do), and they stop the moment the widget is hidden, covered or the display sleeps
+    private func trackPointer(_ isOn: Bool) {
+        guard isOn == pointerMonitors.isEmpty else { return }
+        guard isOn else {
+            pointerMonitors.forEach(NSEvent.removeMonitor)
+            pointerMonitors = []
+            stage.gaze = .zero
+            return
+        }
+        let global = NSEvent.addGlobalMonitorForEvents(matching: .mouseMoved) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateGaze() }
+        }
+        let local = NSEvent.addLocalMonitorForEvents(matching: .mouseMoved) { [weak self] event in
+            MainActor.assumeIsolated { self?.updateGaze() }
+            return event
+        }
+        pointerMonitors = [global, local].compactMap { $0 }
+    }
+
+    /// Leans up to 2.5 pt toward the pointer, fully once it is 250 pt away; small changes are skipped so a moving
+    /// mouse does not redraw the widget on every event
+    private func updateGaze() {
+        let mouse = NSEvent.mouseLocation
+        let dx = mouse.x - panel.frame.midX, dy = mouse.y - panel.frame.midY
+        let distance = hypot(dx, dy)
+        let lean = distance < 1 ? 0 : 2.5 * min(1, distance / 250) / distance
+        let gaze = CGSize(width: dx * lean, height: -dy * lean)
+        guard abs(gaze.width - stage.gaze.width) > 0.2 || abs(gaze.height - stage.gaze.height) > 0.2 else { return }
+        stage.gaze = gaze
     }
 
     private func beginDrag() {
@@ -266,9 +302,8 @@ private struct WidgetView: View {
     @State private var irisOpening: CGFloat = 1
     @State private var pressScale: CGFloat = 1
     @State private var flash = 0.0
-    @State private var idleGlow = 0.0
-    /// Idle moves alternate: a ring glow, then the iris breathing a little shut and open
-    @State private var isIrisTurn = false
+    @State private var idleCue: IdleCue?
+    @State private var idleDeck = IdleMoveDeck()
     @State private var isHovered = false
     @State private var hoverTurn = 0.0
     @State private var spotTurn = 0.0
@@ -279,12 +314,12 @@ private struct WidgetView: View {
     /// Resets on its own when the drag is cancelled without ending, so the widget still snaps to a corner
     @GestureState private var isDragActive = false
 
-    /// The artwork drawn at 96 pt leaves room to grow on hover; its iris, neon ring and bottom dot are measured from
-    /// assets/widget.png (1254 px: lens centre 645 px down, ring radius 360, iris radius 265, dot 990 px down)
+    /// The artwork drawn at 96 pt leaves room to grow on hover; the bottom dot is 990 px down assets/widget.png (1254 px)
     private static let logo: CGFloat = 96
-    private static let lensDrop: CGFloat = logo * 18 / 1254
-    private static let ringDiameter: CGFloat = logo * 720 / 1254
-    private static let irisDiameter: CGFloat = logo * 530 / 1254
+    private static let geometry = LensGeometry(logo: logo)
+    private static let lensDrop = geometry.lensDrop
+    private static let ringDiameter = geometry.ring
+    private static let irisDiameter = geometry.glass
     private static let dotDrop: CGFloat = logo * 363 / 1254
 
     private enum Look { case idle, listening, thinking, speaking, error }
@@ -304,6 +339,10 @@ private struct WidgetView: View {
     var body: some View {
         ZStack {
             BrandLogo(size: Self.logo).shadow(color: .black.opacity(0.25), radius: 6, y: 3)
+            if look == .idle && isAnimating {
+                IdleMoveLayer(cue: idleCue, gaze: stage.gaze, geometry: Self.geometry)
+                    .animation(.spring(response: 0.5, dampingFraction: 0.7), value: stage.gaze)
+            }
             lens.offset(y: Self.lensDrop)
             Circle().fill(.white).frame(width: Self.logo, height: Self.logo).opacity(flash).allowsHitTesting(false)
             if talk.hasSomethingWaiting {
@@ -364,22 +403,22 @@ private struct WidgetView: View {
             guard blinking else { return }
             withAnimation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true)) { dotLit = false }
         }
-        // One 1.2 s move (glow or iris breath, in turn) every 4-6 s while idle and seen (owner decision 2026-12-16); the task sleeps in between, so nothing runs
+        // One idle move every 15-30 s while idle and seen, the first a few seconds after the widget shows (owner decision
+        // 2026-12-16); the task sleeps in between, so nothing runs
         .task(id: look == .idle && isAnimating) {
             guard look == .idle, isAnimating else { return }
+            var wait = Double.random(in: 3...5)
             while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(Double.random(in: 4...6)))
+                try? await Task.sleep(for: .seconds(wait))
                 guard !Task.isCancelled else { return }
-                isIrisTurn.toggle()
-                if isIrisTurn {
-                    withAnimation(.easeInOut(duration: 0.6)) { irisOpening = 0.8 }
-                    try? await Task.sleep(for: .seconds(0.6))
-                    withAnimation(.easeInOut(duration: 0.6)) { irisOpening = 1 }
-                } else {
-                    withAnimation(.easeInOut(duration: 0.6)) { idleGlow = 1 }
-                    try? await Task.sleep(for: .seconds(0.6))
-                    withAnimation(.easeInOut(duration: 0.6)) { idleGlow = 0 }
+                let move = idleDeck.next()
+                idleCue = IdleCue(move: move, id: (idleCue?.id ?? 0) + 1)
+                if move == .breathe {
+                    withAnimation(.easeInOut(duration: 0.7)) { irisOpening = 0.8 }
+                    try? await Task.sleep(for: .seconds(0.7))
+                    withAnimation(.easeInOut(duration: 0.7)) { irisOpening = 1 }
                 }
+                wait = move.duration + Double.random(in: 15...30)
             }
         }
         .accessibilityElement()
@@ -422,7 +461,7 @@ private struct WidgetView: View {
 
     private var ring: some View {
         let color = ringColor
-        // The idle glow sits on the artwork's own neon ring, so it is wider and whiter than the ring to be seen at all
+        // The hover glow sits on the artwork's own neon ring, so it is wider and whiter than the ring to be seen at all
         let width: CGFloat = 3
         return ZStack {
             Circle().strokeBorder(look == .idle ? Color.white.opacity(0.85) : color, lineWidth: width)
@@ -446,7 +485,7 @@ private struct WidgetView: View {
 
     private var ringOpacity: Double {
         switch look {
-        case .idle: max(idleGlow, isHovered ? 0.8 : 0)
+        case .idle: isHovered ? 0.8 : 0
         case .speaking: reduceMotion ? 1 : (breathe ? 1 : 0.55)
         default: 1
         }

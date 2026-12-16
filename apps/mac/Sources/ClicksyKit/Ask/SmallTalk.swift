@@ -50,6 +50,9 @@ public enum SmallTalk: Equatable, Sendable {
             .filter { !$0.isEmpty }
     }
 
+    /// Thanks or goodbye closes a voice conversation; a greeting does not, so "hi" keeps Clicksy listening
+    public var endsConversation: Bool { self != .greeting }
+
     public var reply: String {
         switch self {
         case .greeting: "Hi! I'm good. Press Talk and ask me about your bookings, payments or deliveries"

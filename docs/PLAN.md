@@ -31,11 +31,14 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 | M10 | Fast answers: local studio copy, answers in 2 s on slow internet | DONE ([archive](PLAN_ARCHIVE.md#m10---fast-answers)) |
 | M11 | Living widget: lens animations, shutter click, corner snap | DONE ([archive](PLAN_ARCHIVE.md#m11---living-widget)) |
 | M12 | Read any sheet: every tab and column, sheet map, general query tool | DONE ([archive](PLAN_ARCHIVE.md#m12---read-any-sheet)) |
+| T8 | Change planning in studio-core: add, edit, cancel proposals in the sheet's own format | TODO |
+| T9 | Changes API: propose and apply, AI wiring for every mode, change log | TODO |
+| M13 | Confirmation screen: review, confirm, saved, refresh | TODO |
 | D1 | Pilot sheets inspection and mapping specification | PARKED |
 | S1 | Technical spikes: Picker, latency, models, speech, Live token | IN PROGRESS |
 | Q1 | Pilot release: notarized DMG, legal pages, reconciliation | TODO |
 | Q99 | Production hardening (last, before public launch) | PARKED |
-| P1 | Voice data entry (write back to Sheets) | PARKED |
+| P1 | Voice data entry (write back to Sheets) | Moved into T8, T9, M13 (2026-12-16) |
 | P2 | Billing | PARKED |
 | P3 | Windows app | PARKED |
 
@@ -47,6 +50,96 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 
 
 
+
+## Changing studio data (T8, T9, M13)
+
+Owner decisions (2026-12-16): Clicksy can add, edit and cancel records in the owner's own Google Sheets, before the pilot. Nothing is written until the owner taps **Confirm** on a before/after screen; a spoken "yes" never writes. "Delete" never removes a row: it marks the record cancelled in its own status column. Changes come only from Clicksy's Mac app; Claude and ChatGPT over MCP stay read-only
+
+**Six-hat review**
+- Product owner: the owner stops switching to the sheet to log a payment or move a stage; in scope are add, edit and cancel on every mapped record kind and on "read as written" tabs; out of scope are removing rows, bulk changes, undo, and changes from MCP. Done = a change spoken or typed in Clicksy is in the sheet, exactly as confirmed, and in the Activity sheet
+- End user: the sheet must look as if the owner typed the row: their own status words ("Pending", not "tentative"), their date and money format, their column order. They see the record by client name, never a row number. A record that cannot be cancelled (a payment, a client) says so in plain words and opens the row in Google Sheets
+- Senior architect: no new storage (hard rule). Apply re-runs the proposal against a fresh read and writes only if it matches what the owner saw, so no signing secret or server state is needed; a proposal id in the Activity sheet stops a double tap adding a row twice. Text starting with `=`, `+`, `-` or `@` is written as text, never a formula. Writes stay inside `drive.file` (picked files only); no scope change
+- Senior developer: change planning is pure studio-core code next to the readers that already parse the same columns (reuse `ENTITY_FIELDS`, `statusWords`, money and date parsers); one generic create, update and cancel path per entity, exposed as narrow typed tools generated from the entity schemas
+- Senior UI/UX designer: one confirmation card in the talk panel (what, where, field: before to after, warnings), Confirm as the only primary action, Cancel beside it; saved, changed-meanwhile, offline and refused states designed; voice reads the summary aloud and ends with "Tap Confirm to save"
+- Senior QA: fixtures copied from real layouts (merged headers, `₹` text amounts, serial dates, owner's own status words, formula columns); denied paths: ambiguous client, row changed in the sheet meanwhile, column removed since setup, formula cell, double tap, MCP calling a change tool, a proposal from another account; real-sheet runs move to S1 per the build order
+
+**Every change phase exit also requires:** no change tool reachable over `/mcp` (test); every write path covered by a test that proves nothing is written without the apply call
+
+---
+
+## T8 - Change planning in studio-core
+
+**Goal:** given the owner's words as typed arguments and the current sheet, studio-core produces an exact, reviewable proposal of the cells to write, in the sheet's own format, or a refusal saying why
+**Depends on:** M12
+
+**Tasks**
+- [ ] `studio-core/changes`: `planCreate(entity, fields)`, `planUpdate(entity, target, fields)`, `planCancel(entity, target)` and the same for "read as written" tabs (`planCreateRow`, `planUpdateRow`, by header name, text as written). Result `{ kind: "proposal", id, action, spreadsheet, tab, row (null for a new row), cells: [{ header, column, before, after }], summary (plain words), warnings }` or a refusal kind
+- [ ] Target records found with the existing client and booking matching (name exactly, then word prefix, phone in any written form); more than one match returns `ambiguous` with the matches, none returns `not_found`; never picks
+- [ ] Inputs validated with Zod per entity from `ENTITY_FIELDS`: required fields on create, money parsed to integer paise (> 0, no fractions of a paisa), dates to a real calendar date, phone normalised; an unknown field name is refused with the entity's field list
+- [ ] Cells written in the column's own format, learned from its existing cells: money as a number or as `₹` text in Indian grouping as the column already holds; dates in the column's majority written form (e.g. `16/12/2026` or `16-Dec-2026`); status as the owner's own word for that meaning from `statusWords`, else the first built-in word
+- [ ] Cancel writes the cancelled meaning in the record's own status column: Booking to cancelled, Enquiry to lost. Every other kind (Client, Event, Crew, Payment, Milestone, Project, Task, read-as-written tabs) returns `cannot_cancel` with the row's location, so the app can open it in Google Sheets
+- [ ] Formula cells (read with formulas) are never overwritten: an update touching one is refused (`formula_cell`, naming the column); a new row leaves formula columns blank and warns
+- [ ] Text that would start with `=`, `+`, `-` or `@` is marked to be written as text (leading apostrophe), including `+91` phones
+- [ ] A tab whose headers changed since setup returns `needs_remap`, the same as reads
+- [ ] Vitest: per entity create, update and cancel against fixtures copied from real layouts; refusal tests for ambiguous, not found, formula cell, missing required field, unknown field, `cannot_cancel`, formula-looking text; money and date round trips (what is planned reads back to the same paise and date through the existing parsers)
+
+**Exit criteria**
+- For every entity, a planned change read back through the existing T3 readers gives the values the owner asked for (round-trip test)
+- No proposal ever contains a formula cell or an unescaped formula-looking value (property test over generated text)
+- `pnpm check` passes
+
+**Result:** (filled in when DONE)
+
+---
+
+## T9 - Changes API
+
+**Goal:** every AI mode turns "Record ₹20,000 from Priya today" into a proposal the Mac app can show, and the Worker writes it only when the app applies the exact proposal the owner saw
+**Depends on:** T8
+
+**Tasks**
+- [ ] Change tools in their own registry (never added to the read registry or `/mcp`): `addBooking`, `addPayment`, `addClient`, `addEnquiry`, `addEvent`, `addCrewAssignment`, `addTask`, `updateRecord` (entity, who or which, fields), `updateStage` (project stage field), `cancelRecord`, `addRow` and `updateRow` (read-as-written tabs); typed Zod schemas generated from T8
+- [ ] `POST /v1/changes/propose` `{ tool, args }`: reads the sheets, runs T8, returns the proposal; writes nothing
+- [ ] `POST /v1/changes/apply` `{ tool, args, proposal }`: re-reads the target tab, plans again and writes only when the new plan equals the shown proposal (same row, before and after cells), else `ROW_CHANGED` with the fresh proposal; a proposal id already in the Activity sheet returns the first result (`ALREADY_APPLIED`), so a double tap never adds two rows; new rows appended after the last data row (never inside a totals row)
+- [ ] After writing, re-read the row and compare with the proposal; a mismatch returns `WRITE_NOT_CONFIRMED` with what the sheet now holds
+- [ ] Activity sheet: new column Change (action, tab, row, each field before to after), header added to an existing sheet if missing; proposal id in the correlation id column
+- [ ] `/v1/ask`: change tools declared to Gemini; a change tool call ends the loop and returns `{ answer, proposal }`; the system instruction says the owner must confirm on screen, never to say a change is saved, and amounts and dates come only from the owner's words (the model never works out an amount)
+- [ ] Gemini Live: change tool declarations and the same rule locked into the token; a Live change call returns the proposal to the Mac, never applies
+- [ ] Full Jarvis: any change request is handed to `/v1/ask` (same HANDOFF path as M12); the on-device model gets no change tools
+- [ ] Same auth, Google token check, rate limits and denylist as `/v1/tools`; studio identity only from the verified token; apply refuses a proposal whose spreadsheet is not in the account's picked files
+- [ ] Tests: propose writes nothing (Sheets mock asserts no write call); apply with a changed row returns `ROW_CHANGED` and writes nothing; double apply writes once; `/mcp` tool list has no change tool and a change tool name on `/mcp` is refused; Gemini loop stops at a change call; formula-looking input reaches Sheets as text
+
+**Exit criteria**
+- Every change tool proposes and applies against the fixture Worker; the re-read matches the proposal
+- No route writes without `/v1/changes/apply`; MCP stays read-only (tests)
+- `pnpm check` passes; Worker deploy and a real-sheet run move to S1
+
+**Result:** (filled in when DONE)
+
+---
+
+## M13 - Confirmation screen
+
+**Goal:** the owner sees exactly what will change, taps Confirm, and the sheet and Clicksy's answers show it at once
+**Depends on:** T9
+
+**Tasks**
+- [ ] Confirmation card in the talk panel for any reply carrying a proposal: action title in plain words ("Record a payment", "Cancel booking"), spreadsheet and tab, a left-aligned table of field, before, after (new rows show only after), warnings with an icon; footer with Confirm (primary) and Cancel; Confirm disabled while applying
+- [ ] Voice modes (Hybrid, Gemini Live, Full Jarvis) speak the summary and "Tap Confirm to save"; spoken words never confirm; closing the panel discards the proposal
+- [ ] Results: Saved (with Open in Google Sheets at that row); "This row changed in Google Sheets since I read it" with the fresh proposal to confirm again; "Changes need internet. Nothing was saved" offline; `cannot_cancel` explains why and opens the row; ambiguous shows the matches to pick, then a new proposal
+- [ ] After Saved: refresh the local copy (M10) for that spreadsheet and drop cached answers, so the next question sees the change
+- [ ] With App lock on (M8), Confirm asks for Touch ID
+- [ ] DESIGN.md: confirmation card, states and copy
+- [ ] Swift tests: no apply call without Confirm; Confirm twice sends one apply; panel close discards; Saved triggers the copy refresh
+
+**Exit criteria**
+- Typed and each voice mode go from request to confirmation card to Saved against the fixture Worker
+- Light and dark screenshots of every card state checked against DESIGN.md
+- `pnpm check` passes; the real-sheet run moves to S1
+
+**Result:** (filled in when DONE)
+
+---
 
 ## D1 - Pilot sheets inspection and mapping specification
 
@@ -98,6 +191,7 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 - [ ] Review findings carried from earlier S1 work (code review 2026-12-16), each with a failing test first: (1) Gemini Live `prepare()`/`startListening()` start the microphone after `connectOnce()` even if the panel closed meanwhile (hard rule: mic only while the panel is open); return when the session changed and stop audio in `closeSession`; (2) disconnect never calls `voice.endSession()`, so a lingering Live session can carry one account's answers into the next sign-in; (3) with no payments sheet, a booking with no paid figure reports every past-due instalment as overdue instead of unknown; (4) a job whose linked booking has a different date adds a second, phantom shoot; (5) `.gitleaks.toml` allowlists `keys/`, so a force-added client secret passes `pnpm check`; (6) `PickerWindow.swift` is dead code holding an access token: delete it
 - [ ] From M10: baseline and after timings per step on the real account for Typed, Hybrid, Live and Full Jarvis (timing log with correlation ids); Full Jarvis 20 T6 questions with the answer card on screen p95 under 2 s on Wi-Fi, Network Link Conditioner "Very Bad Network" and Wi-Fi off; offline activity rows appear in order in the real Activity sheet; listing the app container after switch-off, Disconnect and Remove all data shows no copy or queue; JavaScriptCore speed in the signed hardened app; the answer card freshness line, Fast answers card and setup step checked on screen in light and dark
 - [ ] From M12, on the owner's real studio sheet, unchanged, after re-confirming the sheet review once (saved mappings from before M12 have no other tabs): in Hybrid, typed and Full Jarvis (hand-off), "give me the status of photo editing" lists the jobs by their own status words with counts, and "what are all the expected delivery date bookings and how many" lists them with the count, neither mentioning outstanding money; the same two kinds of question on a second, differently laid out sheet; counts match a hand count in the sheet; the same answers from Claude or ChatGPT over MCP; the mapping review's "Other (read as written)" choice, pill and query cards checked on screen in light and dark
+- [ ] From T8, T9 and M13, on a copy of the owner's real studio sheet in their Drive: record a payment, add a booking, move a project stage, edit a client's phone and cancel a booking, by typing and by voice; each lands in the sheet in the owner's own format and words, appears in the Activity sheet with before and after, and the next answer reflects it; editing the row in Google Sheets while the card is open gives "This row changed"; Claude or ChatGPT asked to record a payment cannot; confirmation card states checked on screen in light and dark
 - [ ] Run the T6 evaluation with the Gemini key: `GEMINI_API_KEY=... pnpm --filter @clicksy/tools eval:ask` scores at least 47 of 50 and every miss is a clarification; record the score in the T6 archive entry (from T6)
 
 **Exit criteria**
@@ -151,9 +245,7 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 
 ## P1 - Voice data entry (post-launch)
 
-**Goal:** "Record ₹20,000 from Priya today" writes to the sheet after confirmation
-**Depends on:** Q1 (PARKED until launch)
-Write tools per ARCHITECTURE section 4.3; confirmation UI; re-read check; activity log. Not exposed over MCP until decided
+Moved before the pilot as T8, T9 and M13 (owner decision 2026-12-16: add, edit and cancel any record, every change confirmed on screen)
 
 ## P2 - Billing (post-launch)
 

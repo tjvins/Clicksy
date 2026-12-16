@@ -101,8 +101,11 @@ The owner chooses in Settings and can switch at any time:
 - Floating lens widget, shown by default, can be hidden
 - Settings: General, Voice, Integrations, Privacy & Security, Account
 
-### 3.14 Voice data entry - should (the phase right after launch)
-- "Record ₹20,000 from Priya today", "Mark the Sharma album approved": Clicksy shows what it will write, the owner confirms, it writes to the Google Sheet and logs it
+### 3.14 Changing studio data - must (before the pilot, decided 2026-12-16)
+- Add, edit and cancel any record by typing or voice: "Record ₹20,000 from Priya today", "Mark the Sharma album approved", "Change Ravi's phone to 98450 12345", "Cancel the Sharma booking"
+- Clicksy shows what it will change (before and after); nothing is written until the owner taps Confirm on screen. It then writes to the Google Sheet in the owner's own format and words and logs it in the Activity sheet
+- Cancel marks the record cancelled (bookings) or lost (enquiries); Clicksy never removes a row. Records that cannot be cancelled open in Google Sheets
+- Only from the Clicksy Mac app; Claude and ChatGPT stay read-only
 
 ### 3.15 Later
 - Google Calendar: add confirmed shoots automatically

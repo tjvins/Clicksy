@@ -61,7 +61,8 @@ The widget is a camera lens and moves like one (owner decision 2026-12-16). Iris
 | When | Motion |
 |---|---|
 | Appears | Iris opens from closed, 0.4 s |
-| Idle | Every 4-6 s one 1.2 s move, alternating: the ring glows softly, then the iris breathes a little shut and open, so the lens always looks alive (owner decision 2026-12-16; nothing runs between moves) |
+| Idle | One move every 15-30 s (the first 3-5 s after the widget shows), dealt from a shuffled deck so none repeats until all seven have run (owner decision 2026-12-16; nothing runs between moves): **autofocus hunt** (the iris blades turn 22 degrees one way and 10 back while the glass blurs, then snap sharp and four focus brackets flash twice), **glint** (a slanted streak of light crosses the glass and ends in a small flare), **zoom pull** (the glass zooms in 10% while the blades turn, then back), **aperture breathing** (the iris closes a little and opens while the mic glows), **blink** (the mic is covered by two small eyes that blink twice), **sparkle** (three small stars twinkle in turn just outside the neon ring), **sound wave** (three rings spread out from the mic and fade). Only the blades and glass turn; the mic and the artwork's lettering never rotate |
+| Watching | While idle and on screen, the mic pupil and its shine lean up to 2.5 pt toward the pointer (fully once it is 250 pt away), like an eye following you; mouse-moved monitors only, no Accessibility permission, stopped while the widget is hidden, covered or the display sleeps |
 | Hover | Scales to 105%, ring brighter and turning slowly; tooltip "Talk to Clicksy" |
 | Click | Shutter: presses to 92% and springs back, iris snaps shut and open, short white flash; soft shutter click sound (Voice tab switch "Shutter sound", on by default), 60 ms, made in code from two decaying noise bursts so there is no sound file to license; listening starts only after the click ends, and there is no click while Clicksy speaks |
 | Listening | Iris opens wider with the owner's voice level (replaces the voice bars) |
@@ -72,7 +73,7 @@ The widget is a camera lens and moves like one (owner decision 2026-12-16). Iris
 | Something waiting | A red dot over the artwork's bottom dot blinks like a recording light from the moment a reminder or the briefing card is posted while the talk panel is closed, until the owner opens Talk or the briefing |
 | Dragging | Tilts slightly toward the drag direction; snaps to a corner on release |
 
-- macOS Reduce Motion: no scaling, shake, tilt, rotation or idle glow; states show as a still ring colour and the dot stays lit without blinking
+- macOS Reduce Motion: no scaling, shake, tilt, rotation, idle moves or pointer watching; states show as a still ring colour and the dot stays lit without blinking
 - Hidden widget or a hidden screen runs no animation
 - Settings window opens at 920 x 540 (min 760 x 420), resizable, titled by the selected tab, toolbar tabs centred; cards fill the width (no fixed width caps); two-column card grids where rows are short; Integrations puts the Setup steps in a 260 pt side panel beside the Drive card
 - First run: welcome, then Connect Google Drive, pick sheets, review mapping, first question; microphone permission is asked at the first Talk, not during setup

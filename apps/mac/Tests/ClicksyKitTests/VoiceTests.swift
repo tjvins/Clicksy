@@ -133,6 +133,12 @@ import Testing
         #expect(SmallTalk.classify(text) == expected)
     }
 
+    @Test func thanksAndGoodbyeEndTheConversationButGreetingsDoNot() {
+        #expect(SmallTalk.classify("Thank you.")?.endsConversation == true)
+        #expect(SmallTalk.classify("bye Clicksy")?.endsConversation == true)
+        #expect(SmallTalk.classify("Hello Clicksy")?.endsConversation == false)
+    }
+
     @Test(arguments: [
         "Hi, what's due today", "Thanks, and who paid this week", "hello which albums are pending",
         "Okay show me overdue payments", "", "you", "good", "no",

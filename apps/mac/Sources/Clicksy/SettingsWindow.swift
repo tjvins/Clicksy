@@ -21,6 +21,8 @@ final class SettingsWindowController: NSWindowController {
         window.setContentSize(NSSize(width: 920, height: 540))
         window.contentMinSize = NSSize(width: 760, height: 420)
         window.isReleasedWhenClosed = false
+        // Reopened on another desktop, Settings comes to the current one instead of staying on the Space it was left on
+        window.collectionBehavior = [.moveToActiveSpace]
         window.center()
         super.init(window: window)
     }
