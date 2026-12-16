@@ -6,7 +6,8 @@ export type QualityIssue =
   | { kind: "rejected_row"; row: number; reasons: string[] }
   | { kind: "possible_duplicate"; fields: string[]; rows: number[] }
   | { kind: "same_name"; name: string; rows: number[] }
-  | { kind: "missing_values"; field: string; rows: number[] };
+  | { kind: "missing_values"; field: string; rows: number[] }
+  | { kind: "unreadable_value"; row: number; field: string; reason: string };
 
 export type TabQuality = { spreadsheetId: string; tab: string; acceptedCount: number; issues: QualityIssue[] };
 
@@ -30,6 +31,7 @@ export function buildTabQuality(tab: TabMapping, normalised: NormalisedTab): Tab
     ...findDuplicates(records, DUPLICATE_KEYS[tab.entity]),
     ...(tab.entity === "Client" ? findSameNameClients(records) : []),
     ...findMissingValues(records, tab),
+    ...normalised.cleared.map((cleared): QualityIssue => ({ kind: "unreadable_value", ...cleared })),
   ];
   return { spreadsheetId: tab.spreadsheetId, tab: tab.tab, acceptedCount: records.length, issues };
 }
@@ -42,7 +44,7 @@ function findDuplicates(records: NormalisedRecord[], fields: string[]): QualityI
   return [...groups.values()].filter((rows) => rows.length > 1).map((rows) => ({ kind: "possible_duplicate", fields, rows }));
 }
 
-// Two clients with one name and different phones make "how much does Priya owe?" ambiguous
+// Two clients with one name and different or unknown phones make "how much does Priya owe?" ambiguous
 function findSameNameClients(records: NormalisedRecord[]): QualityIssue[] {
   const byName = new Map<string, { name: string; rows: number[]; phones: Set<FieldValue> }>();
   for (const record of records) {
@@ -54,7 +56,7 @@ function findSameNameClients(records: NormalisedRecord[]): QualityIssue[] {
     byName.set(key, group);
   }
   return [...byName.values()]
-    .filter((group) => group.rows.length > 1 && group.phones.size > 1)
+    .filter((group) => group.rows.length > 1 && (group.phones.size > 1 || group.phones.has(null)))
     .map((group) => ({ kind: "same_name", name: group.name, rows: group.rows }));
 }
 

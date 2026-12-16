@@ -53,3 +53,14 @@ describe("parseTimeOfDay", () => {
     expect(parseTimeOfDay(text).ok).toBe(false);
   });
 });
+
+describe("date and time edge cells", () => {
+  it("rejects a serial beyond 31 Dec 9999 instead of throwing", () => {
+    expect(parseStudioDate(9876543210, "DD/MM/YYYY")).toEqual({ ok: false, reason: "9876543210 is not a date" });
+    expect(parseStudioDate(2_958_465, "DD/MM/YYYY")).toEqual({ ok: true, value: "9999-12-31" });
+  });
+
+  it("reads a time in the last half minute of the day as 23:59, not 24:00", () => {
+    expect(parseTimeOfDay(0.9997)).toEqual({ ok: true, value: "23:59" });
+  });
+});

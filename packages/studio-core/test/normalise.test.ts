@@ -3,8 +3,15 @@ import { hashHeaderRow } from "../src/structure";
 import { normaliseTab } from "../src/normalise";
 import { buildTabQuality } from "../src/quality";
 import type { TabMapping } from "../src/mapping-profile";
-import { CLIENTS_TAB, PAYMENTS_INVALID_ROWS, PAYMENTS_TAB, PAYMENTS_VALID_ROWS } from "./fixtures/sample-sheets";
-import { buildPaymentsTab } from "./mapping.test";
+import {
+  buildPaymentsTab,
+  CLIENT_HEADERS,
+  CLIENTS_TAB,
+  FIRST_PAYMENT_ROW,
+  PAYMENTS_INVALID_ROWS,
+  PAYMENTS_TAB,
+  PAYMENTS_VALID_ROWS,
+} from "./fixtures/sample-sheets";
 
 async function buildClientsTab(): Promise<TabMapping> {
   return {
@@ -66,6 +73,43 @@ describe("normaliseTab on the sample payments sheet", () => {
   });
 });
 
+describe("normaliseTab safeguards", () => {
+  it("rejects a totals row instead of counting it as a payment", async () => {
+    const rows = [...PAYMENTS_TAB.slice(0, 4), ["Grand Total", "", 335000, "", "", ""]];
+    const { records, rejected } = normaliseTab(rows, await buildPaymentsTab());
+    expect(records.map((r) => r.row)).toEqual([4]);
+    expect(rejected).toEqual([{ row: 5, reasons: ["row looks like a totals row, not a record"] }]);
+  });
+
+  it("rejects a payment with an unknown status rather than guessing it", async () => {
+    const rows = [...PAYMENTS_TAB.slice(0, 3), ["Priya & Arjun", "BK-101", "10000", "05/01/2026", "UPI", "Part paid"]];
+    expect(normaliseTab(rows, await buildPaymentsTab()).rejected).toEqual([{ row: 4, reasons: ["status: 'Part paid' is not a known payment status"] }]);
+  });
+
+  it("rejects a date cell holding a phone number without failing the tab", async () => {
+    const rows = [...PAYMENTS_TAB.slice(0, 4), ["Meera Iyer", "BK-102", "500", 9876543210, "UPI", "Paid"]];
+    const { records, rejected } = normaliseTab(rows, await buildPaymentsTab());
+    expect(records).toHaveLength(1);
+    expect(rejected).toEqual([{ row: 5, reasons: ["date: 9876543210 is not a date"] }]);
+  });
+
+  it("throws when a mapped header appears twice, since the structure check must run first", async () => {
+    const rows = [["Client Name", "Booking ID", "Amount Paid", "Paid On", "Mode", "Status", "Paid On"]];
+    const tab = { ...(await buildPaymentsTab()), headerRow: 1 };
+    expect(() => normaliseTab(rows, tab)).toThrow("appears more than once");
+  });
+});
+
+describe("email cells", () => {
+  it("rejects a huge email-like cell quickly", async () => {
+    const tab = { ...(await buildClientsTab()), headerRow: 1 };
+    const started = performance.now();
+    const { cleared } = normaliseTab([CLIENT_HEADERS, ["Priya", "", `a@${".".repeat(50_000)} `, ""]], tab);
+    expect(cleared.map((c) => c.field)).toEqual(["email"]);
+    expect(performance.now() - started).toBeLessThan(100);
+  });
+});
+
 describe("buildTabQuality", () => {
   it("reports rejected rows, duplicates and missing values for payments", async () => {
     const tab = await buildPaymentsTab();
@@ -91,8 +135,25 @@ describe("buildTabQuality", () => {
 
   it("flags two clients with the same name and different phones", async () => {
     const tab = await buildClientsTab();
+    expect(buildTabQuality(tab, normaliseTab(CLIENTS_TAB, tab)).issues).toContainEqual({ kind: "same_name", name: "Priya Sharma", rows: [2, 3] });
+  });
+
+  it("flags two clients with the same name and no phones", async () => {
+    const tab = await buildClientsTab();
+    const rows = [CLIENT_HEADERS, ["Priya Sharma", "", "", "C-1"], ["Priya Sharma", "", "", "C-2"]];
+    expect(buildTabQuality(tab, normaliseTab(rows, tab)).issues).toContainEqual({ kind: "same_name", name: "Priya Sharma", rows: [2, 3] });
+  });
+
+  it("keeps a client with an unreadable email and reports the value", async () => {
+    const tab = await buildClientsTab();
     const normalised = normaliseTab(CLIENTS_TAB, tab);
-    expect(normalised.rejected).toEqual([{ row: 6, reasons: ["email: 'sana@example' is not an email address"] }]);
-    expect(buildTabQuality(tab, normalised).issues).toContainEqual({ kind: "same_name", name: "Priya Sharma", rows: [2, 3] });
+    expect(normalised.rejected).toEqual([]);
+    expect(normalised.records.find((r) => r.row === 6)?.values).toMatchObject({ name: "Sana Khan", email: null });
+    expect(buildTabQuality(tab, normalised).issues).toContainEqual({
+      kind: "unreadable_value",
+      row: 6,
+      field: "email",
+      reason: "'sana@example' is not an email address",
+    });
   });
 });

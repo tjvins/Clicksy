@@ -17,10 +17,10 @@ export const tabMappingSchema = z
   .superRefine((tab, ctx) => {
     const specs = getFieldSpecs(tab.entity);
     for (const field of Object.keys(tab.columns)) {
-      if (!(field in specs)) ctx.addIssue({ code: "custom", path: ["columns", field], message: `${field} is not a ${tab.entity} field` });
+      if (!Object.hasOwn(specs, field)) ctx.addIssue({ code: "custom", path: ["columns", field], message: `${field} is not a ${tab.entity} field` });
     }
     for (const [field, spec] of Object.entries(specs)) {
-      if (spec.required && !(field in tab.columns)) {
+      if (spec.required && !Object.hasOwn(tab.columns, field)) {
         ctx.addIssue({ code: "custom", path: ["columns"], message: `${tab.entity} needs a column for ${field}` });
       }
     }

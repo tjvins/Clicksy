@@ -14,7 +14,7 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 |---|---|---|
 | T1 | Foundation: monorepo, check script, Worker skeleton, environments | DONE ([archive](PLAN_ARCHIVE.md#t1---foundation)) |
 | T2 | Auth: Google token verification, rate limits, denylist, Google project | DONE ([archive](PLAN_ARCHIVE.md#t2---auth)) |
-| T3 | studio-core: mapping and normalisation | IN PROGRESS |
+| T3 | studio-core: mapping and normalisation | DONE ([archive](PLAN_ARCHIVE.md#t3---studio-core-mapping-and-normalisation)) |
 | T4 | studio-core: business rules | TODO |
 | T5 | Tools API: registry, sheet reads, activity log, data-quality report | TODO |
 | T6 | Ask: Gemini tool loop, briefing, message drafts | TODO |
@@ -37,27 +37,6 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 | P3 | Windows app | PARKED |
 
 **Every phase exit also requires:** `scripts/check.sh` passes (from T1 on); tests green; the owning doc updated in the same change; `/code-review` and `/security-review` run and findings fixed or recorded; financial results reconciled against the source sheet where the phase touches money
-
----
-
-## T3 - studio-core: mapping and normalisation
-
-**Goal:** messy studio sheets become clean entities, or a clear explanation of why not
-**Depends on:** T1 (sample fixture sheets until D1 supplies pilot copies)
-
-**Tasks**
-- [ ] Header detection and mapping suggestions per entity
-- [ ] Structure hash and mismatch detection
-- [ ] Normalise dates (studio formats), ₹ amounts to paise, phone numbers, status words
-- [ ] Duplicate and missing-field detection feeding the data-quality report
-- [ ] Fixtures from the anonymised pilot sheets
-
-**Exit criteria**
-- Pilot fixture sheets normalise with 99% of valid rows accepted; every rejected row has a reason
-- Renaming a header changes the structure hash and the tab is reported as needing remap
-- Tests cover each date and amount format found in D1
-
-**Result:** (filled in when DONE)
 
 ---
 

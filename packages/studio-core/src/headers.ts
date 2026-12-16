@@ -4,7 +4,7 @@ import { isBlank, type Cell } from "./sheet";
 const HEADER_SCAN_ROWS = 10;
 
 export function normaliseHeader(header: Cell): string {
-  return String(header ?? "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  return String(header ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
 
 /** 1-based row number of the first row that looks like headers: at least two text cells and no numbers */

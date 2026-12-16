@@ -39,3 +39,10 @@ describe("parseStatus", () => {
     expect(result).toEqual({ ok: false, reason: "'maybe later' is not a known payment status" });
   });
 });
+
+describe("checkbox status cells", () => {
+  it("reads a ticked and unticked checkbox as done and not started", () => {
+    expect(parseStatus(true, "stage")).toEqual({ ok: true, value: "done" });
+    expect(parseStatus(false, "stage")).toEqual({ ok: true, value: "not_started" });
+  });
+});

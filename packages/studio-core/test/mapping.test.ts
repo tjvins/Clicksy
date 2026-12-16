@@ -1,21 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { detectHeaderRow, suggestMapping } from "../src/headers";
-import { mappingProfileSchema, type TabMapping } from "../src/mapping-profile";
+import { mappingProfileSchema } from "../src/mapping-profile";
 import { checkStructure, hashHeaderRow } from "../src/structure";
-import { CLIENT_HEADERS, CLIENTS_TAB, PAYMENT_HEADERS, PAYMENTS_TAB } from "./fixtures/sample-sheets";
-
-async function buildPaymentsTab(): Promise<TabMapping> {
-  return {
-    spreadsheetId: "sheet-payments",
-    tab: "Payments",
-    entity: "Payment",
-    headerRow: 3,
-    columns: { clientName: "Client Name", bookingRef: "Booking ID", amount: "Amount Paid", date: "Paid On", method: "Mode", status: "Status" },
-    dateFormat: "DD/MM/YYYY",
-    currency: "INR",
-    structureHash: await hashHeaderRow(PAYMENT_HEADERS),
-  };
-}
+import { buildPaymentsTab, CLIENT_HEADERS, PAYMENT_HEADERS, PAYMENTS_TAB } from "./fixtures/sample-sheets";
 
 describe("header detection", () => {
   it("skips a title row and blank row to find the headers", () => {
@@ -63,6 +50,11 @@ describe("mapping profile", () => {
     expect(mappingProfileSchema.safeParse(profile).success).toBe(true);
   });
 
+  it("rejects a column named after a built-in object property", async () => {
+    const tab = { ...(await buildPaymentsTab()), columns: { clientName: "Client Name", amount: "Amount Paid", constructor: "Mode" } };
+    expect(mappingProfileSchema.safeParse({ version: 1, sheets: [tab], timezone: "Asia/Kolkata" }).success).toBe(false);
+  });
+
   it("rejects a profile missing a required column or naming an unknown field", async () => {
     const tab = await buildPaymentsTab();
     const missingAmount = { ...tab, columns: { clientName: "Client Name" } };
@@ -84,13 +76,22 @@ describe("structure check", () => {
     const tab = await buildPaymentsTab();
     const renamed = PAYMENT_HEADERS.map((header) => (header === "Amount Paid" ? "Amount" : header));
     expect(await hashHeaderRow(renamed)).not.toBe(tab.structureHash);
-    expect(await checkStructure(tab, renamed)).toEqual({ status: "needs_remap", missingHeaders: ["Amount Paid"] });
+    expect(await checkStructure(tab, renamed)).toEqual({ status: "needs_remap", missingHeaders: ["Amount Paid"], duplicateHeaders: [] });
   });
 
   it("an added column also asks for a remap", async () => {
     const tab = await buildPaymentsTab();
-    expect(await checkStructure(tab, [...PAYMENT_HEADERS, "GST"])).toEqual({ status: "needs_remap", missingHeaders: [] });
+    expect(await checkStructure(tab, [...PAYMENT_HEADERS, "GST"])).toEqual({ status: "needs_remap", missingHeaders: [], duplicateHeaders: [] });
+  });
+
+  it("asks for a remap when a mapped header appears twice, even with an unchanged hash", async () => {
+    const doubled = [...PAYMENT_HEADERS, "Paid On"];
+    const tab = { ...(await buildPaymentsTab()), structureHash: await hashHeaderRow(doubled) };
+    expect(await checkStructure(tab, doubled)).toEqual({ status: "needs_remap", missingHeaders: [], duplicateHeaders: ["Paid On"] });
+  });
+
+  it("renaming a non-Latin header changes the hash", async () => {
+    expect(await hashHeaderRow(["राशि", "दिनांक"])).not.toBe(await hashHeaderRow(["दिनांक", "राशि"]));
   });
 });
 
-export { buildPaymentsTab };

@@ -40,7 +40,9 @@ export function normaliseStatusWord(word: string): string {
   return word.toLowerCase().replace(/[-_]+/g, " ").replace(/[^a-z ]/g, "").replace(/\s+/g, " ").trim();
 }
 
+// Sheets checkbox cells arrive as booleans; they read as "yes" and "no"
 export function parseStatus(cell: Cell, setName: StatusSetName): ParseResult<string> {
+  if (typeof cell === "boolean") return parseStatus(cell ? "yes" : "no", setName);
   if (typeof cell !== "string") return failed(`${describeCell(cell)} is not a ${setName} status`);
   const word = normaliseStatusWord(cell);
   const entry = Object.entries(STATUS_SETS[setName]).find(([, words]) => (words as readonly string[]).includes(word));

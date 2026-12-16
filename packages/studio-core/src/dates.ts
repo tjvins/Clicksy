@@ -9,6 +9,8 @@ export type CalendarDate = string;
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 const SHEETS_EPOCH_UTC = Date.UTC(1899, 11, 30);
 const DAY_MS = 86_400_000;
+// 31 Dec 9999; larger serials are not dates (often a phone number in the wrong column)
+const MAX_SERIAL = 2_958_465;
 
 // Numeric dates follow the tab's declared format; month-name dates ("5 Jan 2026", "05-Jan-26") are read in any tab
 export function parseStudioDate(cell: Cell, format: DateFormat): ParseResult<CalendarDate> {
@@ -31,7 +33,7 @@ export function parseStudioDate(cell: Cell, format: DateFormat): ParseResult<Cal
 }
 
 function dateFromSerial(serial: number): ParseResult<CalendarDate> {
-  if (!Number.isFinite(serial) || serial < 1) return failed(`${serial} is not a date`);
+  if (!Number.isFinite(serial) || serial < 1 || serial > MAX_SERIAL) return failed(`${serial} is not a date`);
   return parsed(new Date(SHEETS_EPOCH_UTC + Math.floor(serial) * DAY_MS).toISOString().slice(0, 10));
 }
 
@@ -46,7 +48,7 @@ function buildDate(rawYear: number, month: number, day: number, cell: Cell): Par
 /** Time of day as `HH:MM` (24 hour) */
 export function parseTimeOfDay(cell: Cell): ParseResult<string> {
   if (typeof cell === "number" && cell >= 0 && cell < 1) {
-    const minutes = Math.round(cell * 24 * 60);
+    const minutes = Math.min(Math.round(cell * 24 * 60), 24 * 60 - 1);
     return parsed(formatTime(Math.floor(minutes / 60), minutes % 60));
   }
   if (typeof cell !== "string") return failed(`${describeCell(cell)} is not a time`);

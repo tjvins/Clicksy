@@ -1,4 +1,6 @@
+import type { TabMapping } from "../../src/mapping-profile";
 import type { Cell } from "../../src/sheet";
+import { hashHeaderRow } from "../../src/structure";
 
 // Sample studio sheets standing in for the pilot copies until D1. Names and numbers are invented
 export const PAYMENT_HEADERS: Cell[] = ["Client Name", "Booking ID", "Amount Paid", "Paid On", "Mode", "Status"];
@@ -35,3 +37,16 @@ export const CLIENTS_TAB: Cell[][] = [
   ["Rahul Verma", 9123400000, null, "C-4"],
   ["Sana Khan", "", "sana@example", "C-5"],
 ];
+
+export async function buildPaymentsTab(): Promise<TabMapping> {
+  return {
+    spreadsheetId: "sheet-payments",
+    tab: "Payments",
+    entity: "Payment",
+    headerRow: 3,
+    columns: { clientName: "Client Name", bookingRef: "Booking ID", amount: "Amount Paid", date: "Paid On", method: "Mode", status: "Status" },
+    dateFormat: "DD/MM/YYYY",
+    currency: "INR",
+    structureHash: await hashHeaderRow(PAYMENT_HEADERS),
+  };
+}

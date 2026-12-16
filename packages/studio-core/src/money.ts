@@ -30,5 +30,7 @@ export function parseAmountToPaise(cell: Cell): ParseResult<number> {
 function paiseFromNumber(rupees: number): ParseResult<number> {
   const paise = Math.round(rupees * 100);
   if (!Number.isSafeInteger(paise)) return failed(`${rupees} is not a usable amount`);
+  // The tolerance absorbs binary float noise (1234.56 * 100 = 123455.99999999999), not real fractions of a paisa
+  if (Math.abs(rupees * 100 - paise) > 1e-6) return failed(`${rupees} has more precision than one paisa`);
   return parsed(paise);
 }

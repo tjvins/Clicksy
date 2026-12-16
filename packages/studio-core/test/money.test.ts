@@ -36,3 +36,13 @@ describe("parseAmountToPaise", () => {
     expect(parseAmountToPaise(true).ok).toBe(false);
   });
 });
+
+describe("numeric amount cells", () => {
+  it("accepts a number with float noise at the paisa", () => {
+    expect(parseAmountToPaise(1234.56)).toEqual({ ok: true, value: 123_456 });
+  });
+
+  it("rejects a number with a fraction of a paisa, as the text path does", () => {
+    expect(parseAmountToPaise(1234.565)).toEqual({ ok: false, reason: "1234.565 has more precision than one paisa" });
+  });
+});

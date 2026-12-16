@@ -75,6 +75,9 @@ assets/                Brand artwork (widget.png)
   "dateFormat": "DD/MM/YYYY", "currency": "INR", "structureHash": "..." } ], "timezone": "Asia/Kolkata" }
 ```
 `structureHash` changes when headers change; a mismatch stops answers from that tab and prompts a remap
+A mapped header that appears twice in the header row also prompts a remap, since the column is ambiguous
+
+**Normalisation rules (`studio-core/normalise`):** a row is rejected with a reason when a required field is empty or any status, amount or date fails to parse; rows with a "Total", "Subtotal" or "Grand total" label are rejected so they never inflate sums; an unreadable optional phone, email, time or text value becomes null on the kept row and is listed in the data-quality report; checkbox cells read as yes and no; numeric amounts with fractions of a paisa are rejected, never rounded
 
 ### 3.4 Money and dates
 - Money is integer paise in `studio-core`; never floating point

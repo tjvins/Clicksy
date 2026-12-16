@@ -45,3 +45,23 @@ Completed phases, moved here from [PLAN.md](PLAN.md)
 
 ---
 
+---
+
+## T3 - studio-core: mapping and normalisation
+
+**Goal:** messy studio sheets become clean entities, or a clear explanation of why not
+**Depends on:** T1 (sample fixture sheets until D1 supplies pilot copies)
+
+**Tasks**
+- [x] Header detection and mapping suggestions per entity
+- [x] Structure hash and mismatch detection
+- [x] Normalise dates (studio formats), ₹ amounts to paise, phone numbers, status words
+- [x] Duplicate and missing-field detection feeding the data-quality report
+- [x] Fixtures from the anonymised pilot sheets (sample fixture sheets until D1 supplies pilot copies, per the planned build order; D1 formats are reconciled in Q1)
+
+**Exit criteria**
+- Pilot fixture sheets normalise with 99% of valid rows accepted; every rejected row has a reason
+- Renaming a header changes the structure hash and the tab is reported as needing remap
+- Tests cover each date and amount format found in D1
+
+**Result (2026-12-16):** DONE. `packages/studio-core` holds header detection and mapping suggestions per entity (`headers.ts`, `entities.ts`), the Zod mapping profile (`mapping-profile.ts`), structure hash and remap checks (`structure.ts`), parsers for studio dates and times, ₹ amounts to integer paise, Indian phone numbers and status words, row normalisation with per-row reasons (`normalise.ts`), and the per-tab data-quality report: rejected rows, possible duplicates, same-name clients, missing and unreadable values (`quality.ts`). Exit criteria: the sample payments fixture accepts every valid row (8 of 8) and each of the 3 rejected rows has a reason naming field and value (tests in `normalise.test.ts`); renaming a header changes the hash and reports `needs_remap` naming the lost header (`mapping.test.ts`); every date and amount format in the sample fixtures has a test. The D1-specific part of the third criterion waits on D1, which runs last by decision; its formats are added as tests during the D1/Q1 reconciliation. `pnpm check` passes (101 tests). `/code-review` found 8 important issues and 2 nits, all fixed with regression tests: date serials over 9999 threw and failed the tab; built-in property names passed the profile check; checkbox stage cells were rejected; non-Latin headers collapsed to one hash; duplicate header names read the wrong column; totals rows counted as records; a bad optional email dropped the whole client; same-name clients without phones were not flagged; numeric amounts were rounded below a paisa; 23:59:30 read as 24:00. `/security-review` could not run as a skill (it diffs against `origin/HEAD` and the repo has no remote), so it was done by hand: one finding (quadratic email regex on huge cells) fixed with a length cap and timing test; quality-report reasons quote up to 40 characters of sheet text, which T6 must fence as untrusted when it reaches prompts
