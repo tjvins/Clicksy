@@ -19,14 +19,21 @@ export async function appendActivity(token: string, entry: ActivityEntry): Promi
   await appendRows(token, created, [HEADER, row]);
 }
 
+type WaitUntil = { waitUntil(promise: Promise<unknown>): void };
+
+// One question can call several tools; their rows are appended one after another so the first call alone creates the sheet
+const lastAppend = new WeakMap<WaitUntil, Promise<void>>();
+
 /**
  * Runs after the response is sent so logging never slows an answer. A failed append has no user left to tell,
  * so it is logged at error level to alert
  */
-export function scheduleActivity(ctx: { waitUntil(promise: Promise<unknown>): void }, token: string, entry: ActivityEntry): void {
-  ctx.waitUntil(
+export function scheduleActivity(ctx: WaitUntil, token: string, entry: ActivityEntry): void {
+  const append = (lastAppend.get(ctx) ?? Promise.resolve()).then(() =>
     appendActivity(token, entry).catch((err: unknown) => {
       writeLog("error", "activity append failed", { correlationId: entry.correlationId, tool: entry.tool, error: err instanceof Error ? err.message : String(err) });
     }),
   );
+  lastAppend.set(ctx, append);
+  ctx.waitUntil(append);
 }

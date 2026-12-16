@@ -2,7 +2,7 @@ export { DATE_FORMATS, parseStudioDate, parseTimeOfDay, type CalendarDate, type 
 export { ENTITY_FIELDS, ENTITY_NAMES, type EntityName, type FieldSpec } from "./entities";
 export { detectHeaderRow, suggestMapping, type FieldSuggestion, type MappingSuggestion } from "./headers";
 export { mappingProfileSchema, tabMappingSchema, type MappingProfile, type TabMapping } from "./mapping-profile";
-export { parseAmountToPaise } from "./money";
+export { formatRupees, parseAmountToPaise } from "./money";
 export { normaliseTab, type ClearedValue, type FieldValue, type NormalisedRecord, type NormalisedTab, type RejectedRow } from "./normalise";
 export { parsePhone } from "./phones";
 export { buildTabQuality, type QualityIssue, type TabQuality } from "./quality";

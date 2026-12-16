@@ -43,7 +43,7 @@ export const FIXTURE_TABS: FixtureTab[] = [
   {
     tab: "Events", entity: "Event", headerRow: 1,
     columns: { bookingRef: "Booking ID", clientName: "Client", date: "Date", start: "Start", venue: "Venue" },
-    rows: [["Booking ID", "Client", "Date", "Start", "Venue"], ["BK-1", "Meera Iyer", "01/03/2026", "10:00", "Taj"]],
+    rows: [["Booking ID", "Client", "Date", "Start", "Venue"], ["BK-1", "Meera Iyer", "01/03/2026", "10:00", "Taj"], ["BK-2", "Rahul Verma", "02/03/2026", "09:00", "Udaipur Palace"]],
   },
   {
     tab: "Crew", entity: "CrewAssignment", headerRow: 1,
@@ -72,6 +72,18 @@ export async function buildMappingProfile(tabs = FIXTURE_TABS) {
   return { version: 1, sheets, timezone: "Asia/Kolkata" };
 }
 
+/** A scripted Gemini turn: inspects the request the Worker sent and returns the model's reply body */
+export type GeminiReply = (request: GeminiRequest) => unknown;
+export type GeminiRequest = { systemInstruction: { parts: { text: string }[] }; contents: { role: string; parts: Record<string, unknown>[] }[]; tools: unknown[] };
+
+export function replyText(text: string): GeminiReply {
+  return () => ({ candidates: [{ content: { role: "model", parts: [{ text }] } }] });
+}
+
+export function replyCall(name: string, args: Record<string, unknown> = {}): GeminiReply {
+  return () => ({ candidates: [{ content: { role: "model", parts: [{ functionCall: { name, args } }] } }] });
+}
+
 export type FakeGoogle = {
   tabs: Map<string, Cell[][]>;
   mapping: string | null;
@@ -80,6 +92,10 @@ export type FakeGoogle = {
   appended: string[][];
   createdCount: number;
   batchGetFailure: Response | null;
+  /** Scripted model turns, used in order. null forwards to the real Gemini API (live evaluation) */
+  gemini: GeminiReply[] | null;
+  geminiRequests: GeminiRequest[];
+  geminiFailure: Response | null;
   fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 };
 
@@ -92,7 +108,7 @@ function unquote(range: string): string {
 }
 
 /** Stands in for the Drive, Sheets and tokeninfo endpoints at the network boundary */
-export async function createFakeGoogle(): Promise<FakeGoogle> {
+export async function createFakeGoogle(realFetch: typeof fetch = fetch): Promise<FakeGoogle> {
   const fake: FakeGoogle = {
     tabs: new Map(FIXTURE_TABS.map((tab) => [tab.tab, tab.rows])),
     mapping: JSON.stringify(await buildMappingProfile()),
@@ -101,9 +117,21 @@ export async function createFakeGoogle(): Promise<FakeGoogle> {
     appended: [],
     createdCount: 0,
     batchGetFailure: null,
+    gemini: [],
+    geminiRequests: [],
+    geminiFailure: null,
     fetch: async (input, init) => {
       const url = new URL(input instanceof Request ? input.url : String(input));
       const method = init?.method ?? "GET";
+      if (url.hostname === "generativelanguage.googleapis.com") {
+        const request = JSON.parse(String(init?.body)) as GeminiRequest;
+        fake.geminiRequests.push(request);
+        if (fake.geminiFailure) return fake.geminiFailure;
+        if (fake.gemini === null) return realFetch(input, init);
+        const reply = fake.gemini.shift();
+        if (!reply) return json({ error: "no scripted Gemini reply left" }, 500);
+        return json(reply(request));
+      }
       if (url.hostname === "oauth2.googleapis.com") {
         const token = new URLSearchParams(String(init?.body)).get("access_token");
         if (token !== ACCESS_TOKEN) return json({ error: "invalid_token" }, 400);

@@ -67,10 +67,9 @@ function run(name: string, input: unknown = {}, data = studio()) {
 }
 
 describe("tool registry", () => {
-  it("lists every MVP read-only tool except the T6 ask tools, each with unique names", () => {
-    expect(TOOLS.map((tool) => tool.name)).toHaveLength(18);
-    expect(new Set(TOOLS.map((tool) => tool.name)).size).toBe(18);
-    expect(findTool("getDailyBriefing")).toBeNull();
+  it("lists all 20 MVP read-only tools with unique names", () => {
+    expect(new Set(TOOLS.map((tool) => tool.name)).size).toBe(20);
+    expect(TOOLS).toHaveLength(20);
   });
 
   it("rejects unknown input fields so an AI cannot smuggle a studio id", () => {
@@ -216,5 +215,64 @@ describe("structure changes", () => {
     const data = studio();
     data.remap.push({ spreadsheetId: "s1", tab: "Payments", entity: "Payment", missingHeaders: [], duplicateHeaders: ["Amount"] });
     expect(run("getDataQualityReport", {}, data).result).toMatchObject({ kind: "ok", needsRemap: [{ tab: "Payments" }] });
+  });
+});
+
+describe("getDailyBriefing", () => {
+  it("collects today's shoots, overdue money, deliveries at risk and follow-ups", () => {
+    const { result, warnings } = run("getDailyBriefing");
+    expect(result).toMatchObject({
+      date: TODAY,
+      todayShoots: [{ clientName: "Meera Iyer", venue: "Taj" }],
+      tomorrowShoots: [],
+      overdue: { totalOverdue: 10_000_00, bookings: [{ bookingRef: "BK-1", overdue: 10_000_00 }] },
+      deliveriesAtRisk: [{ bookingRef: "BK-1" }],
+      quoteFollowUps: [{ name: "Kavya" }],
+    });
+    expect(warnings).toEqual(expect.arrayContaining([expect.stringMatching(/no package value/)]));
+  });
+
+  it("lists payments due in the next 7 days and only those", () => {
+    const data = studio();
+    data.milestones.push(milestone({ bookingRef: "BK-2", clientName: "Rahul Verma", name: "Event day", amount: 70_000_00, dueDate: "2026-03-07" }));
+    data.milestones.push(milestone({ bookingRef: "BK-2", clientName: "Rahul Verma", name: "Final", amount: 80_000_00, dueDate: "2026-03-08" }));
+    expect(run("getDailyBriefing", {}, data).result).toMatchObject({ paymentsDueNext7Days: { totalDue: 30_000_00, milestones: [{ name: "Event day", unpaid: 30_000_00 }] } });
+  });
+
+  it("reports a section with no records as null, never as nothing due", () => {
+    const data = studio();
+    data.projects.length = 0;
+    data.enquiries.length = 0;
+    expect(run("getDailyBriefing", {}, data).result).toMatchObject({ approvalWaits: null, deliveriesAtRisk: null, quoteFollowUps: null });
+  });
+});
+
+describe("draftMessage", () => {
+  it("drafts a payment reminder with the calculated balance and overdue amount", () => {
+    expect(run("draftMessage", { purpose: "payment_reminder", clientName: "Meera" }).result).toMatchObject({
+      kind: "draft",
+      recipient: { name: "Meera Iyer", phone: "+919876501234" },
+      text: expect.stringMatching(/₹60,000 is pending for your booking \(BK-1\)\. Of this, ₹10,000 is past its due date/),
+    });
+  });
+
+  it("asks which client when two share a name", () => {
+    expect(run("draftMessage", { purpose: "payment_reminder", clientName: "Priya Sharma" }).result).toMatchObject({ kind: "ambiguous", matches: [{}, {}] });
+  });
+
+  it("refuses a payment reminder when the balance is unknown", () => {
+    expect(run("draftMessage", { purpose: "payment_reminder", clientName: "Sana Khan" }).result).toMatchObject({ kind: "nothing_to_send", reason: expect.stringMatching(/unknown/) });
+  });
+
+  it("drafts a shoot reminder with the next shoot's date, time and venue", () => {
+    expect(run("draftMessage", { purpose: "shoot_reminder", clientName: "Meera Iyer" }).result).toMatchObject({ text: expect.stringContaining("on 1 Mar 2026 at 10:00, Taj") });
+  });
+
+  it("drafts a quote follow-up from the enquiry", () => {
+    expect(run("draftMessage", { purpose: "quote_followup", clientName: "Kavya" }).result).toMatchObject({ text: expect.stringContaining("our quote of ₹90,000 for your event on 1 May 2026") });
+  });
+
+  it("does not draft an approval reminder when nothing waits for approval", () => {
+    expect(run("draftMessage", { purpose: "approval_reminder", clientName: "Meera Iyer" }).result).toMatchObject({ kind: "nothing_to_send" });
   });
 });

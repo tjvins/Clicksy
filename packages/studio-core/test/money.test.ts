@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseAmountToPaise } from "../src/money";
+import { formatRupees, parseAmountToPaise } from "../src/money";
 
 describe("parseAmountToPaise", () => {
   it.each([
@@ -44,5 +44,18 @@ describe("numeric amount cells", () => {
 
   it("rejects a number with a fraction of a paisa, as the text path does", () => {
     expect(parseAmountToPaise(1234.565)).toEqual({ ok: false, reason: "1234.565 has more precision than one paisa" });
+  });
+});
+
+describe("formatRupees", () => {
+  it.each([
+    [3_45_000_00, "₹3,45,000"],
+    [1_23_45_678_00, "₹1,23,45,678"],
+    [999_00, "₹999"],
+    [1_000_50, "₹1,000.50"],
+    [-5_000_00, "-₹5,000"],
+    [0, "₹0"],
+  ])("formats %i paise as %s", (paise, text) => {
+    expect(formatRupees(paise)).toBe(text);
   });
 });

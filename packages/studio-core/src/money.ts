@@ -34,3 +34,16 @@ function paiseFromNumber(rupees: number): ParseResult<number> {
   if (Math.abs(rupees * 100 - paise) > 1e-6) return failed(`${rupees} has more precision than one paisa`);
   return parsed(paise);
 }
+
+/** Indian grouping for display: 3_45_000_00 paise is "₹3,45,000"; paise show only when not whole rupees */
+export function formatRupees(paise: number): string {
+  if (!Number.isSafeInteger(paise)) throw new Error(`amount ${paise} is not integer paise`);
+  const sign = paise < 0 ? "-" : "";
+  const absolute = Math.abs(paise);
+  const rupees = String(Math.floor(absolute / 100));
+  const lastThree = rupees.slice(-3);
+  const rest = rupees.slice(0, -3);
+  const grouped = rest ? `${rest.replace(/\B(?=(\d{2})+$)/g, ",")},${lastThree}` : lastThree;
+  const fraction = absolute % 100 === 0 ? "" : `.${String(absolute % 100).padStart(2, "0")}`;
+  return `${sign}₹${grouped}${fraction}`;
+}

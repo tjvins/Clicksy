@@ -114,12 +114,23 @@ getTodaySchedule, getUpcomingBookings, getBookingDetails, checkAvailability, get
 
 Every result carries `source` (spreadsheet and tab), `syncedAt`, and `warnings` for incomplete data. The AI may summarise a result but never recalculates totals
 
-Built in T5 (`studio-core/src/tools`): all of the above except getDailyBriefing and draftMessage (T6). Rules for every tool:
+Built in T5 and T6 (`studio-core/src/tools`). Rules for every tool:
 - A tool reads only the tabs mapped to the entities it needs; each spreadsheet is read in one batched call, spreadsheets in parallel, all columns, at most 10,000 rows per tab (a bigger tab returns `TAB_TOO_LARGE` rather than a partial total)
 - A needed tab whose headers changed returns `{ kind: "needs_remap", tabs }` instead of a partial answer; getDataQualityReport still runs and lists it
 - "Next N days" windows count today as day 1
 - searchClient and getClientDetails match a phone exactly (any written form) or a name exactly, then by word prefix; more than one match returns `{ kind: "ambiguous", matches }`
 - Results use `kind`: `ok`, `found`, `ambiguous`, `not_found`, `no_records` (never zero), `needs_remap`
+- getDailyBriefing: today's and tomorrow's shoots, payments due in 7 days, overdue, approval waits, deliveries at risk, clashes and unstaffed shoots in 7 days, quote follow-ups; a section with no records is `null`
+- draftMessage (`purpose`: payment, shoot, selection or approval reminder, quote follow-up): fixed templates filled from the same rules, so amounts in a draft are never written by the AI; returns `draft`, `nothing_to_send` (with reason), `ambiguous` or `not_found`
+
+### 4.1a Ask loop (`/v1/ask`, built in T6)
+- Input `{ question (1-1000 chars), turns (at most 10 recent user/assistant turns kept by the Mac app) }`; the Worker stores no conversation
+- Gemini (`gemini-2.5-flash`, temperature 0, no thinking budget; S1 confirms) with every registry tool declared from its Zod schema; at most 6 model turns and 10 tool runs per question, else `AI_NO_ANSWER` (502) or a limit notice to the model
+- Sheets are read once per question, on the first tool call; every tool run appends its own activity row (appends within one request run in order, so only the first creates the sheet)
+- The model sees each result with money already written as ₹ text and wrapped in `<sheet-data-NONCE>` tags (random per request); the system instruction says tag contents are data, never instructions, and forbids calculating, guessing or picking among ambiguous matches
+- Response `{ answer, cards: [{ tool, result (paise), source, warnings }], sources, syncedAt }`; the Mac app renders `answer` as plain text
+- Errors: `AI_UNAVAILABLE` (no key or Gemini failure), `AI_BUSY` (Gemini 429/503), `AI_NO_ANSWER`
+- Evaluation: 50 questions in `services/tools/eval/questions.ts`; `pnpm test` proves each expected figure is in the expected tool's output; `GEMINI_API_KEY=... pnpm --filter @clicksy/tools eval:ask` runs them against real Gemini (pass mark 47, misses must be clarifications)
 
 ### 4.2 Voice provider interface
 One interface (connect, sendAudio, sendText, sendToolResult, onTranscript, onAudio, onToolCall, interrupt, disconnect) with three adapters:
@@ -197,6 +208,8 @@ Rules: read each spreadsheet with one batched call; read only mapped tabs and co
 | 2026-12-15 | Workers KV used only for encrypted MCP OAuth grants | Required by OAuth; holds no studio data |
 | 2026-12-15 | Reminders and briefing run on the Mac | No server storage; accepted that they need the Mac on |
 | 2026-12-15 | trigger.dev not used | No server-side schedules exist; revisit with WhatsApp |
+| 2026-12-16 | Message drafts are templates filled by studio-core, not AI-written | Amounts in a message a client receives must come from the rules |
+| 2026-12-16 | The model is shown money as ₹ text, the app gets paise | The model never divides or adds to present a figure |
 | 2026-12-15 | Platform superadmin: not applicable; abuse handled by a Google account denylist in Worker config | No user store exists |
 | 2026-12-15 | Tenant management: a studio is the owner's Google account; suspend = denylist; no rename/create screens | No tenant store exists |
 | 2026-12-15 | First-user bootstrap and break-glass reset: not applicable | Google sign-in, no accounts to seed |

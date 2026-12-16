@@ -7,8 +7,10 @@ import { countByStage, findApprovalWaits, findDeliveriesAtRisk, findSelectionPen
 import { linkToBooking, nameKey, noRecords, type BookingRecord, type RuleResult } from "../rules/records";
 import { checkDateAvailability, findClashes, listActiveCrew, listScheduledEvents, listUpcomingEvents } from "../rules/schedule";
 import { STATUS_SETS } from "../statuses";
+import { buildDailyBriefing } from "./briefing";
 import { searchClients } from "./clients";
 import type { RemapNeeded, StudioData } from "./data";
+import { draftInput, draftMessage } from "./drafts";
 
 export type ToolContext = { today: CalendarDate };
 /** What a tool hands back: its result and any warnings about incomplete data, kept apart so callers can show both */
@@ -345,7 +347,26 @@ const getStudioSummary = defineTool({
   },
 });
 
-/** MVP read-only tools (ARCHITECTURE section 4.1). getDailyBriefing and draftMessage are added in phase T6 */
+const getDailyBriefing = defineTool({
+  name: "getDailyBriefing",
+  description: "Morning briefing: today's and tomorrow's shoots, payments due in 7 days, overdue money, albums awaiting approval, deliveries near deadline, clashes and unstaffed shoots, quote follow-ups",
+  input: noInput,
+  entities: [...SCHEDULE, "Payment", "PaymentMilestone", "Project", "Enquiry"],
+  run: (data, _input, { today }) => {
+    const { result, warnings } = buildDailyBriefing(data, today);
+    return ok(result, warnings);
+  },
+});
+
+const draftMessageTool = defineTool({
+  name: "draftMessage",
+  description: "Copy-ready message for the owner to send a client: payment, shoot, photo selection or album approval reminder, or a quote follow-up. Clicksy never sends it",
+  input: draftInput,
+  entities: ["Client", ...SCHEDULE, "Payment", "PaymentMilestone", "Project", "Enquiry"],
+  run: (data, input, { today }) => ok(draftMessage(data, input, today)),
+});
+
+/** MVP read-only tools (ARCHITECTURE section 4.1) */
 export const TOOLS: readonly Tool[] = [
   getTodaySchedule,
   getUpcomingBookings,
@@ -363,6 +384,8 @@ export const TOOLS: readonly Tool[] = [
   getPendingDeliveries,
   getEnquiries,
   getQuoteFollowups,
+  getDailyBriefing,
+  draftMessageTool,
   getDataQualityReport,
   getStudioSummary,
 ];

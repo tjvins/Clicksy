@@ -9,6 +9,7 @@ const TOOL_INPUTS: Record<string, object> = {
   searchClient: { query: "Meera" },
   getClientDetails: { query: "Meera" },
   getBookingDetails: { bookingRef: "BK-1" },
+  draftMessage: { purpose: "payment_reminder", clientName: "Meera Iyer" },
 };
 
 let google: FakeGoogle;

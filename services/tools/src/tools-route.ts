@@ -56,7 +56,7 @@ function describeIssues(error: z.ZodError): string {
   return error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`).join("; ").slice(0, 300);
 }
 
-function describeRejectedRows(quality: { tab: string; issues: { kind: string }[] }[]): string[] {
+export function describeRejectedRows(quality: { tab: string; issues: { kind: string }[] }[]): string[] {
   return quality.flatMap(({ tab, issues }) => {
     const count = issues.filter((issue) => issue.kind === "rejected_row").length;
     return count > 0 ? [`${count} row(s) in ${tab} could not be read and are left out; see the data-quality report`] : [];
@@ -70,7 +70,7 @@ function describeOutcome(result: unknown, err: unknown): string {
   return typeof kind === "string" ? kind : "ok";
 }
 
-function logToolCall(c: Context<AppEnv>, tool: string, result: unknown, err?: unknown): void {
+export function logToolCall(c: Context<AppEnv>, tool: string, result: unknown, err?: unknown): void {
   // A rejected Google token cannot write the row either, so it is not attempted
   if (err instanceof AppError && err.code === "GOOGLE_TOKEN_INVALID") return;
   scheduleActivity(c.executionCtx, c.get("googleAccessToken"), {
