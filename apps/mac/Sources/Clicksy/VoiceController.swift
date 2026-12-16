@@ -192,6 +192,9 @@ final class VoiceController {
             if SmallTalk.classify(exchange.question)?.endsConversation == true { provider.stopListening() }
         case .failed(let message):
             talk.status = .failed(ErrorCopy(message: message, canRetry: false), retry: nil)
+        case .working(let on):
+            if on, talk.status == .listening || talk.status == .idle { talk.status = .thinking }
+            if !on, talk.status == .thinking { talk.status = isListening ? .listening : .idle }
         }
     }
 

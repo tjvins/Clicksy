@@ -168,7 +168,30 @@ public struct LiveTurn: Sendable {
         return answered
     }
 
-    public mutating func heardClicksy(_ words: String) { answer += words }
+    public mutating func heardClicksy(_ words: String) {
+        answer += words
+        clicksySpoke()
+    }
+
+    /// Calls still waiting for Clicksy's answer, and whether Gemini has yet to reply after them
+    private var pendingCalls = 0
+    public private(set) var isWaitingForTools = false
+
+    /// Gemini may send turnComplete as soon as it calls a tool; the turn goes on until its reply after the tools,
+    /// otherwise the card or proposal that returns later is dropped as belonging to an ended turn
+    public var endsOnTurnComplete: Bool { !isWaitingForTools }
+
+    public mutating func toolCallsStarted(_ count: Int) {
+        pendingCalls += count
+        isWaitingForTools = true
+    }
+
+    public mutating func toolCallAnswered() { pendingCalls = max(0, pendingCalls - 1) }
+
+    /// Gemini's words or audio after every call was answered is its reply to them
+    public mutating func clicksySpoke() {
+        if pendingCalls == 0 { isWaitingForTools = false }
+    }
 
     public mutating func add(_ reply: ToolResponse, toTurn turnNumber: Int) {
         guard turnNumber == number else { return }

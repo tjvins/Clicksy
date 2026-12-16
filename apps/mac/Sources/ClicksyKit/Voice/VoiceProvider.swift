@@ -10,6 +10,8 @@ public enum VoiceEvent: Sendable, Equatable {
     /// The spoken reply played to its end, not cut off by Stop or the owner talking over it, so the conversation goes on
     case finishedSpeaking
     case failed(String)
+    /// Gemini Live is running tools (reading sheets, preparing a change) and has not replied yet
+    case working(Bool)
     /// Gemini Live answers within its own session; the finished turn goes into the transcript with its cards
     case exchange(LiveExchange)
 }

@@ -115,6 +115,7 @@ final class GeminiLiveVoiceProvider: NSObject, VoiceProvider {
         let wasListening = isMicrophoneOn
         isMicrophoneOn = false
         turn = LiveTurn()
+        reportWorking()
         queuedBuffers = 0
         stopAudio()
         if isSpeaking { speechEnded() }
@@ -222,8 +223,10 @@ final class GeminiLiveVoiceProvider: NSObject, VoiceProvider {
             onEvent?(.assistantTranscript(turn.answer))
         case .audio(let pcm):
             isTurnComplete = false
+            turn.clicksySpoke()
             if !isDiscardingReply { play(pcm) }
         case .toolCalls(let calls):
+            turn.toolCallsStarted(calls.count)
             calls.forEach { call in Task { await self.run(call) } }
         case .interrupted:
             player?.stop()
@@ -233,10 +236,20 @@ final class GeminiLiveVoiceProvider: NSObject, VoiceProvider {
             if isSpeaking { speechEnded() }
             if let exchange = turn.interrupted() { onEvent?(.exchange(exchange)) }
         case .turnComplete:
-            finishTurn()
+            // Sent as soon as Gemini calls a tool too: the turn waits for its reply after the tools
+            if turn.endsOnTurnComplete { finishTurn() }
         case .goingAway:
             sessionEnded(message: "The Gemini Live session reached its time limit. Press Talk to continue")
         }
+        reportWorking()
+    }
+
+    /// The panel shows "Checking your sheets…" from Gemini's tool call until its reply starts
+    private var wasWorking = false
+    private func reportWorking() {
+        guard turn.isWaitingForTools != wasWorking else { return }
+        wasWorking = turn.isWaitingForTools
+        onEvent?(.working(wasWorking))
     }
 
     private func finishTurn() {
@@ -249,6 +262,9 @@ final class GeminiLiveVoiceProvider: NSObject, VoiceProvider {
     private func run(_ call: LiveToolCall) async {
         let current = session
         let turnNumber = turn.number
+        defer {
+            if current == session, turnNumber == turn.number { turn.toolCallAnswered() }
+        }
         // Gemini waits for every call's answer, so each one gets a response, an error if need be
         guard call.hasSafeName else {
             return send(LiveProtocol.toolResponse(id: call.id, name: call.name, response: .object(["error": .string("No such tool. Use only the declared tools.")])))
@@ -307,6 +323,7 @@ final class GeminiLiveVoiceProvider: NSObject, VoiceProvider {
         if isSpeaking { speechEnded() }
         if let exchange = turn.interrupted() { onEvent?(.exchange(exchange)) }
         turn = LiveTurn()
+        reportWorking()
         closeSession()
         Task {
             do {

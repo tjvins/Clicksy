@@ -124,6 +124,37 @@ private let reply = ToolResponse(
         #expect(turn.question == "wait, tomorrow")
     }
 
+    // Gemini can end its turn the moment it calls a tool; the card and the reply that follow belong to the same question
+    @Test func aTurnEndWhileToolsRunWaitsForTheReplyAfterThem() throws {
+        var turn = LiveTurn()
+        _ = turn.heardOwner("Pending payments?")
+        turn.toolCallsStarted(1)
+        #expect(turn.isWaitingForTools)
+        #expect(!turn.endsOnTurnComplete)
+        turn.add(reply, toTurn: turn.number)
+        turn.toolCallAnswered()
+        #expect(turn.isWaitingForTools)
+        turn.heardClicksy("Two lakh is pending.")
+        #expect(!turn.isWaitingForTools)
+        #expect(turn.endsOnTurnComplete)
+        let finished = turn.finish()
+        let exchange = try #require(finished)
+        #expect(exchange.question == "Pending payments?")
+        #expect(exchange.cards == [reply.card])
+        #expect(exchange.answer == "Two lakh is pending.")
+    }
+
+    @Test func clicksyAudioAfterTheToolsAlsoEndsTheWait() {
+        var turn = LiveTurn()
+        turn.toolCallsStarted(2)
+        turn.toolCallAnswered()
+        turn.clicksySpoke()
+        #expect(turn.isWaitingForTools)
+        turn.toolCallAnswered()
+        turn.clicksySpoke()
+        #expect(!turn.isWaitingForTools)
+    }
+
     @Test func aToolResultFromAnEndedTurnIsNotShownUnderTheNextOne() {
         var turn = LiveTurn()
         let first = turn.number
