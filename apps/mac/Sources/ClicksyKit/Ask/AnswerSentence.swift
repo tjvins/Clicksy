@@ -6,6 +6,7 @@ public enum AnswerSentence {
     static let maxItems = 4
 
     public static func make(for card: AnswerCard) -> String {
+        if QueryCards.isGeneral(card.tool) { return QueryCards.sentence(card) }
         let display = CardPresenter.present(card)
         if let draft = display.draft { return draft }
         let result = card.result

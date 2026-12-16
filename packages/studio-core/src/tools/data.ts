@@ -2,6 +2,7 @@ import { ENTITY_FIELDS, type EntityName } from "../entities";
 import type { TabMapping } from "../mapping-profile";
 import type { NormalisedTab } from "../normalise";
 import { buildTabQuality, type TabQuality } from "../quality";
+import type { RawTab } from "../sheet-map";
 import { viewRecords, type BookingRecord, type CrewRecord, type EnquiryRecord, type EventRecord, type MilestoneRecord, type PaymentRecord, type ProjectRecord } from "../rules/records";
 
 export type ClientRecord = { name: string; phone: string | null; email: string | null; externalRef: string | null };
@@ -25,6 +26,8 @@ export type StudioData = {
   sources: TabRef[];
   quality: (TabQuality & { name: string })[];
   remap: RemapNeeded[];
+  /** Every read tab with all its columns as written; filled only for tools that read every tab (M12) */
+  tabs: RawTab[];
 };
 
 const COLLECTION_OF = {
@@ -45,7 +48,7 @@ export function hasSchedule(data: StudioData): boolean {
 }
 
 export function createStudioData(): StudioData {
-  return { clients: [], bookings: [], events: [], crew: [], payments: [], milestones: [], projects: [], enquiries: [], tasks: [], sources: [], quality: [], remap: [] };
+  return { clients: [], bookings: [], events: [], crew: [], payments: [], milestones: [], projects: [], enquiries: [], tasks: [], sources: [], quality: [], remap: [], tabs: [] };
 }
 
 /** Adds one normalised tab's records to the matching collection and its data-quality issues to the report */

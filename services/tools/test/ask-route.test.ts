@@ -73,11 +73,22 @@ describe("POST /v1/ask", () => {
     expect(result).not.toContain("22000000");
   });
 
+  it("gives the model the sheet map inside the fence and answers a column question with queryRows", async () => {
+    google.gemini = [replyCall("queryRows", { tab: "Projects", groupBy: "Editing" }), replyText("1 job is In progress.")];
+    const { status, body } = await ask({ question: "What is the status of photo editing?" });
+    expect(status).toBe(200);
+    const system = google.geminiRequests[0]?.systemInstruction.parts[0]?.text ?? "";
+    const nonce = /<sheet-data-([0-9a-f]{32})>/.exec(system)?.[1];
+    expect(system).toMatch(new RegExp(`<sheet-data-${nonce}>\\n\\[\\{"tab":"Clients"[\\s\\S]*"header":"Editing","kind":"text"`));
+    expect(system).toContain("Never answer such a question with getStudioSummary");
+    expect(body.cards).toMatchObject([{ tool: "queryRows", result: { matchedCount: 1, groups: [{ value: "In progress", count: 1 }] }, source: [{ tab: "Projects" }] }]);
+  });
+
   it("declares every registry tool to the model, with no studio field to fill", async () => {
     google.gemini = [replyText("Hello")];
     await ask({ question: "Hi" });
     const declarations = (google.geminiRequests[0]?.tools[0] as { functionDeclarations: { name: string; parametersJsonSchema: object }[] }).functionDeclarations;
-    expect(declarations).toHaveLength(20);
+    expect(declarations).toHaveLength(22);
     const fields = declarations.flatMap((declaration) => Object.keys((declaration.parametersJsonSchema as { properties: object }).properties));
     expect(fields.filter((field) => /studio|account|token/i.test(field))).toEqual([]);
   });

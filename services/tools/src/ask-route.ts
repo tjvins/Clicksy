@@ -1,5 +1,6 @@
 import {
   answerWithTool,
+  buildSheetMap,
   buildSystemInstruction,
   ENTITY_NAMES,
   fenceSheetData,
@@ -43,8 +44,10 @@ askRoute.post("/", async (c) => {
   const token = c.get("googleAccessToken");
   const profile = await readMappingProfile(token);
   const syncedAt = new Date();
-  const session = new AskSession(c, { today: todayInTimeZone(profile.timezone, syncedAt) }, () => loadStudioData(token, profile, ENTITY_NAMES));
-  const system = buildSystemInstruction(session.nonce, session.ctx.today, profile.timezone);
+  // Read before the first model turn: the sheet map in the prompt lets the model name the owner's own tabs and columns
+  const data = await loadStudioData(token, profile, ENTITY_NAMES, undefined, true);
+  const session = new AskSession(c, { today: todayInTimeZone(profile.timezone, syncedAt) }, data);
+  const system = buildSystemInstruction(session.nonce, session.ctx.today, profile.timezone, buildSheetMap(data.tabs));
   const contents: GeminiContent[] = [
     ...input.data.turns.map((turn): GeminiContent => ({ role: turn.role === "user" ? "user" : "model", parts: [{ text: turn.text }] })),
     { role: "user", parts: [{ text: input.data.question }] },
@@ -70,17 +73,16 @@ function readText(parts: GeminiPart[]): string {
   return text;
 }
 
-/** State for one question: the sheets are read once, on the first tool call, and every tool result becomes a card */
+/** State for one question: the sheets are read once, before the first turn, and every tool result becomes a card */
 class AskSession {
   readonly nonce = crypto.randomUUID().replace(/-/g, "");
-  private data: Promise<StudioData> | null = null;
   private readonly cards: ToolAnswer[] = [];
   private callCount = 0;
 
   constructor(
     private readonly c: Context<AppEnv>,
     readonly ctx: ToolContext,
-    private readonly loadData: () => Promise<StudioData>,
+    private readonly data: StudioData,
   ) {}
 
   /** Returns what the model sees. Refusals are explained to the model so it can correct itself or tell the owner */
@@ -98,9 +100,7 @@ class AskSession {
       return { error: `Invalid input: ${input.error.issues.map((issue) => `${issue.path.join(".") || "input"} ${issue.message}`).join("; ").slice(0, 300)}` };
     }
     try {
-      this.data ??= this.loadData();
-      const data = await this.data;
-      const card = answerWithTool(tool, data, input.data, this.ctx);
+      const card = answerWithTool(tool, this.data, input.data, this.ctx);
       this.cards.push(card);
       logToolCall(this.c, tool.name, card.result);
       return { result: fenceSheetData(this.nonce, presentForModel(card.result)), warnings: card.warnings };

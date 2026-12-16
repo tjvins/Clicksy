@@ -48,6 +48,9 @@ final class FakeGoogleSheets: @unchecked Sendable {
     var isOffline = false
     /// When set, a batchGet signals `reached` and waits for `release` before answering
     var holdBatchGet: (reached: DispatchSemaphore, release: DispatchSemaphore)?
+    /// Replaces the mapping file, and answers batchGets whose ranges are not the fixture's (other tabs, M12)
+    var mapping: String?
+    var otherTabs: ((_ ranges: [String]) -> (Int, Data))?
 
     init(cases: ParityCases) { self.cases = cases }
 
@@ -63,10 +66,12 @@ final class FakeGoogleSheets: @unchecked Sendable {
         let sheet = cases.spreadsheets[0]
         switch (url.host() ?? "", url.path()) {
         case ("www.googleapis.com", "/drive/v3/files"): return (200, json(["files": [["id": "mapping-file"]]]))
-        case ("www.googleapis.com", "/drive/v3/files/mapping-file"): return (200, Data(cases.mapping.utf8))
+        case ("www.googleapis.com", "/drive/v3/files/mapping-file"): return (200, Data((mapping ?? cases.mapping).utf8))
         case ("www.googleapis.com", "/drive/v3/files/\(sheet.spreadsheetId)"): return (200, json(["modifiedTime": lock.withLock { modifiedTime }]))
         case ("sheets.googleapis.com", "/v4/spreadsheets/\(sheet.spreadsheetId)/values:batchGet"):
             lock.withLock { batchGets += 1 }
+            let ranges = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.filter { $0.name == "ranges" }.compactMap(\.value) ?? []
+            if let otherTabs, ranges.contains(where: { !$0.hasPrefix("'") || $0.contains("Notes") }) { return otherTabs(ranges) }
             if let hold = holdBatchGet {
                 hold.reached.signal()
                 hold.release.wait()
@@ -109,6 +114,29 @@ func temporaryFolder() throws -> URL {
             #expect(answer.warnings == parity.expected.warnings, "\(parity.name)")
             #expect(answer.modelResult == parity.expected.modelResult, "\(parity.name)")
         }
+    }
+
+    @Test func leavesOutOnlyTheOtherTabRenamedSinceSetup() async throws {
+        let cases = try ParityCases.load()
+        let google = FakeGoogleSheets(cases: cases)
+        var mapping = try JSONSerialization.jsonObject(with: Data(cases.mapping.utf8)) as! [String: Any]
+        let other = { (tab: String) in ["spreadsheetId": cases.spreadsheets[0].spreadsheetId, "tab": tab, "headerRow": 1, "dateFormat": "DD/MM/YYYY"] as [String: Any] }
+        mapping["otherTabs"] = [other("Notes"), other("Old Notes")]
+        google.mapping = String(decoding: try JSONSerialization.data(withJSONObject: mapping), as: UTF8.self)
+        // As Google does: one range naming a missing tab fails the whole batch
+        google.otherTabs = { ranges in
+            if ranges.contains(where: { $0.contains("Old Notes") }) { return (400, json(["error": ["code": 400, "message": "Unable to parse range"]])) }
+            return (200, json(["valueRanges": [["values": [["Client", "Album status"], ["Meera Iyer", "Printing"]]]]]))
+        }
+        let local = try await makeLocalStudio(google: google, folder: try temporaryFolder(), now: cases.date)
+        try await local.refresh(force: true)
+
+        let notes = try await local.run("queryRows", input: ["tab": .string("Notes"), "groupBy": .string("Album status")], nonce: cases.nonce)
+        #expect(notes.result["matchedCount"]?.paise == 1)
+        let old = try await local.run("queryRows", input: ["tab": .string("Old Notes")], nonce: cases.nonce)
+        #expect(old.result["kind"]?.string == "unreadable")
+        let payments = try await local.run("getPendingPayments", input: [:], nonce: cases.nonce)
+        #expect(payments.result["totalOutstanding"]?.paise == 22_000_000)
     }
 
     @Test func answersWithTheInternetOffOnceTheCopyIsSaved() async throws {

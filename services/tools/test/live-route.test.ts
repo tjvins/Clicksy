@@ -59,12 +59,12 @@ describe("POST /v1/live/token", () => {
     expect(body.expiresAt).toBe(request.expireTime);
   });
 
-  it("locks the Clicksy prompt, the 20 tools and both transcriptions into the token", async () => {
+  it("locks the Clicksy prompt, the 22 tools and both transcriptions into the token", async () => {
     const { body } = await post("/v1/live/token", await signedIn());
     const setup = (google.geminiRequests[0] as unknown as TokenRequest).bidiGenerateContentSetup;
     expect(setup.setup).toBeUndefined();
     expect(setup.model).toBe(`models/${LIVE_MODEL}`);
-    expect(setup.tools[0]?.functionDeclarations).toHaveLength(20);
+    expect(setup.tools[0]?.functionDeclarations).toHaveLength(22);
     expect(setup.inputAudioTranscription).toEqual({});
     expect(setup.outputAudioTranscription).toEqual({});
     const system = setup.systemInstruction.parts[0]?.text ?? "";

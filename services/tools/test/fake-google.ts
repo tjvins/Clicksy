@@ -69,6 +69,7 @@ export const TOOL_INPUTS: Record<string, Record<string, unknown>> = {
   getClientDetails: { query: "Meera" },
   getBookingDetails: { bookingRef: "BK-1" },
   draftMessage: { purpose: "payment_reminder", clientName: "Meera Iyer" },
+  queryRows: { tab: "Payments", groupBy: "Status" },
 };
 
 export async function buildMappingProfile(tabs = FIXTURE_TABS) {
@@ -175,6 +176,8 @@ export async function createFakeGoogle(realFetch: typeof fetch = fetch): Promise
         if (fake.batchGetFailure) return fake.batchGetFailure;
         fake.batchGetCount += 1;
         const ranges = url.searchParams.getAll("ranges");
+        // As Google does: one range naming a tab that does not exist fails the whole request
+        if (ranges.some((range) => !fake.tabs.has(unquote(range)))) return json({ error: { code: 400, message: "Unable to parse range" } }, 400);
         return json({ valueRanges: ranges.map((range) => ({ values: (fake.tabs.get(unquote(range)) ?? []).slice(0, Number(range.split(":").at(-1))) })) });
       }
       if (url.pathname === `/v4/spreadsheets/${SPREADSHEET}`) {

@@ -11,6 +11,7 @@ import { buildDailyBriefing } from "./briefing";
 import { searchClients } from "./clients";
 import { hasSchedule, type RemapNeeded, type StudioData } from "./data";
 import { draftInput, draftMessage } from "./drafts";
+import { queryRowsInput, runGetSheetMap, runQueryRows } from "./query-rows";
 
 export type ToolContext = { today: CalendarDate };
 /** What a tool hands back: its result and any warnings about incomplete data, kept apart so callers can show both */
@@ -23,6 +24,8 @@ type ToolDefinition<S extends z.ZodType> = {
   input: S;
   /** Mapped tabs this tool reads; only these are fetched from Google */
   entities: readonly EntityName[];
+  /** Reads every picked tab with all its columns as written, not only mapped fields (M12) */
+  readsAllTabs?: true;
   run: (data: StudioData, input: z.infer<S>, ctx: ToolContext) => ToolOutput;
 };
 
@@ -320,7 +323,7 @@ const getDataQualityReport = defineTool({
 
 const getStudioSummary = defineTool({
   name: "getStudioSummary",
-  description: "Headline numbers: confirmed shoots in the next 7 days counting today, outstanding and overdue money, open projects, deliveries at risk and quote follow-ups",
+  description: "Overview only (\"how is the studio doing\"): confirmed shoots in the next 7 days counting today, outstanding and overdue money, open projects, deliveries at risk and quote follow-ups. Never use it for a question about a particular column, status, stage or date; use queryRows for those",
   input: noInput,
   entities: [...SCHEDULE, "Payment", "PaymentMilestone", "Project", "Enquiry"],
   run: (data, _input, { today }) => {
@@ -362,6 +365,24 @@ const draftMessageTool = defineTool({
   run: (data, input, { today }) => ok(draftMessage(data, input, today)),
 });
 
+const getSheetMap = defineTool({
+  name: "getSheetMap",
+  description: "Lists every tab Clicksy reads with its column headers, the kind of each column (date, money, status and so on) and example values. Call it before queryRows when you do not know the tab and column names",
+  input: noInput,
+  entities: [],
+  readsAllTabs: true,
+  run: (data) => runGetSheetMap(data),
+});
+
+const queryRows = defineTool({
+  name: "queryRows",
+  description: "Any question about the owner's sheets that the named tools do not cover: rows of one tab filtered by any column as the owner wrote it (a Status of Completed or In progress, an Expected delivery date in a range, an empty column), with the count, optional counts per value of a column, and an optional total of a money column. Use the tab and column names from the sheet map",
+  input: queryRowsInput,
+  entities: [],
+  readsAllTabs: true,
+  run: (data, input) => runQueryRows(data, input),
+});
+
 /** MVP read-only tools (ARCHITECTURE section 4.1) */
 export const TOOLS: readonly Tool[] = [
   getTodaySchedule,
@@ -384,6 +405,8 @@ export const TOOLS: readonly Tool[] = [
   draftMessageTool,
   getDataQualityReport,
   getStudioSummary,
+  getSheetMap,
+  queryRows,
 ];
 
 export function findTool(name: string): Tool | null {

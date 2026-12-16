@@ -58,6 +58,19 @@ describe("POST /v1/tools/:name against the fixture sheets", () => {
     expect(body.source).toEqual(expect.arrayContaining([{ spreadsheetId: SPREADSHEET, tab: "Payments", name: "Studio 2026 › Payments" }]));
   });
 
+  it("reads other tabs apart, so one renamed since setup is reported and the rest still answer", async () => {
+    const profile = await buildMappingProfile();
+    const other = (tab: string) => ({ spreadsheetId: SPREADSHEET, tab, headerRow: 1, dateFormat: "DD/MM/YYYY" });
+    google.tabs.set("Notes", [["Client", "Album status"], ["Meera Iyer", "Printing"], ["Rahul Verma", "Printing"]]);
+    google.mapping = JSON.stringify({ ...profile, otherTabs: [other("Notes"), other("Old Notes")] });
+    const missing = await call("/v1/tools/queryRows", { tab: "Old Notes" });
+    expect(missing.status).toBe(200);
+    expect(missing.body.result).toEqual({ kind: "unreadable", tab: "Old Notes", reason: "missing" });
+    const notes = await call("/v1/tools/queryRows", { tab: "Notes", groupBy: "Album status" });
+    expect(notes.body.result).toMatchObject({ kind: "ok", matchedCount: 2, groups: [{ value: "Printing", count: 2 }] });
+    expect((await call("/v1/tools/getPendingPayments")).status).toBe(200);
+  });
+
   it("returns an ambiguity listing both clients who share a name", async () => {
     const { body } = await call("/v1/tools/searchClient", { query: "Priya Sharma" });
     expect(body.result).toMatchObject({ kind: "ambiguous", matches: [{ phone: "+919876543210" }, { phone: "+919123456789" }] });

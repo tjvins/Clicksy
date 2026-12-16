@@ -52,7 +52,7 @@ export async function runStudioTool(token: string, tool: Tool, input: unknown, t
   const copy = { uses: [] as CopyUse[], isReload: timing.isReload ?? false };
   const profile = await readMappingProfile(token, copy);
   const mappingMs = Date.now() - started;
-  const data = await loadStudioData(token, profile, tool.entities, copy);
+  const data = await loadStudioData(token, profile, tool.entities, copy, tool.readsAllTabs === true);
   const sheetsMs = Date.now() - started - mappingMs;
   const syncedAt = new Date();
   const answer = answerWithTool(tool, data, input, { today: todayInTimeZone(profile.timezone, syncedAt) });

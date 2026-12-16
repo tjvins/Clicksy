@@ -16,6 +16,42 @@ private func card(_ tool: String, _ result: JSONValue, tab: String = "Payments",
     AnswerCard(tool: tool, result: result, source: [SheetSource(spreadsheetId: "s1", tab: tab)], warnings: warnings)
 }
 
+@Suite struct QueryCardTests {
+    let grouped: JSONValue = .object([
+        "kind": .string("ok"), "tab": .string("Shoot & Job Tracking"), "matchedCount": .number(5), "groupBy": .string("Photo Editing Status"),
+        "groups": .array([
+            .object(["value": .string("Completed"), "count": .number(2)]),
+            .object(["value": .string("In progress"), "count": .number(2)]),
+            .object(["value": .string("Review"), "count": .number(1)]),
+        ]),
+    ])
+
+    @Test func showsCountsPerStatusInTheOwnersOwnWords() {
+        let display = CardPresenter.present(card("queryRows", grouped, tab: "Sheet1"))
+        #expect(display.title == "Shoot & Job Tracking")
+        #expect(display.figures == [CardDisplay.Figure(label: "Rows", value: "5")])
+        #expect(display.items == ["Completed: 2", "In progress: 2", "Review: 1"])
+        #expect(AnswerSentence.make(for: card("queryRows", grouped)) == "Rows: 5. Completed: 2. In progress: 2. Review: 1.")
+    }
+
+    @Test func listsRowsByTheirFirstCellsAndNamesAMissingTotal() {
+        let row: JSONValue = .object(["row": .number(2), "cells": .array([
+            .object(["column": .string("Customer Name"), "value": .string("Arun Nair")]),
+            .object(["column": .string("Expected Delivery"), "value": .string("2026-12-18")]),
+        ])])
+        let result: JSONValue = .object(["kind": .string("ok"), "tab": .string("Jobs"), "matchedCount": .number(1), "rows": .array([row]),
+                                         "sumColumn": .string("Album Value"), "sum": .null])
+        let display = CardPresenter.present(card("queryRows", result))
+        #expect(display.items == ["Arun Nair · 18 Dec 2026"])
+        #expect(display.figures.last == CardDisplay.Figure(label: "Total Album Value", value: "No amounts"))
+    }
+
+    @Test func explainsAColumnThatIsNotInTheTab() {
+        let result: JSONValue = .object(["kind": .string("unknown_column"), "tab": .string("Jobs"), "column": .string("Stage")])
+        #expect(AnswerSentence.make(for: card("queryRows", result)) == "Jobs has no column named Stage.")
+    }
+}
+
 @Suite struct CardPresenterTests {
     @Test func saysSoWhenAWeekHasNoShoots() {
         let display = CardPresenter.present(card("getUpcomingBookings", .object(["kind": .string("ok"), "from": .string("2026-12-16"), "events": .array([])])))

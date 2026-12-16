@@ -53,6 +53,13 @@ private func toolReply(_ tool: String, fenced: String = "<sheet-data-n>{}</sheet
         #expect(await runner.runs == 1)
     }
 
+    @Test func handsOnlyTheBareHandoffWordToGemini() {
+        #expect(JarvisPrompt.isHandoff("HANDOFF"))
+        #expect(JarvisPrompt.isHandoff(" Handoff.\n"))
+        #expect(!JarvisPrompt.isHandoff("I can't hand off that request, HANDOFF"))
+        #expect(!JarvisPrompt.isHandoff("Which Priya do you mean?"))
+    }
+
     @Test func tellsTheOwnerNoSheetWasReadInsteadOfGuessing() {
         let copy = ErrorCopy(JarvisError.noSheetRead)
         #expect(copy.message.hasPrefix("I didn't check your sheets for that, so I won't guess"))

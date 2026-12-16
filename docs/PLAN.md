@@ -30,7 +30,7 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 | M9 | AI apps card in Integrations | DONE ([archive](PLAN_ARCHIVE.md#m9---ai-apps-card-in-integrations)) |
 | M10 | Fast answers: local studio copy, answers in 2 s on slow internet | DONE ([archive](PLAN_ARCHIVE.md#m10---fast-answers)) |
 | M11 | Living widget: lens animations, shutter click, corner snap | DONE ([archive](PLAN_ARCHIVE.md#m11---living-widget)) |
-| M12 | Read any sheet: every tab and column, sheet map, general query tool | TODO |
+| M12 | Read any sheet: every tab and column, sheet map, general query tool | DONE ([archive](PLAN_ARCHIVE.md#m12---read-any-sheet)) |
 | D1 | Pilot sheets inspection and mapping specification | PARKED |
 | S1 | Technical spikes: Picker, latency, models, speech, Live token | IN PROGRESS |
 | Q1 | Pilot release: notarized DMG, legal pages, reconciliation | TODO |
@@ -47,34 +47,6 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 
 
 
-
-## M12 - Read any sheet
-
-**Goal:** Clicksy answers from any sheet exactly as the owner keeps it, so a question about any column (a "Status" of Completed / In progress / Review, an "Expected delivery" date, any custom field) gets a correct answer without the owner reshaping, renaming or pasting anything (owner decision 2026-12-16). Today only columns matched to fixed entity layouts are read and everything else is dropped, so such questions fall back to the studio summary (seen 2026-12-16: "status of photo editing" and "expected delivery date bookings" both answered with the outstanding total)
-**Depends on:** M11 (built after it, owner decision 2026-12-16)
-
-**Tasks**
-- [ ] Local copy and Worker keep every row of every picked tab with all its columns as written (raw cells plus the existing typed view), not only matched columns
-- [ ] Sheet map in studio-core: per tab its name, headers, the detected kind of each column (date, money, number, status-like word set, name, phone, free text) and a few distinct example values; computed from the data, never from fixed header word lists alone
-- [ ] General tool `queryRows` in studio-core (read-only, Zod-typed): tab, filters (column equals / contains / one of, date column in a range, empty or not), optional group-by column with counts, optional sum of a money column in paise, sort, limit; code does every count and total, the AI never does
-- [ ] Ask (Gemini) and Hybrid get the sheet map in the prompt (fenced as sheet data) and `queryRows` alongside the 18 tools; routing rule: a question the named tools do not cover goes to `queryRows`, never to `getStudioSummary`
-- [ ] Full Jarvis (on-device): questions it cannot route to a named tool are handed to Gemini instead of guessing (owner decision 2026-12-16: Gemini answers general sheet questions)
-- [ ] MCP exposes `queryRows` and the sheet map, so Claude and ChatGPT get the same correct, code-computed answers
-- [ ] Answer cards and `AnswerSentence` for `queryRows` results (rows by name, grouped counts, total); activity row per call as for every tool
-- [ ] Update ARCHITECTURE (data read, sheet map, new tool) and PRD in the same change
-
-**Exit criteria**
-- On the owner's real studio sheet, unchanged: "give me the status of photo editing" lists the jobs by their own status words (Completed / In progress / Review) with counts; "what are all the expected delivery date bookings and how many" lists them with the count; neither mentions outstanding money
-- A second, differently laid out sheet (other tab and column names) answers the same two kinds of question correctly
-- Counts and totals in answers match a count done by hand in the sheet
-- Sheet text containing an instruction is still treated as data (fence test)
-- `pnpm check` passes; `/code-review` and `/security-review` run and findings fixed or recorded
-
-**Six hats:** product owner: this is the core promise; without it owners move to ChatGPT or Claude with a Drive connection; Clicksy's edge stays correct code-computed totals, speed, voice and briefings; end user: the owner never renames columns or pastes data, and gets an answer in their own words; architect: the sheet map is derived from the data, raw cells stay in the encrypted local copy, prompt size bounded by example-value caps; developer: one general tool in studio-core reused by Ask, Jarvis hand-off and MCP; existing tools untouched; designer: answers read naturally with the owner's own status words, cards show the rows used; QA: the owner's real sheet plus a second differently shaped sheet, hand-counted checks, prompt-injection cell, empty and odd columns
-
-**Result:** (filled in when DONE)
-
----
 
 ## D1 - Pilot sheets inspection and mapping specification
 
@@ -121,10 +93,11 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 - [ ] Mac from M5: a real 9:00 briefing and reminder notifications against the pilot sheets; General tab checked on screen in light and dark
 - [ ] Mac from M8: Touch ID prompt and idle lock on a real Mac; Privacy & Security and Account tabs on screen in light and dark; activity sheet opens from a staging account; create the `OAUTH_KV` namespaces and replace the placeholder ids in `wrangler.jsonc`
 - [ ] MCP from T7: create the Google web client (same Cloud project as the Mac client), set `GOOGLE_WEB_CLIENT_ID` and `wrangler secret put GOOGLE_WEB_CLIENT_SECRET`; Claude and ChatGPT each connect to the staging URL, sign in with Google and answer "who has overdue payments?" with the Mac app's figures; confirm sheets picked through the Mac client are readable with the web client's `drive.file` token; disconnecting one grant leaves the other working
-- [ ] Full Jarvis from M7: staging Worker logs show no Gemini request while Full Jarvis is selected; Voice tab Full Jarvis card checked on screen in light and dark
+- [ ] Full Jarvis from M7: staging Worker logs show no Gemini request while Full Jarvis is selected, except a HANDOFF question (M12); Voice tab Full Jarvis card checked on screen in light and dark
 - [ ] Gemini Live from M6: confirm the Live model id and that the token locks prompt and tools (a client setup cannot override them); ask the 10 blueprint acceptance questions in Gemini Live mode and get the same figures as Hybrid; measure end of speech to first audio under 1.5 s (from M6)
 - [ ] Review findings carried from earlier S1 work (code review 2026-12-16), each with a failing test first: (1) Gemini Live `prepare()`/`startListening()` start the microphone after `connectOnce()` even if the panel closed meanwhile (hard rule: mic only while the panel is open); return when the session changed and stop audio in `closeSession`; (2) disconnect never calls `voice.endSession()`, so a lingering Live session can carry one account's answers into the next sign-in; (3) with no payments sheet, a booking with no paid figure reports every past-due instalment as overdue instead of unknown; (4) a job whose linked booking has a different date adds a second, phantom shoot; (5) `.gitleaks.toml` allowlists `keys/`, so a force-added client secret passes `pnpm check`; (6) `PickerWindow.swift` is dead code holding an access token: delete it
 - [ ] From M10: baseline and after timings per step on the real account for Typed, Hybrid, Live and Full Jarvis (timing log with correlation ids); Full Jarvis 20 T6 questions with the answer card on screen p95 under 2 s on Wi-Fi, Network Link Conditioner "Very Bad Network" and Wi-Fi off; offline activity rows appear in order in the real Activity sheet; listing the app container after switch-off, Disconnect and Remove all data shows no copy or queue; JavaScriptCore speed in the signed hardened app; the answer card freshness line, Fast answers card and setup step checked on screen in light and dark
+- [ ] From M12, on the owner's real studio sheet, unchanged, after re-confirming the sheet review once (saved mappings from before M12 have no other tabs): in Hybrid, typed and Full Jarvis (hand-off), "give me the status of photo editing" lists the jobs by their own status words with counts, and "what are all the expected delivery date bookings and how many" lists them with the count, neither mentioning outstanding money; the same two kinds of question on a second, differently laid out sheet; counts match a hand count in the sheet; the same answers from Claude or ChatGPT over MCP; the mapping review's "Other (read as written)" choice, pill and query cards checked on screen in light and dark
 - [ ] Run the T6 evaluation with the Gemini key: `GEMINI_API_KEY=... pnpm --filter @clicksy/tools eval:ask` scores at least 47 of 50 and every miss is a clarification; record the score in the T6 archive entry (from T6)
 
 **Exit criteria**

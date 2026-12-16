@@ -153,7 +153,12 @@ public enum MappingReview {
     /// The profile shape validated by studio-core's `mappingProfileSchema`
     public static func profile(from tabs: [TabReview], timezone: String) throws -> Data {
         let chosen = tabs.filter { $0.entity != nil && $0.headerRow != nil && $0.structureHash != nil }
-        guard !chosen.isEmpty else { throw MappingReviewError.nothingSelected }
+        // A tab with headers but none of the fixed record kinds is still read for general questions (M12)
+        let others = tabs.filter { $0.entity == nil && $0.headerRow != nil }.prefix(maxOtherTabs).map { tab in
+            OtherTab(spreadsheetId: tab.spreadsheetId, spreadsheetTitle: String(tab.spreadsheetTitle.prefix(200)), tab: tab.tab,
+                     headerRow: tab.headerRow ?? 1, dateFormat: tab.dateFormat.rawValue)
+        }
+        guard !chosen.isEmpty || !others.isEmpty else { throw MappingReviewError.nothingSelected }
         if let incomplete = chosen.first(where: { !$0.unmappedRequired.isEmpty }) {
             throw MappingReviewError.unmappedRequired(tab: incomplete.spreadsheetTitle, fields: incomplete.unmappedRequired)
         }
@@ -164,13 +169,33 @@ public enum MappingReview {
         }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        return try encoder.encode(Profile(version: 1, sheets: sheets, timezone: timezone))
+        return try encoder.encode(Profile(version: 1, sheets: sheets, otherTabs: Array(others), timezone: timezone))
+    }
+
+    /// studio-core's `MAX_OTHER_TABS`
+    static let maxOtherTabs = 20
+
+    /// Tells the owner when some tabs set to Other will not be read, rather than leaving them out silently
+    public static func otherTabsNote(_ tabs: [TabReview]) -> String? {
+        let others = tabs.filter { $0.entity == nil && $0.headerRow != nil }
+        guard others.count > maxOtherTabs else { return nil }
+        let left = others.dropFirst(maxOtherTabs).map { "\($0.spreadsheetTitle) › \($0.tab)" }
+        return "Clicksy reads up to \(maxOtherTabs) tabs set to Other. Not read: \(left.joined(separator: ", "))"
     }
 
     struct Profile: Encodable {
         let version: Int
         let sheets: [ProfileSheet]
+        let otherTabs: [OtherTab]
         let timezone: String
+    }
+
+    struct OtherTab: Encodable {
+        let spreadsheetId: String
+        let spreadsheetTitle: String
+        let tab: String
+        let headerRow: Int
+        let dateFormat: String
     }
 
     struct ProfileSheet: Encodable {

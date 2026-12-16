@@ -26,6 +26,7 @@ public enum CardPresenter {
         let result = card.result
         let kind = result["kind"]?.string ?? "ok"
         let tabs = Array(Set(card.source.map(\.label))).sorted()
+        if QueryCards.isGeneral(card.tool) { return QueryCards.display(card, tabs: tabs) }
         let figures = topLevelFigures(result)
         let list = firstList(result)
         let items = list.prefix(maxItems).map(describeItem).filter { !$0.isEmpty }

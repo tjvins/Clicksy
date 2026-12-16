@@ -28,7 +28,7 @@ struct VoiceTab: View {
                              isSelected: voice.mode == .hybrid) { voice.mode = .hybrid }
                     ModeCard(title: "Gemini Live", detail: "Natural voice conversation. Your voice is sent to Google. Fastest, highest cost", badge: nil,
                              isSelected: voice.mode == .live) { voice.mode = .live }
-                    ModeCard(title: "Full Jarvis", detail: "Everything on this Mac. No AI cost; slower and less accurate",
+                    ModeCard(title: "Full Jarvis", detail: "Answers on this Mac; questions about your own columns go to Gemini. Slower and less accurate",
                              badge: jarvisBadge, isSelected: voice.mode == .jarvis,
                              select: jarvis.isReady || voice.mode == .jarvis ? { voice.mode = .jarvis } : nil)
                 }
@@ -73,7 +73,7 @@ struct VoiceTab: View {
 
     /// Full Jarvis uses Apple's on-device model, which macOS downloads; the card shows its state and the trade-off
     private var jarvisCard: some View {
-        SettingsCard(title: "Full Jarvis", description: "Uses Apple's on-device model. Nothing you ask leaves this Mac except the sheet reads Clicksy makes for you") {
+        SettingsCard(title: "Full Jarvis", description: "Uses Apple's on-device model. A question it can't answer with Clicksy's named tools, such as one about your own status or date columns, is sent to Gemini") {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 10) {
                     if case .preparing = jarvis { ProgressView().controlSize(.small) }

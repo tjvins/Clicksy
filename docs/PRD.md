@@ -43,13 +43,14 @@ All "must" items ship in the first release (full MVP, decided 2026-12-15)
 - Follow-up questions use context ("who is the first client?", "how much does he owe?")
 - Every answer states how fresh the data is (last synced) and which sheet it came from
 - Ambiguous names get a question back ("Arun Kumar or Arun Raj?"), never a guess
+- Any sheet, as the owner keeps it (M12): a question about any column of any picked tab ("status of photo editing", "which bookings have an expected delivery date and how many") is answered in the owner's own words, with counts and totals worked out by Clicksy, not by the AI. Tabs that hold none of the usual records are read as written ("Other" in the sheet review)
 - Indian currency format, written and spoken (₹3,45,000, "three lakh forty-five thousand")
 - English only, tuned for Indian English accents and names
 
 ### 3.3 Voice modes - must
 The owner chooses in Settings and can switch at any time:
 - **Hybrid** (default): Mac speech recognition, cloud AI for understanding, Mac voice. Low cost
-- **Full Jarvis**: everything on the Mac, including the AI (Apple's on-device model; needs macOS 26+ with Apple Intelligence). No cloud AI cost; with the owner's consent the studio's sheets are kept as an encrypted copy on the Mac, so answers come in about 2 s and work offline
+- **Full Jarvis**: everything on the Mac, including the AI (Apple's on-device model; needs macOS 26+ with Apple Intelligence), except a question about the owner's own columns that the built-in questions do not cover, which Gemini answers (owner decision 2026-12-16). No cloud AI cost for the rest; with the owner's consent the studio's sheets are kept as an encrypted copy on the Mac, so answers come in about 2 s and work offline
 - **Gemini Live**: cloud voice conversation. Most natural and fastest; highest cost
 - Talk by keyboard shortcut, menu bar Talk, or clicking the floating widget; interrupting Clicksy while it speaks stops it
 - Spoken replies can be turned off (text only)
@@ -85,7 +86,7 @@ The owner chooses in Settings and can switch at any time:
 - Lists gaps that make answers unreliable: bookings with no phone, payments with no date, events with no venue, duplicate clients, unreadable amounts or dates
 
 ### 3.11 Use from Claude and ChatGPT - must
-- Owners add Clicksy as a connector in Claude or ChatGPT and sign in with Google; the same read-only questions work there with the same numbers
+- Owners add Clicksy as a connector in Claude or ChatGPT and sign in with Google; the same read-only questions work there with the same numbers, including questions about any column of the picked sheets
 - Each connected AI app is listed in Settings and can be disconnected
 
 ### 3.12 Trust, privacy and control - must

@@ -71,19 +71,44 @@ public actor LocalStudio {
         let mapping = String(decoding: mappingData, as: UTF8.self)
         let plan = try await engine().readPlan(mapping: mapping)
         let reader = reader
-        let spreadsheets = try await withThrowingTaskGroup(of: (Int, StudioCopy.Spreadsheet).self) { group in
+        let spreadsheets = try await withThrowingTaskGroup(of: (Int, [StudioCopy.Spreadsheet]).self) { group in
             for (index, read) in plan.reads.enumerated() {
                 let kept = previous?.spreadsheets.first { $0.spreadsheetId == read.spreadsheetId && $0.tabs == read.tabs }
                 group.addTask {
-                    let version = try await reader.modifiedTime(of: read.spreadsheetId)
-                    if let kept, let version, kept.modifiedTime == version { return (index, kept) }
-                    let values = try await reader.batchGet(read.spreadsheetId, ranges: read.ranges)
-                    return (index, StudioCopy.Spreadsheet(spreadsheetId: read.spreadsheetId, tabs: read.tabs, modifiedTime: version, batchGet: values))
+                    do {
+                        let version = try await reader.modifiedTime(of: read.spreadsheetId)
+                        if let kept, let version, kept.modifiedTime == version { return (index, [kept]) }
+                        let values = try await reader.batchGet(read.spreadsheetId, ranges: read.ranges)
+                        return (index, [StudioCopy.Spreadsheet(spreadsheetId: read.spreadsheetId, tabs: read.tabs, modifiedTime: version, batchGet: values)])
+                    } catch let error where read.isOptional && Self.isRecoverable(error) {
+                        return (index, try await Self.readEachTab(read, reader: reader))
+                    }
                 }
             }
-            return try await group.reduce(into: [:]) { $0[$1.0] = $1.1 }.sorted { $0.key < $1.key }.map(\.value)
+            return try await group.reduce(into: [:]) { $0[$1.0] = $1.1 }.sorted { $0.key < $1.key }.flatMap(\.value)
         }
         return StudioCopy(mapping: mapping, spreadsheets: spreadsheets, updatedAt: now())
+    }
+
+    /// Google refuses a whole batch over one renamed tab, so other tabs are retried one by one and only the tabs that
+    /// still fail are left out; studio-core names those as unreadable. With no change time they are re-read next refresh
+    private static func readEachTab(_ read: CopyPlan.Read, reader: GoogleSheetsReader) async throws -> [StudioCopy.Spreadsheet] {
+        guard read.tabs.count > 1 else { return [] }
+        var singles: [StudioCopy.Spreadsheet] = []
+        for (tab, range) in zip(read.tabs, read.ranges) {
+            do {
+                let values = try await reader.batchGet(read.spreadsheetId, ranges: [range])
+                singles.append(StudioCopy.Spreadsheet(spreadsheetId: read.spreadsheetId, tabs: [tab], modifiedTime: nil, batchGet: values))
+            } catch let error where isRecoverable(error) {
+                continue
+            }
+        }
+        return singles
+    }
+
+    /// A lost sign-in or a cancelled refresh still fails the copy; anything else on an other tab only leaves that tab out
+    private static func isRecoverable(_ error: Error) -> Bool {
+        !(error is CancellationError) && (error as? ToolsError) != .notConnected
     }
 
     /// One tool from the copy, shaped as `/v1/tools` answers with a Live nonce. Every call queues its activity row,

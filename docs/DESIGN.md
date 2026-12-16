@@ -46,7 +46,7 @@ Clicksy is a native SwiftUI app, so it follows macOS conventions (system font, s
 | Integration card | Not connected (3-step guide), waiting for sign-in, connected (account, access, last sync, file list, Add files, Sync now, Disconnect), error |
 | AI app connector card | Connector URL with Copy; Claude and ChatGPT rows: connected / not connected |
 | Setup checklist | Each step pending, done, failed; the "Choose fast answers" step offers Keep a copy or Not now |
-| Mapping review | One card per spreadsheet (its name first, then the tab); what it holds, preselected from recognition, or "Don't use"; column per field; each of the owner's status words with what it means (a dropdown in plain words, e.g. "Pending" means "Not confirmed yet"); unmapped warning; confirm |
+| Mapping review | One card per spreadsheet (its name first, then the tab); what it holds, preselected from recognition, or "Other (read as written)" (pill "Read as written" when no record kind fits; still answered from, M12; a banner names any past the 20th); column per field; each of the owner's status words with what it means (a dropdown in plain words, e.g. "Pending" means "Not confirmed yet"); unmapped warning; confirm |
 | Reminder card | macOS notification with action button |
 
 ## 3. Layout and Navigation

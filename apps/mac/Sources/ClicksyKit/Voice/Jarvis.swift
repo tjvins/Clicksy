@@ -118,6 +118,16 @@ public enum JarvisPrompt {
 
     static let maxQuestionLength = 200
 
+    /// The word the on-device model answers with when none of its tools fits (studio-core `JARVIS_RULES`)
+    static let handoffWord = "HANDOFF"
+
+    /// A question the on-device model cannot route to a named tool goes to Gemini, which has the general sheet tools
+    /// (owner decision 2026-12-16)
+    /// Only the bare word counts, so a reply that merely mentions it is not sent to Gemini
+    public static func isHandoff(_ text: String) -> Bool {
+        text.trimmingCharacters(in: .whitespacesAndNewlines.union(.punctuationCharacters)).uppercased() == handoffWord
+    }
+
     /// A reply with no tool call, even after `useTools`, is shown only when it is a short question back to the owner
     /// ("Which Priya do you mean?"). It must end with "?" and hold no digits or ₹, so an invented answer cannot pass for a question
     public static func isOwnerQuestion(_ text: String) -> Bool {
@@ -326,7 +336,7 @@ public struct JarvisAssistant: Sendable {
         var text: String
         do {
             text = try await ready.model.respond(to: JarvisPrompt.question(question, turns: turns), options: GenerationOptions(temperature: 0)).content
-            if await runner.runs == 0 {
+            if await runner.runs == 0, !JarvisPrompt.isHandoff(text) {
                 // The on-device model sometimes answers a studio question without calling a tool, which is a guess, and
                 // it asks needless questions too; it is asked once more to use a tool
                 text = try await ready.model.respond(to: JarvisPrompt.useTools, options: GenerationOptions(temperature: 0)).content
@@ -347,7 +357,12 @@ public struct JarvisAssistant: Sendable {
         let cards = await runner.cards
         if cards.isEmpty, let blocking = await runner.blockingError { throw blocking }
         guard await runner.runs > 0 else {
-            // Still no tool after being asked: a short question back to the owner is shown, anything else is a guess
+            // The model said no named tool fits: Gemini answers it with the general sheet tools (owner decision 2026-12-16).
+            // Any other reply with no tool is a short question back to the owner, or a guess that is never shown
+            if JarvisPrompt.isHandoff(text) {
+                timingLog.info("jarvis handed the question to Gemini after \(Int(Date().timeIntervalSince(started) * 1000)) ms")
+                return try await tools.ask(question: question, turns: turns)
+            }
             guard JarvisPrompt.isOwnerQuestion(text) else { throw JarvisError.noSheetRead }
             return AskResponse(answer: text.trimmingCharacters(in: .whitespacesAndNewlines), cards: [], sources: [], syncedAt: Date())
         }

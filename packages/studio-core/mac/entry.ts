@@ -9,7 +9,7 @@ import {
   mappingProfileSchema,
   presentForModel,
   tabRange,
-  tabsBySpreadsheet,
+  tabsToRead,
   TabTooLargeError,
   todayInTimeZone,
   ENTITY_NAMES,
@@ -22,7 +22,7 @@ import {
  * Worker runs, so no calculation is written twice. Every call takes and returns JSON text
  */
 type Reply = { ok: true; value: unknown } | { ok: false; code: string; message: string };
-/** One spreadsheet of the copy: its mapped tabs and Google's batchGet reply for them, untouched so no cell is re-typed */
+/** One spreadsheet of the copy: its read tabs and Google's batchGet reply for them, untouched so no cell is re-typed */
 type CopySpreadsheet = { spreadsheetId: string; tabs: string[]; batchGet: { valueRanges?: { values?: Cell[][] }[] } };
 
 let copy: { profile: MappingProfile; rows: Map<string, Cell[][]> } | null = null;
@@ -52,11 +52,11 @@ function readPlan(text: string): string {
   }
   const profile = parseProfile(raw);
   if (!profile) return fail("MAPPING_INVALID", "Your sheet setup could not be read. Review it again in Settings");
-  const reads = [...tabsBySpreadsheet(profile, ENTITY_NAMES)].map(([spreadsheetId, tabs]) => ({
-    spreadsheetId,
-    tabs: tabs.map((tab) => tab.tab),
-    ranges: tabs.map((tab) => tabRange(tab.tab)),
-  }));
+  // Every mapped and other tab, all columns: the copy answers general questions (queryRows) as well as the named tools.
+  // Other tabs are read apart, marked optional: one renamed since setup is left out instead of failing the whole copy
+  const { required, optional } = tabsToRead(profile, ENTITY_NAMES, true);
+  const toRead = (isOptional: boolean) => ([spreadsheetId, tabs]: [string, string[]]) => ({ spreadsheetId, tabs, ranges: tabs.map(tabRange), isOptional });
+  const reads = [...[...required].map(toRead(false)), ...[...optional].map(toRead(true))];
   return succeed({ timezone: profile.timezone, reads });
 }
 
@@ -83,7 +83,8 @@ async function runTool(text: string): Promise<string> {
   if (!input.success) return fail("INVALID_INPUT", describeIssues(input.error));
   const { profile, rows } = copy;
   try {
-    const data = await buildStudioData(profile, tool.entities, (tab) => rows.get(`${tab.spreadsheetId}|${tab.tab}`) ?? []);
+    // A tab missing from the copy is one that could not be read; studio-core reports it rather than counting it empty
+    const data = await buildStudioData(profile, tool.entities, (tab) => rows.get(`${tab.spreadsheetId}|${tab.tab}`) ?? null, tool.readsAllTabs === true);
     const answer = answerWithTool(tool, data, input.data, { today: todayInTimeZone(profile.timezone, new Date(request.now)) });
     return succeed({ ...answer, modelResult: fenceSheetData(request.nonce, presentForModel(answer.result)) });
   } catch (err) {

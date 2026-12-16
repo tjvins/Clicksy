@@ -1,7 +1,8 @@
 export { DATE_FORMATS, parseStudioDate, parseTimeOfDay, type CalendarDate, type DateFormat } from "./dates";
 export { ENTITY_FIELDS, ENTITY_NAMES, getFieldSpecs, type EntityName, type FieldSpec } from "./entities";
 export { addUnmappedCrewColumns, detectHeaderRow, suggestMapping, type FieldSuggestion, type MappingSuggestion } from "./headers";
-export { mappingProfileSchema, tabLabel, tabMappingSchema, type MappingProfile, type TabMapping } from "./mapping-profile";
+export { MAX_OTHER_TABS, mappingProfileSchema, otherTabSchema, tabLabel, tabMappingSchema, type MappingProfile, type OtherTab, type TabMapping } from "./mapping-profile";
+export { buildRawTab, buildSheetMap, detectKind, type ColumnKind, type RawTab, type SheetMapColumn, type SheetMapTab } from "./sheet-map";
 export { formatRupees, parseAmountToPaise } from "./money";
 export { normaliseTab, type ClearedValue, type FieldValue, type NormalisedRecord, type NormalisedTab, type RejectedRow } from "./normalise";
 export { parsePhone } from "./phones";
@@ -18,5 +19,5 @@ export * from "./rules/enquiries";
 export { searchClients, type ClientMatch, type ClientSearch } from "./tools/clients";
 export { addNormalisedTab, addRemapNeeded, createStudioData, type ClientRecord, type RemapNeeded, type StudioData, type TabRef } from "./tools/data";
 export { findTool, runTool, TOOLS, type Tool, type ToolContext, type ToolRun } from "./tools/registry";
-export { answerWithTool, buildStudioData, describeIssues, describeRejectedRows, MAX_TAB_ROWS, tabRange, tabsBySpreadsheet, TabTooLargeError, type ToolAnswer, type ToolSource } from "./tools/answer";
+export { answerWithTool, buildStudioData, describeIssues, describeRejectedRows, MAX_TAB_ROWS, tabRange, tabsBySpreadsheet, tabsToRead, TabTooLargeError, type ToolAnswer, type ToolSource } from "./tools/answer";
 export { buildJarvisSession, buildSystemInstruction, fenceSheetData, JARVIS_RULES, presentForModel, TOOL_DECLARATIONS, type JarvisSession, type ToolDeclaration } from "./model-view";

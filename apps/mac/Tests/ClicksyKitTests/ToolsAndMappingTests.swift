@@ -161,10 +161,33 @@ nonisolated(unsafe) let suggestionJSON: [String: Any] = [
         }
     }
 
-    @Test func refusesToConfirmWithEveryTabSkipped() {
+    @Test func namesTheOtherTabsPastTheLimitInsteadOfDroppingThemSilently() {
+        let other = MappingReview.tabs(from: response)[0]
+        var many = (0..<21).map { _ in
+            var tab = other
+            tab.choose(entity: nil)
+            return tab
+        }
+        #expect(MappingReview.otherTabsNote(many)?.hasPrefix("Clicksy reads up to 20 tabs set to Other. Not read: Studio 2026") == true)
+        many.removeLast()
+        #expect(MappingReview.otherTabsNote(many) == nil)
+    }
+
+    @Test func refusesToConfirmWhenNoTabHasHeaders() {
+        let tabs = MappingReview.tabs(from: response).filter { $0.headerRow == nil }
+        #expect(throws: MappingReviewError.nothingSelected) { try MappingReview.profile(from: tabs, timezone: "Asia/Kolkata") }
+    }
+
+    @Test func savesATabWithHeadersButNoRecordKindAsAnOtherTabReadAsWritten() throws {
         var tabs = MappingReview.tabs(from: response)
         tabs[0].choose(entity: nil)
-        #expect(throws: MappingReviewError.nothingSelected) { try MappingReview.profile(from: tabs, timezone: "Asia/Kolkata") }
+        let profile = try JSONSerialization.jsonObject(with: MappingReview.profile(from: tabs, timezone: "Asia/Kolkata")) as? [String: Any]
+        #expect((profile?["sheets"] as? [Any])?.isEmpty == true)
+        let others = profile?["otherTabs"] as? [[String: Any]]
+        #expect(others?.count == 1)
+        #expect(others?.first?["headerRow"] as? Int == 2)
+        #expect(others?.first?["dateFormat"] as? String == "DD/MM/YYYY")
+        #expect(others?.first?["spreadsheetTitle"] as? String == "Studio 2026")
     }
 
     @Test func addingPickedFilesNeverListsAFileTwice() {

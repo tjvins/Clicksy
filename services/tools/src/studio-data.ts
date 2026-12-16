@@ -2,7 +2,7 @@ import {
   buildStudioData,
   mappingProfileSchema,
   tabRange,
-  tabsBySpreadsheet,
+  tabsToRead,
   TabTooLargeError,
   type Cell,
   type EntityName,
@@ -10,6 +10,7 @@ import {
   type StudioData,
 } from "@clicksy/studio-core";
 import { AppError } from "./errors";
+import { writeLog } from "./log";
 import { batchReadRanges, downloadFile, findAppDataFile, readModifiedTime } from "./google";
 import { canRevalidate, copyKey, isFresh, readCopy, writeCopy } from "./server-copy";
 
@@ -50,28 +51,64 @@ function parseJson(text: string): unknown {
   }
 }
 
-/** Reads only the tabs mapped to the given entities, one batched call per spreadsheet, all spreadsheets in parallel */
-export async function loadStudioData(token: string, profile: MappingProfile, entities: readonly EntityName[], copy: CopyOptions = { uses: [], isReload: false }): Promise<StudioData> {
+/**
+ * Reads only the tabs mapped to the given entities (every picked tab when `readsAllTabs`), one batched call per
+ * spreadsheet, all spreadsheets in parallel. Other tabs are read apart: one renamed since setup is reported as
+ * unreadable by the tool, never a failed answer
+ */
+export async function loadStudioData(token: string, profile: MappingProfile, entities: readonly EntityName[], copy: CopyOptions = { uses: [], isReload: false }, readsAllTabs = false): Promise<StudioData> {
   const rows = new Map<string, Cell[][]>();
-  await Promise.all(
-    [...tabsBySpreadsheet(profile, entities)].map(async ([spreadsheetId, tabs]) => {
-      const values = await readTabs(token, spreadsheetId, tabs.map((tab) => tab.tab), copy);
-      for (const tab of tabs) rows.set(`${spreadsheetId}|${tab.tab}`, values.get(tab.tab) ?? []);
-    }),
-  );
+  const { required, optional } = tabsToRead(profile, entities, readsAllTabs);
+  const readInto = async ([spreadsheetId, tabs]: [string, string[]], kind: string) => {
+    const values = await readTabs(token, spreadsheetId, tabs, copy, kind);
+    for (const tab of tabs) rows.set(`${spreadsheetId}|${tab}`, values.get(tab) ?? []);
+  };
+  await Promise.all([
+    ...[...required].map((read) => readInto(read, "rows")),
+    ...[...optional].map((read) => readOtherTabs(read, readInto)),
+  ]);
   try {
-    return await buildStudioData(profile, entities, (tab) => rows.get(`${tab.spreadsheetId}|${tab.tab}`) ?? []);
+    return await buildStudioData(profile, entities, (tab) => rows.get(`${tab.spreadsheetId}|${tab.tab}`) ?? null, readsAllTabs);
   } catch (err) {
     if (err instanceof TabTooLargeError) throw new AppError(422, err.code, err.message);
     throw err;
   }
 }
 
+type ReadInto = (read: [string, string[]], kind: string) => Promise<void>;
+
+/**
+ * Other tabs of one spreadsheet in one call; when that fails (Google refuses the whole batch over one renamed tab), each
+ * tab is read alone so only the renamed one is left out. A tab left out of `rows` is reported as unreadable by the tool
+ */
+async function readOtherTabs([spreadsheetId, tabs]: [string, string[]], readInto: ReadInto): Promise<void> {
+  try {
+    await readInto([spreadsheetId, tabs], "other-rows");
+  } catch (err) {
+    rethrowTokenFailure(err);
+    if (tabs.length === 1) return logOtherTabFailure(err);
+    await Promise.all(tabs.map((tab) => readInto([spreadsheetId, [tab]], `other-rows|${tab}`).catch((single: unknown) => {
+      rethrowTokenFailure(single);
+      logOtherTabFailure(single);
+    })));
+  }
+}
+
+// A lost Google token fails every read, so it still fails the answer
+function rethrowTokenFailure(err: unknown): void {
+  if (err instanceof AppError && err.code === "GOOGLE_TOKEN_INVALID") throw err;
+}
+
+function logOtherTabFailure(err: unknown): void {
+  writeLog("warn", "other tab not read", { code: err instanceof AppError ? err.code : "INTERNAL" });
+}
+
 type TabRows = Map<string, Cell[][]>;
 
 /** Rows of these tabs from memory when Drive says the spreadsheet is unchanged, otherwise from Google */
-async function readTabs(token: string, spreadsheetId: string, tabs: string[], { uses, isReload }: CopyOptions): Promise<TabRows> {
-  const key = await copyKey("rows", token, spreadsheetId);
+/** `kind` keeps the mapped and other tabs of one spreadsheet in separate server copies, as they are read apart */
+async function readTabs(token: string, spreadsheetId: string, tabs: string[], { uses, isReload }: CopyOptions, kind: string): Promise<TabRows> {
+  const key = await copyKey(kind, token, spreadsheetId);
   const now = Date.now();
   const cached = isReload ? null : readCopy<TabRows>(key);
   const hasAll = cached !== null && tabs.every((tab) => cached.value.has(tab));

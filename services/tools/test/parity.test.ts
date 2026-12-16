@@ -88,7 +88,7 @@ async function askWorker(name: string, input: Record<string, unknown>) {
 describe("studio-core bundle for the Mac", () => {
   it("plans one batched read per spreadsheet with the Worker's ranges", () => {
     const plan = JSON.parse(core.readPlan(google.mapping ?? "")) as Reply;
-    expect(plan.value).toEqual({ timezone: "Asia/Kolkata", reads: [{ spreadsheetId: SPREADSHEET, tabs: FIXTURE_TABS.map((tab) => tab.tab), ranges: FIXTURE_TABS.map((tab) => `'${tab.tab}'!1:10001`) }] });
+    expect(plan.value).toEqual({ timezone: "Asia/Kolkata", reads: [{ spreadsheetId: SPREADSHEET, tabs: FIXTURE_TABS.map((tab) => tab.tab), ranges: FIXTURE_TABS.map((tab) => `'${tab.tab}'!1:10001`), isOptional: false }] });
   });
 
   it("refuses a mapping file that is not valid", () => {

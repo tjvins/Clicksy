@@ -3,6 +3,9 @@ import { DATE_FORMATS } from "./dates";
 import { ENTITY_NAMES, getFieldSpecs, type EntityName } from "./entities";
 import { STATUS_SETS } from "./statuses";
 
+/** Each extra tab is read on every general question, so their number is bounded */
+export const MAX_OTHER_TABS = 20;
+
 // The JSON stored in the owner's Drive app data folder (ARCHITECTURE section 3.3)
 export const tabMappingSchema = z
   .object({
@@ -42,16 +45,31 @@ export const tabMappingSchema = z
     }
   });
 
+/**
+ * A tab of a picked spreadsheet that holds none of Clicksy's fixed record kinds. It is still read, as written, for
+ * general questions (`queryRows`); optional because mappings saved before M12 have none
+ */
+export const otherTabSchema = z.object({
+  spreadsheetId: z.string().min(1),
+  spreadsheetTitle: z.string().min(1).max(200).optional(),
+  tab: z.string().min(1),
+  headerRow: z.number().int().min(1),
+  dateFormat: z.enum(DATE_FORMATS),
+});
+
 export const mappingProfileSchema = z.object({
   version: z.literal(1),
   sheets: z.array(tabMappingSchema),
+  otherTabs: z.array(otherTabSchema).max(MAX_OTHER_TABS).optional(),
   timezone: z.string().refine(isKnownTimeZone, "timezone must be an IANA zone such as Asia/Kolkata"),
 });
 
 export type TabMapping = z.infer<typeof tabMappingSchema>;
+export type OtherTab = z.infer<typeof otherTabSchema>;
+type TabPlace = Pick<TabMapping, "spreadsheetId" | "spreadsheetTitle" | "tab">;
 
 /** What the owner sees for a tab: the spreadsheet's name, plus the tab only when that spreadsheet has several mapped tabs */
-export function tabLabel(tab: TabMapping, all: readonly TabMapping[]): string {
+export function tabLabel(tab: TabPlace, all: readonly TabPlace[]): string {
   if (!tab.spreadsheetTitle) return tab.tab;
   const hasSiblings = all.some((other) => other !== tab && other.spreadsheetId === tab.spreadsheetId && other.tab !== tab.tab);
   return hasSiblings ? `${tab.spreadsheetTitle} › ${tab.tab}` : tab.spreadsheetTitle;

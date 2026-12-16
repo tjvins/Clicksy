@@ -28,6 +28,11 @@ function isSoftField(type: FieldType): boolean {
 }
 const TOTALS_LABEL = /^(grand\s+|sub\s*)?totals?\b/i;
 
+/** A "Total" or "Grand total" row the owner keeps under the records; it is never a record itself */
+export function isTotalsRow(cells: readonly Cell[]): boolean {
+  return cells.some((cell) => typeof cell === "string" && TOTALS_LABEL.test(cell.trim()));
+}
+
 // Callers run checkStructure first, so every mapped header is present here
 export function normaliseTab(rows: readonly (readonly Cell[])[], tab: TabMapping): NormalisedTab {
   const headers = (rows[tab.headerRow - 1] ?? []).map(normaliseHeader);
@@ -48,7 +53,7 @@ export function normaliseTab(rows: readonly (readonly Cell[])[], tab: TabMapping
     const reasons: string[] = [];
     const failedColumns: string[] = [];
     const cleared: ClearedValue[] = [];
-    if (cells.some((cell) => typeof cell === "string" && TOTALS_LABEL.test(cell.trim()))) {
+    if (isTotalsRow(cells)) {
       result.rejected.push({ row, reasons: ["row looks like a totals row, not a record"], columns: [] });
       return;
     }

@@ -35,6 +35,7 @@ struct MappingReviewView: View {
             Divider()
             ScrollView {
                 VStack(alignment: .leading, spacing: 14) {
+                    if let note = MappingReview.otherTabsNote(tabs) { Banner(symbol: "info.circle.fill", text: note) }
                     ForEach($tabs) { $tab in TabReviewCard(tab: $tab) }
                 }
                 .padding(20)
@@ -74,10 +75,11 @@ private struct TabReviewCard: View {
                 }
                 Spacer()
                 if tab.candidates.isEmpty {
-                    Pill(text: tab.headerRow == nil ? "No header row found" : "Not recognised")
+                    // A tab with headers is still read as written for any question (M12)
+                    Pill(text: tab.headerRow == nil ? "No header row found" : "Read as written")
                 } else {
                     Picker("Holds", selection: Binding(get: { tab.entity }, set: { tab.choose(entity: $0) })) {
-                        Text("Don't use").tag(String?.none)
+                        Text("Other (read as written)").tag(String?.none)
                         ForEach(tab.candidates, id: \.entity) { Text(entityLabel($0.entity)).tag(Optional($0.entity)) }
                     }
                     .frame(width: 200)

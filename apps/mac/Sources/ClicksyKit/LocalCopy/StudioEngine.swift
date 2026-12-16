@@ -38,6 +38,8 @@ public struct CopyPlan: Decodable, Sendable, Equatable {
         public let spreadsheetId: String
         public let tabs: [String]
         public let ranges: [String]
+        /// Other tabs (M12): a failed read leaves them out of the copy, where studio-core reports them as unreadable
+        public let isOptional: Bool
     }
 
     public let timezone: String

@@ -67,9 +67,9 @@ function run(name: string, input: unknown = {}, data = studio()) {
 }
 
 describe("tool registry", () => {
-  it("lists all 20 MVP read-only tools with unique names", () => {
-    expect(new Set(TOOLS.map((tool) => tool.name)).size).toBe(20);
-    expect(TOOLS).toHaveLength(20);
+  it("lists all 22 read-only tools with unique names", () => {
+    expect(new Set(TOOLS.map((tool) => tool.name)).size).toBe(22);
+    expect(TOOLS).toHaveLength(22);
   });
 
   it("rejects unknown input fields so an AI cannot smuggle a studio id", () => {
