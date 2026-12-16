@@ -72,11 +72,24 @@ describe("POST /v1/changes/propose", () => {
     expect(plan).toMatchObject({ kind: "ambiguous", matches: [{ row: 4 }, { row: 5 }] });
   });
 
+  it("opens a record that cannot be cancelled at its row in Google Sheets", async () => {
+    const plan = await propose({ tool: "cancelRecord", args: { entity: "Payment", who: "Meera Iyer" } });
+    expect(plan).toMatchObject({ kind: "cannot_cancel", tab: "Payments" });
+    expect(plan.link).toMatch(new RegExp(`^https://docs\\.google\\.com/spreadsheets/d/[^/]+/edit#gid=\\d+&range=A${String(plan.row)}$`));
+  });
+
+  it("gives Gemini Live the arguments as planned, without the empty ones it sent", async () => {
+    const args = { entity: "Booking", who: "Sana Khan", date: "" };
+    const { body } = await call("/v1/changes/propose", { tool: "cancelRecord", args }, { [LIVE_NONCE_HEADER]: "b".repeat(32) });
+    expect(body.args).toEqual({ entity: "Booking", who: "Sana Khan" });
+  });
+
   it("gives Gemini Live the fenced proposal, saying nothing is saved", async () => {
     const nonce = "a".repeat(32);
     const { body } = await call("/v1/changes/propose", PAYMENT, { [LIVE_NONCE_HEADER]: nonce });
     expect(body.modelResult).toMatch(new RegExp(`^<sheet-data-${nonce}>`));
     expect(body.modelResult).toContain('"saved":false');
+    expect(body.args).toEqual(PAYMENT.args);
     expect(google.writes).toEqual([]);
   });
 });
@@ -87,6 +100,7 @@ describe("POST /v1/changes/apply", () => {
     const { status, body } = await call("/v1/changes/apply", { ...PAYMENT, proposal: plan });
     expect(status).toBe(200);
     expect(body).toMatchObject({ outcome: "SAVED", row: 6, warnings: [] });
+    expect(body.link).toMatch(/#gid=\d+&range=A6$/);
     expect(google.writes.map((write) => write.kind)).toEqual(["insertRow", "cells"]);
     const rows = google.tabs.get("Payments") ?? [];
     expect(rows[5]?.slice(0, 2)).toEqual(["Meera Iyer", "BK-1"]);

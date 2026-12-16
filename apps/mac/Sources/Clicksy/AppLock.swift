@@ -51,6 +51,12 @@ final class AppLock {
         return isAllowed
     }
 
+    /// With the lock on, every change to the owner's sheets is confirmed with Touch ID or the Mac password as well
+    func authorizeChange() async -> Bool {
+        guard isRequired else { return true }
+        return await authenticate(reason: "save this change to your sheet")
+    }
+
     /// Turning the lock on is confirmed with Touch ID, so an owner never sets a lock this Mac cannot open
     func setRequired(_ required: Bool) async {
         guard required != isRequired else { return }

@@ -21,7 +21,7 @@ import { z } from "zod";
 import { appendChangeActivity, findActivityResult } from "./activity";
 import type { AppEnv } from "./env";
 import { AppError } from "./errors";
-import { batchReadRanges, cellRange, insertRow, writeCells } from "./google";
+import { batchReadRanges, buildRowLink, cellRange, insertRow, writeCells } from "./google";
 import { writeLog } from "./log";
 import { forgetSpreadsheetCopy, readMappingProfile } from "./studio-data";
 import { LIVE_NONCE_HEADER, logToolCall } from "./tools-route";
@@ -43,10 +43,13 @@ changesRoute.post("/propose", async (c) => {
   if (liveNonce !== undefined && !/^[0-9a-f]{32}$/.test(liveNonce)) throw new AppError(400, "INVALID_INPUT", "Live session id is not valid");
   const { tool, args } = await readChangeRequest(c, changeInput, liveNonce !== undefined);
   try {
-    const { plan } = await proposeChange(c.get("googleAccessToken"), tool, args);
+    const token = c.get("googleAccessToken");
+    const { plan } = await proposeChange(token, tool, args);
     logToolCall(c, tool.name, plan);
-    if (liveNonce === undefined) return c.json({ plan });
-    return c.json({ plan, modelResult: fenceSheetData(liveNonce, describeForModel(plan)) });
+    const shown = await linkRefusal(token, plan);
+    if (liveNonce === undefined) return c.json({ plan: shown });
+    // The arguments as planned (empty ones dropped): the Mac sends these to apply, which plans again from them
+    return c.json({ plan: shown, args, modelResult: fenceSheetData(liveNonce, describeForModel(plan)) });
   } catch (err) {
     logToolCall(c, tool.name, null, err);
     throw err;
@@ -101,6 +104,12 @@ export async function proposeChange(token: string, tool: ChangeTool, args: unkno
   });
 }
 
+/** A record Clicksy cannot cancel opens in Google Sheets at its row, so the owner can change it there */
+export async function linkRefusal(token: string, plan: PlannedChange["plan"]): Promise<PlannedChange["plan"] & { link?: string }> {
+  if (plan.kind !== "cannot_cancel") return plan;
+  return { ...plan, link: await buildSafeRowLink(token, plan.spreadsheet, plan.tab, plan.row) };
+}
+
 /** What the model is told: a proposal waits for the owner's Confirm; a refusal says why, so it can ask or explain */
 export function describeForModel(plan: PlannedChange["plan"]): Record<string, unknown> {
   if (plan.kind === "proposal") return { kind: "proposal", summary: plan.summary, warnings: plan.warnings, saved: false, next: "The owner must tap Confirm on screen. Nothing is saved yet." };
@@ -122,7 +131,7 @@ async function applyChange(c: Context<AppEnv>, tool: ChangeTool, args: unknown, 
   const { plan, place, read } = await proposeChange(token, tool, args, profile);
   if (plan.kind !== "proposal" || !place || !read || !isSameChange(shown, plan)) {
     logToolCall(c, tool.name, { kind: "ROW_CHANGED" });
-    return { outcome: "ROW_CHANGED", plan };
+    return { outcome: "ROW_CHANGED", plan: await linkRefusal(token, plan) };
   }
 
   const fresh = { ...plan, id: shown.id };
@@ -134,7 +143,20 @@ async function applyChange(c: Context<AppEnv>, tool: ChangeTool, args: unknown, 
   const unconfirmed = findUnconfirmedCells(fresh, rowCells);
   const outcome = unconfirmed.length === 0 ? "SAVED" : "WRITE_NOT_CONFIRMED";
   const warnings = await recordChange(c, tool.name, outcome, fresh, row);
-  return { outcome, proposal: fresh, row, warnings, ...(unconfirmed.length > 0 ? { sheetHolds: unconfirmed } : {}) };
+  const link = await buildSafeRowLink(token, fresh.spreadsheet, fresh.tab, row);
+  return { outcome, proposal: fresh, row, link, warnings, ...(unconfirmed.length > 0 ? { sheetHolds: unconfirmed } : {}) };
+}
+
+/**
+ * The link is a convenience: a failed lookup of the tab's id opens the spreadsheet instead of failing a reply whose
+ * answer, or write, is already done
+ */
+async function buildSafeRowLink(token: string, spreadsheetId: string, tab: string, row: number): Promise<string> {
+  try {
+    return await buildRowLink(token, spreadsheetId, tab, row);
+  } catch {
+    return `https://docs.google.com/spreadsheets/d/${encodeURIComponent(spreadsheetId)}/edit`;
+  }
 }
 
 /** An existing record keeps its row; a new one goes below the last record, with a row inserted above a totals row */

@@ -31,6 +31,8 @@ final class TalkModel {
 
     private let app: AppModel
     private let cache: EncryptedCache<CachedState>?
+    /// The confirmation card of the change Clicksy proposed last (M13)
+    let changes: ChangeConfirmation
 
     /// Called with each answer's text, so voice modes can speak it (M4)
     var onAnswer: ((String) -> Void)?
@@ -38,13 +40,22 @@ final class TalkModel {
     /// panel opens so the answer skips that work
     @ObservationIgnored private var jarvisPreparation: Task<(any Sendable)?, Never>?
 
-    init(app: AppModel, cache: EncryptedCache<CachedState>? = try? EncryptedCache(file: EncryptedCache<CachedState>.defaultFile(), keychain: KeychainStore(service: "com.clicksy.mac"))) {
+    init(app: AppModel, authorizeChange: @escaping @MainActor () async -> Bool,
+         cache: EncryptedCache<CachedState>? = try? EncryptedCache(file: EncryptedCache<CachedState>.defaultFile(), keychain: KeychainStore(service: "com.clicksy.mac"))) {
         self.app = app
         self.cache = cache
+        changes = ChangeConfirmation(
+            apply: { change in
+                guard let client = app.tools else { throw ToolsError.notConnected }
+                return try await client.applyChange(change)
+            },
+            authorize: authorizeChange)
+        changes.onSaved = { [weak self] _ in await self?.changeSaved() }
         loadCache()
     }
 
-    var isBusy: Bool { status == .thinking }
+    /// A change being saved holds new questions too, so its Saved result is never replaced by a newer card
+    var isBusy: Bool { status == .thinking || changes.isApplying }
 
     func ask(_ rawQuestion: String) async {
         let question = rawQuestion.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -52,13 +63,17 @@ final class TalkModel {
         if let smallTalk = SmallTalk.classify(question) { return answerLocally(question, with: smallTalk.reply) }
         let turns = conversation.turns
         let started = generation
+        // A new question leaves the open card unconfirmed
+        changes.discard()
         conversation.append(.init(role: .user, text: String(question.prefix(1000))))
         status = .thinking
         let asked = Date()
         do {
             let reply = try await fetchAnswer(String(question.prefix(1000)), turns: turns, tools: tools)
             guard generation == started else { return }
-            conversation.append(.init(role: .assistant, text: reply.answer, cards: reply.cards, syncedAt: reply.syncedAt))
+            let entry = Conversation.Entry(role: .assistant, text: reply.answer, cards: reply.cards, syncedAt: reply.syncedAt, refusal: reply.refusal)
+            conversation.append(entry)
+            if let change = reply.change { changes.show(change, under: entry.id) }
             reply.cards.forEach { app.noteResult($0.result) }
             app.firstQuestionAsked = true
             app.lastSync = reply.syncedAt
@@ -118,9 +133,20 @@ final class TalkModel {
         // Signed out or disconnected: nothing more is kept from the session
         guard app.tools != nil else { return }
         if case .failed = status { status = .idle }
+        // A spoken question drops the open card as a typed one does; one being saved stays so its result shows
+        let isSaving = changes.isApplying
+        if !exchange.question.isEmpty, !isSaving { changes.discard() }
         if !exchange.question.isEmpty { conversation.append(.init(role: .user, text: exchange.question)) }
-        if !exchange.answer.isEmpty || !exchange.cards.isEmpty {
-            conversation.append(.init(role: .assistant, text: exchange.answer, cards: exchange.cards, syncedAt: exchange.syncedAt))
+        if !exchange.answer.isEmpty || !exchange.cards.isEmpty || exchange.change != nil {
+            let entry = Conversation.Entry(role: .assistant, text: exchange.answer, cards: exchange.cards, syncedAt: exchange.syncedAt, refusal: exchange.refusal)
+            conversation.append(entry)
+            if let change = exchange.change {
+                if isSaving {
+                    conversation.append(.init(role: .assistant, text: "Clicksy is still saving the last change, so this one was not kept. Ask again in a moment."))
+                } else {
+                    changes.show(change, under: entry.id)
+                }
+            }
         }
         exchange.cards.forEach { app.noteResult($0.result) }
         if let syncedAt = exchange.syncedAt { app.lastSync = syncedAt }
@@ -139,6 +165,20 @@ final class TalkModel {
     /// capped to a name's length and cannot carry a long instruction into the conversation
     func choose(_ choice: String) async {
         await ask("I mean \(choice.prefix(120))")
+    }
+
+    /// The card's Cancel: nothing is sent, and the transcript says so
+    func cancelChange() {
+        guard changes.change != nil, !changes.isApplying else { return }
+        changes.discard()
+        conversation.append(.init(role: .assistant, text: "Okay, nothing was saved."))
+        onAnswer?("Okay, nothing was saved.")
+    }
+
+    /// The sheet holds the change now: the local copy and the briefing are read again, so the next answer sees it
+    private func changeSaved() async {
+        await app.refreshLocalCopy(force: false)
+        await refreshBriefing()
     }
 
     /// Fetches today's briefing; offline, the cached one stays with its time and the Offline pill
@@ -174,6 +214,7 @@ final class TalkModel {
         hasSomethingWaiting = false
         generation += 1
         jarvisPreparation = nil
+        changes.discard()
         conversation.clear()
         briefing = nil
         briefingError = nil
@@ -186,6 +227,7 @@ final class TalkModel {
     func clearHistory() {
         generation += 1
         jarvisPreparation = nil
+        changes.discard()
         conversation.clear()
         if case .failed = status { status = .idle }
     }

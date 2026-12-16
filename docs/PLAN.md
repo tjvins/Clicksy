@@ -33,7 +33,7 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 | M12 | Read any sheet: every tab and column, sheet map, general query tool | DONE ([archive](PLAN_ARCHIVE.md#m12---read-any-sheet)) |
 | T8 | Change planning in studio-core: add, edit, cancel proposals in the sheet's own format | DONE ([archive](PLAN_ARCHIVE.md#t8---change-planning-in-studio-core)) |
 | T9 | Changes API: propose and apply, AI wiring for every mode, change log | DONE ([archive](PLAN_ARCHIVE.md#t9---changes-api)) |
-| M13 | Confirmation screen: review, confirm, saved, refresh | TODO |
+| M13 | Confirmation screen: review, confirm, saved, refresh | DONE ([archive](PLAN_ARCHIVE.md#m13---confirmation-screen)) |
 | D1 | Pilot sheets inspection and mapping specification | PARKED |
 | S1 | Technical spikes: Picker, latency, models, speech, Live token | IN PROGRESS |
 | Q1 | Pilot release: notarized DMG, legal pages, reconciliation | TODO |
@@ -67,29 +67,6 @@ Owner decisions (2026-12-16): Clicksy can add, edit and cancel records in the ow
 
 ---
 
-
-## M13 - Confirmation screen
-
-**Goal:** the owner sees exactly what will change, taps Confirm, and the sheet and Clicksy's answers show it at once
-**Depends on:** T9
-
-**Tasks**
-- [ ] Confirmation card in the talk panel for any reply carrying a proposal: action title in plain words ("Record a payment", "Cancel booking"), spreadsheet and tab, a left-aligned table of field, before, after (new rows show only after), warnings with an icon; footer with Confirm (primary) and Cancel; Confirm disabled while applying
-- [ ] Voice modes (Hybrid, Gemini Live, Full Jarvis) speak the summary and "Tap Confirm to save"; spoken words never confirm; closing the panel discards the proposal
-- [ ] Results: Saved (with Open in Google Sheets at that row); "This row changed in Google Sheets since I read it" with the fresh proposal to confirm again; "Changes need internet. Nothing was saved" offline; `cannot_cancel` explains why and opens the row; ambiguous shows the matches to pick, then a new proposal
-- [ ] After Saved: refresh the local copy (M10) for that spreadsheet and drop cached answers, so the next question sees the change
-- [ ] With App lock on (M8), Confirm asks for Touch ID
-- [ ] DESIGN.md: confirmation card, states and copy
-- [ ] Swift tests: no apply call without Confirm; Confirm twice sends one apply; panel close discards; Saved triggers the copy refresh
-
-**Exit criteria**
-- Typed and each voice mode go from request to confirmation card to Saved against the fixture Worker
-- Light and dark screenshots of every card state checked against DESIGN.md
-- `pnpm check` passes; the real-sheet run moves to S1
-
-**Result:** (filled in when DONE)
-
----
 
 ## D1 - Pilot sheets inspection and mapping specification
 
@@ -141,7 +118,7 @@ Owner decisions (2026-12-16): Clicksy can add, edit and cancel records in the ow
 - [ ] Review findings carried from earlier S1 work (code review 2026-12-16), each with a failing test first: (1) Gemini Live `prepare()`/`startListening()` start the microphone after `connectOnce()` even if the panel closed meanwhile (hard rule: mic only while the panel is open); return when the session changed and stop audio in `closeSession`; (2) disconnect never calls `voice.endSession()`, so a lingering Live session can carry one account's answers into the next sign-in; (3) with no payments sheet, a booking with no paid figure reports every past-due instalment as overdue instead of unknown; (4) a job whose linked booking has a different date adds a second, phantom shoot; (5) `.gitleaks.toml` allowlists `keys/`, so a force-added client secret passes `pnpm check`; (6) `PickerWindow.swift` is dead code holding an access token: delete it
 - [ ] From M10: baseline and after timings per step on the real account for Typed, Hybrid, Live and Full Jarvis (timing log with correlation ids); Full Jarvis 20 T6 questions with the answer card on screen p95 under 2 s on Wi-Fi, Network Link Conditioner "Very Bad Network" and Wi-Fi off; offline activity rows appear in order in the real Activity sheet; listing the app container after switch-off, Disconnect and Remove all data shows no copy or queue; JavaScriptCore speed in the signed hardened app; the answer card freshness line, Fast answers card and setup step checked on screen in light and dark
 - [ ] From M12, on the owner's real studio sheet, unchanged, after re-confirming the sheet review once (saved mappings from before M12 have no other tabs): in Hybrid, typed and Full Jarvis (hand-off), "give me the status of photo editing" lists the jobs by their own status words with counts, and "what are all the expected delivery date bookings and how many" lists them with the count, neither mentioning outstanding money; the same two kinds of question on a second, differently laid out sheet; counts match a hand count in the sheet; the same answers from Claude or ChatGPT over MCP; the mapping review's "Other (read as written)" choice, pill and query cards checked on screen in light and dark
-- [ ] From T8, T9 and M13, on a copy of the owner's real studio sheet in their Drive: record a payment, add a booking, move a project stage, edit a client's phone and cancel a booking, by typing and by voice; each lands in the sheet in the owner's own format and words, appears in the Activity sheet with before and after, and the next answer reflects it; editing the row in Google Sheets while the card is open gives "This row changed"; Claude or ChatGPT asked to record a payment cannot; confirmation card states checked on screen in light and dark
+- [ ] From T8, T9 and M13, on a copy of the owner's real studio sheet in their Drive: record a payment, add a booking, move a project stage, edit a client's phone and cancel a booking, by typing and by voice; each lands in the sheet in the owner's own format and words, appears in the Activity sheet with before and after, and the next answer reflects it; editing the row in Google Sheets while the card is open gives "This row changed"; Claude or ChatGPT asked to record a payment cannot; confirmation card states checked on screen in light and dark (every M13 card state screenshotted against DESIGN.md)
 - [ ] Run the T6 evaluation with the Gemini key: `GEMINI_API_KEY=... pnpm --filter @clicksy/tools eval:ask` scores at least 47 of 50 and every miss is a clarification; record the score in the T6 archive entry (from T6)
 
 **Exit criteria**

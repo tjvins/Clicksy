@@ -18,6 +18,7 @@ import {
   type ToolAnswer,
   type ToolContext,
   type MappingProfile,
+  type PlannedChange,
   type Proposal,
 } from "@clicksy/studio-core";
 import { Hono, type Context } from "hono";
@@ -25,7 +26,7 @@ import { z } from "zod";
 import type { AppEnv } from "./env";
 import { AppError } from "./errors";
 import { generateContent, type GeminiContent, type GeminiPart } from "./gemini";
-import { describeForModel, proposeChange } from "./changes-route";
+import { describeForModel, linkRefusal, proposeChange } from "./changes-route";
 import { loadStudioData, readMappingProfile } from "./studio-data";
 import { logToolCall } from "./tools-route";
 
@@ -75,12 +76,12 @@ askRoute.post("/", async (c) => {
     const reply = await generateContent(apiKey, { system, contents, tools, signal });
     contents.push(reply);
     const calls = reply.parts.flatMap((part) => ("functionCall" in part ? [part.functionCall] : []));
-    if (calls.length === 0) return c.json(session.buildResponse(readText(reply.parts), syncedAt));
+    if (calls.length === 0) return c.json(await session.buildAnswerResponse(readText(reply.parts), syncedAt));
     const responses: GeminiPart[] = [];
     for (const call of calls) {
       responses.push({ functionResponse: { name: call.name, response: await session.callTool(call.name, call.args ?? {}) } });
       // A proposal ends the question: the owner confirms on screen, so the model gets no turn to call it saved
-      if (session.proposal) return c.json(session.buildProposalResponse(session.proposal, syncedAt));
+      if (session.change) return c.json(session.buildChangeResponse(session.change, syncedAt));
     }
     contents.push({ role: "user", parts: responses });
   }
@@ -98,7 +99,10 @@ class AskSession {
   readonly nonce = crypto.randomUUID().replace(/-/g, "");
   private readonly cards: ToolAnswer[] = [];
   private callCount = 0;
-  proposal: Proposal | null = null;
+  /** The tool and arguments travel with the proposal: /v1/changes/apply plans the change again from them */
+  change: { tool: string; args: unknown; proposal: Proposal } | null = null;
+  /** The last refusal the owner can act on by tapping: pick one of several matches, or open the row */
+  private refusal: Extract<PlannedChange["plan"], { kind: "ambiguous" | "cannot_cancel" }> | null = null;
 
   constructor(
     private readonly c: Context<AppEnv>,
@@ -144,7 +148,8 @@ class AskSession {
     try {
       const { plan } = await proposeChange(this.c.get("googleAccessToken"), tool, input.data, this.profile);
       logToolCall(this.c, tool.name, plan);
-      if (plan.kind === "proposal") this.proposal = plan;
+      if (plan.kind === "proposal") this.change = { tool: tool.name, args: input.data, proposal: plan };
+      this.refusal = plan.kind === "ambiguous" || plan.kind === "cannot_cancel" ? plan : null;
       return { result: fenceSheetData(this.nonce, describeForModel(plan)) };
     } catch (err) {
       logToolCall(this.c, tool.name, null, err);
@@ -153,9 +158,16 @@ class AskSession {
   }
 
   /** The answer is written here, not by the model, so it can never say the change is saved */
-  buildProposalResponse(proposal: Proposal, syncedAt: Date) {
-    const response = this.buildResponse(`${proposal.summary}. Tap Confirm to save.`, syncedAt);
-    return { ...response, proposal };
+  buildChangeResponse(change: NonNullable<AskSession["change"]>, syncedAt: Date) {
+    const response = this.buildResponse(`${change.proposal.summary}. Tap Confirm to save.`, syncedAt);
+    return { ...response, change };
+  }
+
+  /** The model words the answer; a refusal beside it gives the panel the matches to pick or the row to open */
+  async buildAnswerResponse(answer: string, syncedAt: Date) {
+    const response = this.buildResponse(answer, syncedAt);
+    if (!this.refusal) return response;
+    return { ...response, refusal: await linkRefusal(this.c.get("googleAccessToken"), this.refusal) };
   }
 
   buildResponse(answer: string, syncedAt: Date) {

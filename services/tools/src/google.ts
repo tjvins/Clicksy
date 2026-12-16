@@ -177,11 +177,23 @@ export async function writeCells(token: string, spreadsheetId: string, cells: re
 
 /** Inserts one blank row before `row` (1-based), formatted like the row above, so a totals row moves down */
 export async function insertRow(token: string, spreadsheetId: string, tab: string, row: number): Promise<void> {
-  const url = `${SHEETS}/${encodeURIComponent(spreadsheetId)}?fields=sheets.properties(sheetId,title)`;
-  const info = await readJson<{ sheets?: { properties?: { sheetId?: number; title?: string } }[] }>(await callGoogle({ token, url, notFound: sheetNotAccessible() }));
-  const sheetId = info.sheets?.find((sheet) => sheet.properties?.title === tab)?.properties?.sheetId;
+  const sheetId = await readSheetId(token, spreadsheetId, tab);
   if (sheetId === undefined) throw new AppError(409, "SHEET_TAB_MISSING", "That tab is no longer in the sheet. Review it in Settings");
   const request = { insertDimension: { range: { sheetId, dimension: "ROWS", startIndex: row - 1, endIndex: row }, inheritFromBefore: true } };
   const init = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ requests: [request] }) };
   await callGoogle({ token, url: `${SHEETS}/${encodeURIComponent(spreadsheetId)}:batchUpdate`, init, notFound: sheetNotAccessible() });
+}
+
+/** The tab's numeric id (the `gid` in its link); undefined when the tab is no longer in the spreadsheet */
+async function readSheetId(token: string, spreadsheetId: string, tab: string): Promise<number | undefined> {
+  const url = `${SHEETS}/${encodeURIComponent(spreadsheetId)}?fields=sheets.properties(sheetId,title)`;
+  const info = await readJson<{ sheets?: { properties?: { sheetId?: number; title?: string } }[] }>(await callGoogle({ token, url, notFound: sheetNotAccessible() }));
+  return info.sheets?.find((sheet) => sheet.properties?.title === tab)?.properties?.sheetId;
+}
+
+/** Opens the spreadsheet at that row of the tab; just the spreadsheet when the tab has gone */
+export async function buildRowLink(token: string, spreadsheetId: string, tab: string, row: number): Promise<string> {
+  const base = `https://docs.google.com/spreadsheets/d/${encodeURIComponent(spreadsheetId)}/edit`;
+  const sheetId = await readSheetId(token, spreadsheetId, tab);
+  return sheetId === undefined ? base : `${base}#gid=${sheetId}&range=A${row}`;
 }

@@ -3,7 +3,7 @@ import SwiftUI
 /// The idle moves the lens takes turns doing, one every 15-30 s (owner decision 2026-12-16). Breathing closes the
 /// widget's own iris, so WidgetView runs that one; the layer below adds the mic glow to it
 enum IdleMove: CaseIterable {
-    case focusHunt, glint, zoomPull, breathe, blink, sparkle, soundWave
+    case focusHunt, glint, zoomPull, breathe, wink, sparkle, soundWave
 
     /// How long the move runs, so the next one is timed from its end
     var duration: Double {
@@ -12,7 +12,7 @@ enum IdleMove: CaseIterable {
         case .glint: 1.1
         case .zoomPull: 1.8
         case .breathe: 1.4
-        case .blink: 2.2
+        case .wink: 1.1
         case .sparkle: 1.6
         case .soundWave: 1.8
         }
@@ -114,8 +114,8 @@ struct IdleMoveLayer: View {
     @State private var glint: CGFloat = -1
     @State private var flare = 0.0
     @State private var micGlow = 0.0
-    @State private var eyes = 0.0
-    @State private var eyeOpen: CGFloat = 1
+    /// Left and right eye, 1 open and 0.1 shut
+    @State private var eyeOpen: [CGFloat] = [1, 1]
     @State private var sparkles = [0.0, 0.0, 0.0]
     @State private var waves: [CGFloat] = [0, 0, 0]
 
@@ -143,6 +143,14 @@ struct IdleMoveLayer: View {
         }
         .frame(width: g.logo, height: g.logo)
         .allowsHitTesting(false)
+        // The eyes blink once every 2 s on their own, skipped while a wink holds one eye shut (owner decision 2026-12-16)
+        .task {
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2))
+                guard !Task.isCancelled, eyeOpen == [1, 1] else { continue }
+                await blink()
+            }
+        }
         .task(id: cue?.id) {
             guard let cue else { return }
             await play(cue.move)
@@ -206,7 +214,8 @@ struct IdleMoveLayer: View {
         .blendMode(.screen)
     }
 
-    /// Two eyes over the mic: the pupil is darkened behind them so the mic does not show through
+    /// Two eyes over the mic, shown whenever the widget is idle (owner decision 2026-12-16): the pupil is darkened
+    /// behind them so the mic does not show through
     private var blinkingEyes: some View {
         let g = geometry, eye = g.pupil * 0.16
         return ZStack {
@@ -214,15 +223,14 @@ struct IdleMoveLayer: View {
                                          center: .center, startRadius: 0, endRadius: g.pupil * 0.45))
                 .frame(width: g.pupil * 0.9, height: g.pupil * 0.9)
             HStack(spacing: eye * 0.9) {
-                ForEach(0..<2, id: \.self) { _ in
+                ForEach(0..<2, id: \.self) { i in
                     Capsule().fill(.white).frame(width: eye, height: eye * 1.7)
-                        .scaleEffect(x: 1, y: eyeOpen, anchor: .center)
+                        .scaleEffect(x: 1, y: eyeOpen[i], anchor: .center)
                         .shadow(color: Theme.accent, radius: 2)
                 }
             }
         }
         .offset(gaze)
-        .opacity(eyes)
     }
 
     private func play(_ move: IdleMove) async {
@@ -231,7 +239,7 @@ struct IdleMoveLayer: View {
         case .glint: await sweepGlint()
         case .zoomPull: await pullZoom()
         case .breathe: await glowMic()
-        case .blink: await blink()
+        case .wink: await wink()
         case .sparkle: await twinkle()
         case .soundWave: await sendWaves()
         }
@@ -278,14 +286,16 @@ struct IdleMoveLayer: View {
     }
 
     private func blink() async {
-        await step(0.3, .easeOut(duration: 0.3)) { eyes = 1 }
-        for pause in [0.5, 0.15] {
-            try? await Task.sleep(for: .seconds(pause))
-            await step(0.08, .easeIn(duration: 0.08)) { eyeOpen = 0.1 }
-            await step(0.12, .easeOut(duration: 0.12)) { eyeOpen = 1 }
-        }
-        try? await Task.sleep(for: .seconds(0.45))
-        await step(0.3, .easeIn(duration: 0.3)) { eyes = 0 }
+        await step(0.08, .easeIn(duration: 0.08)) { eyeOpen = [0.1, 0.1] }
+        await step(0.12, .easeOut(duration: 0.12)) { eyeOpen = [1, 1] }
+    }
+
+    /// One eye shuts, holds a moment and opens, the other stays open
+    private func wink() async {
+        let side = Int.random(in: 0...1)
+        await step(0.15, .easeIn(duration: 0.15)) { eyeOpen[side] = 0.1 }
+        try? await Task.sleep(for: .seconds(0.4))
+        await step(0.2, .spring(response: 0.25, dampingFraction: 0.5)) { eyeOpen[side] = 1 }
     }
 
     private func twinkle() async {

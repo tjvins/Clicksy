@@ -403,7 +403,7 @@ private struct WidgetView: View {
             guard blinking else { return }
             withAnimation(.easeInOut(duration: 0.7).repeatForever(autoreverses: true)) { dotLit = false }
         }
-        // One idle move every 15-30 s while idle and seen, the first a few seconds after the widget shows (owner decision
+        // One idle move every 5 s while idle and seen, the first a few seconds after the widget shows (owner decision
         // 2026-12-16); the task sleeps in between, so nothing runs
         .task(id: look == .idle && isAnimating) {
             guard look == .idle, isAnimating else { return }
@@ -418,7 +418,7 @@ private struct WidgetView: View {
                     try? await Task.sleep(for: .seconds(0.7))
                     withAnimation(.easeInOut(duration: 0.7)) { irisOpening = 1 }
                 }
-                wait = move.duration + Double.random(in: 15...30)
+                wait = move.duration + 5
             }
         }
         .accessibilityElement()

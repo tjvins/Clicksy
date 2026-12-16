@@ -5,7 +5,7 @@ import ClicksyKit
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let model = AppModel()
     private let lock = AppLock()
-    private lazy var talk = TalkModel(app: model)
+    private lazy var talk = TalkModel(app: model, authorizeChange: { [lock] in await lock.authorizeChange() })
     private var statusMenu: StatusMenu?
     private lazy var settingsWindow = SettingsWindowController(model: model, voice: voice, routine: routine.settings, lock: lock, talk: talk)
     private lazy var routine = DailyRoutine(app: model, talk: talk, openPanel: { [weak self] speak in self?.showBriefing(speak: speak) },

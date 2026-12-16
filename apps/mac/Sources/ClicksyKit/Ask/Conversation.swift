@@ -9,14 +9,17 @@ public struct Conversation: Codable, Sendable, Equatable {
         public let text: String
         public var cards: [AnswerCard] = []
         public var syncedAt: Date?
+        /// Matches to pick or a row to open, for a change Clicksy would not plan
+        public var refusal: ChangeRefusal?
         /// When the turn was added
         public var at: Date?
 
-        public init(role: Role, text: String, cards: [AnswerCard] = [], syncedAt: Date? = nil, at: Date = Date()) {
+        public init(role: Role, text: String, cards: [AnswerCard] = [], syncedAt: Date? = nil, refusal: ChangeRefusal? = nil, at: Date = Date()) {
             self.role = role
             self.text = text
             self.cards = cards
             self.syncedAt = syncedAt
+            self.refusal = refusal
             self.at = at
         }
     }

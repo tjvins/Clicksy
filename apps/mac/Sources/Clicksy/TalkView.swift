@@ -61,6 +61,10 @@ struct TalkView: View {
                         EntryView(entry: entry, choose: { choice in Task { await talk.choose(choice) } },
                                   reviewMapping: { openSettings() }, reload: { Task { await app.syncNow() } })
                             .id(entry.id)
+                        if talk.changes.entryId == entry.id {
+                            ChangeCardView(changes: talk.changes, cancel: { talk.cancelChange() },
+                                           choose: { choice in talk.changes.discard(); Task { await talk.choose(choice) } })
+                        }
                     }
                     if !voice.liveTranscript.isEmpty {
                         UserBubble(text: voice.liveTranscript).opacity(0.7)
@@ -73,6 +77,7 @@ struct TalkView: View {
                 .padding(14)
             }
             .onChange(of: talk.conversation.entries.count) { proxy.scrollTo("bottom") }
+            .onChange(of: talk.changes.state) { proxy.scrollTo("bottom") }
             .onChange(of: talk.generation) { question = "" }
             .onChange(of: voice.liveTranscript) { proxy.scrollTo("bottom") }
             .onChange(of: voice.liveReply) { proxy.scrollTo("bottom") }
@@ -192,6 +197,7 @@ private struct EntryView: View {
                 ForEach(Array(entry.cards.enumerated()), id: \.offset) { _, card in
                     AnswerCardView(display: CardPresenter.present(card), syncedAt: entry.syncedAt, choose: choose, reviewMapping: reviewMapping, reload: reload)
                 }
+                if let refusal = entry.refusal { ChangeRefusalView(refusal: refusal, choose: choose) }
             }
         }
     }

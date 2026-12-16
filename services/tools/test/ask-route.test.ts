@@ -47,7 +47,8 @@ describe("POST /v1/ask with a change", () => {
     const { status, body } = await ask({ question: "Record 20,000 from Meera today" });
     expect(status).toBe(200);
     expect(google.geminiRequests).toHaveLength(1);
-    expect((body as unknown as { proposal: { kind: string; tab: string } }).proposal).toMatchObject({ kind: "proposal", tab: "Payments" });
+    const { change } = body as unknown as { change: { tool: string; args: unknown; proposal: { kind: string; tab: string } } };
+    expect(change).toMatchObject({ tool: "addPayment", args: PAYMENT_CALL, proposal: { kind: "proposal", tab: "Payments" } });
     expect(body.answer).toMatch(/^New payment for Meera Iyer in Payments: .*\. Tap Confirm to save\.$/);
     expect(body.answer).not.toContain("Saved");
     expect(google.writes).toEqual([]);
@@ -67,7 +68,8 @@ describe("POST /v1/ask with a change", () => {
     const { body } = await ask({ question: "Change Priya Sharma's phone to 9000000000" });
     expect(body.answer).toBe("Which Priya Sharma?");
     expect(functionResponses(google.geminiRequests[1])[0]?.response.result).toContain('"kind":"ambiguous"');
-    expect((body as unknown as { proposal?: unknown }).proposal).toBeUndefined();
+    expect((body as unknown as { change?: unknown }).change).toBeUndefined();
+    expect((body as unknown as { refusal: unknown }).refusal).toMatchObject({ kind: "ambiguous", matches: [{ row: expect.any(Number) }, { row: expect.any(Number) }] });
   });
 });
 

@@ -258,6 +258,17 @@ final class GeminiLiveVoiceProvider: NSObject, VoiceProvider {
         }
         let response: JSONValue
         do {
+            guard !ChangeTools.names.contains(call.name) else {
+                // A change is only proposed: the card shows it and the owner's Confirm button is the only way it is written
+                guard !turn.hasChange(inTurn: turnNumber) else {
+                    return send(LiveProtocol.toolResponse(id: call.id, name: call.name, response: LiveProtocol.oneChangeAtATime))
+                }
+                let reply = try await tools.proposeChange(call.name, args: .object(call.args), liveNonce: grant.nonce)
+                guard current == session else { return }
+                guard let planned = reply.args else { throw ToolsError.malformedResponse("propose: no arguments for Live") }
+                try turn.add(reply.plan, tool: call.name, args: planned, toTurn: turnNumber)
+                return send(LiveProtocol.toolResponse(id: call.id, name: call.name, response: LiveProtocol.modelResponse(for: reply)))
+            }
             let reply = try await tools.runTool(call.name, input: call.args, liveNonce: grant.nonce)
             guard current == session else { return }
             turn.add(reply, toTurn: turnNumber)

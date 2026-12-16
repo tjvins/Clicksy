@@ -60,6 +60,21 @@ public struct ToolsClient: Sendable {
         return try await post("v1/tools/\(name)", body: input, headers: headers)
     }
 
+    /// Plans a change and writes nothing; `liveNonce` marks a Gemini Live call, whose reply carries `modelResult`
+    public func proposeChange(_ tool: String, args: JSONValue, liveNonce: String? = nil) async throws -> ProposeResponse {
+        struct Reply: Decodable { let plan: JSONValue; let args: JSONValue?; let modelResult: String? }
+        let headers = liveNonce.map { ["X-Clicksy-Live-Nonce": $0] } ?? [:]
+        let reply: Reply = try await post("v1/changes/propose", body: ["tool": JSONValue.string(tool), "args": args], headers: headers)
+        return ProposeResponse(plan: try ChangePlan(reply.plan), args: reply.args, modelResult: reply.modelResult)
+    }
+
+    /// Writes the change the owner confirmed on screen; the Worker plans it again and writes only if nothing changed
+    public func applyChange(_ change: ProposedChange) async throws -> ApplyResult {
+        // Apply makes up to ten Google calls in a row; giving up early would leave the owner unsure it was written
+        let reply: JSONValue = try await post("v1/changes/apply", body: change, timeout: 60)
+        return try ApplyResult(reply)
+    }
+
     /// Activity rows for answers worked out on this Mac, oldest first, at most 100 a call
     public func appendActivity(_ rows: [ActivityRow]) async throws {
         struct Reply: Decodable { let appended: Int }
@@ -201,14 +216,20 @@ public struct AskResponse: Codable, Sendable, Equatable {
     public let cards: [AnswerCard]
     public let sources: [SheetSource]
     public let syncedAt: Date
+    /// A change to confirm on screen (T9); the answer then reads its summary and "Tap Confirm to save"
+    public let change: ProposedChange?
+    /// Matches to pick or a row to open, beside the model's own words
+    public let refusal: ChangeRefusal?
 
-    enum CodingKeys: String, CodingKey { case answer, cards, sources, syncedAt }
+    enum CodingKeys: String, CodingKey { case answer, cards, sources, syncedAt, change, refusal }
 
-    public init(answer: String, cards: [AnswerCard], sources: [SheetSource], syncedAt: Date) {
+    public init(answer: String, cards: [AnswerCard], sources: [SheetSource], syncedAt: Date, change: ProposedChange? = nil, refusal: ChangeRefusal? = nil) {
         self.answer = answer
         self.cards = cards
         self.sources = sources
         self.syncedAt = syncedAt
+        self.change = change
+        self.refusal = refusal
     }
 
     public init(from decoder: Decoder) throws {
@@ -217,6 +238,8 @@ public struct AskResponse: Codable, Sendable, Equatable {
         cards = try container.decode([AnswerCard].self, forKey: .cards)
         sources = try container.decode([SheetSource].self, forKey: .sources)
         syncedAt = try decodeISODate(container, .syncedAt)
+        change = try container.decodeIfPresent(ProposedChange.self, forKey: .change)
+        refusal = try container.decodeIfPresent(ChangeRefusal.self, forKey: .refusal)
     }
 }
 
