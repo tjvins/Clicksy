@@ -22,7 +22,7 @@ import Testing
         let suite = "clicksy.tests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
         defaults.set(LockAfterIdle.oneHour.rawValue, forKey: LockAfterIdle.defaultsKey)
-        let cache = EncryptedCache(file: folder.appending(path: "cache.bin"), keychain: keychain)
+        let cache = EncryptedCache<CachedState>(file: folder.appending(path: "cache.bin"), keychain: keychain)
         try cache.save(CachedState(briefing: ToolResponse(tool: "getDailyBriefing", result: .object(["date": .string("2026-12-16")]), source: [], syncedAt: Date(), warnings: [])))
         try keychain.set(Data("refresh".utf8), for: "google-refresh-token")
         try keychain.set(Data("owner@example.com".utf8), for: "google-email")
@@ -33,7 +33,7 @@ import Testing
 
         #expect(try data.isEmpty())
         #expect(!FileManager.default.fileExists(atPath: folder.path))
-        #expect(try keychain.data(for: EncryptedCache.keyAccount) == nil)
+        #expect(try keychain.data(for: "cache-key") == nil)
         #expect(try keychain.data(for: "google-refresh-token") == nil)
         #expect(try cache.load() == nil)
     }

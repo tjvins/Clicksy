@@ -52,9 +52,19 @@ public struct ToolsClient: Sendable {
         try await post("v1/ask", body: AskRequest(question: question, turns: turns))
     }
 
-    /// `liveNonce` marks a call relayed from a Gemini Live session; the reply then carries `modelResult`
-    public func runTool(_ name: String, input: [String: JSONValue] = [:], liveNonce: String? = nil) async throws -> ToolResponse {
-        try await post("v1/tools/\(name)", body: input, headers: liveNonce.map { ["X-Clicksy-Live-Nonce": $0] } ?? [:])
+    /// `liveNonce` marks a call relayed from a Gemini Live session; the reply then carries `modelResult`. `isReload`
+    /// (the owner pressed Reload) makes the service read Google now instead of its short-lived copy
+    public func runTool(_ name: String, input: [String: JSONValue] = [:], liveNonce: String? = nil, isReload: Bool = false) async throws -> ToolResponse {
+        var headers = liveNonce.map { ["X-Clicksy-Live-Nonce": $0] } ?? [:]
+        if isReload { headers["Cache-Control"] = "no-cache" }
+        return try await post("v1/tools/\(name)", body: input, headers: headers)
+    }
+
+    /// Activity rows for answers worked out on this Mac, oldest first, at most 100 a call
+    public func appendActivity(_ rows: [ActivityRow]) async throws {
+        struct Reply: Decodable { let appended: Int }
+        let reply: Reply = try await post("v1/activity", body: ["rows": rows])
+        guard reply.appended == rows.count else { throw ToolsError.malformedResponse("activity: \(reply.appended) of \(rows.count) rows appended") }
     }
 
     public func liveToken() async throws -> LiveGrant {

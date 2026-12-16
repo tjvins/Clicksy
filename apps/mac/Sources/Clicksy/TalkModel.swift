@@ -28,12 +28,15 @@ final class TalkModel {
     private(set) var generation = 0
 
     private let app: AppModel
-    private let cache: EncryptedCache?
+    private let cache: EncryptedCache<CachedState>?
 
     /// Called with each answer's text, so voice modes can speak it (M4)
     var onAnswer: ((String) -> Void)?
+    /// Full Jarvis's rules and warmed-up model for the next question (a JarvisPreparation on macOS 26), made when the
+    /// panel opens so the answer skips that work
+    @ObservationIgnored private var jarvisPreparation: Task<(any Sendable)?, Never>?
 
-    init(app: AppModel, cache: EncryptedCache? = try? EncryptedCache(file: EncryptedCache.defaultFile(), keychain: KeychainStore(service: "com.clicksy.mac"))) {
+    init(app: AppModel, cache: EncryptedCache<CachedState>? = try? EncryptedCache(file: EncryptedCache<CachedState>.defaultFile(), keychain: KeychainStore(service: "com.clicksy.mac"))) {
         self.app = app
         self.cache = cache
         loadCache()
@@ -49,6 +52,7 @@ final class TalkModel {
         let started = generation
         conversation.append(.init(role: .user, text: String(question.prefix(1000))))
         status = .thinking
+        let asked = Date()
         do {
             let reply = try await fetchAnswer(String(question.prefix(1000)), turns: turns, tools: tools)
             guard generation == started else { return }
@@ -59,6 +63,11 @@ final class TalkModel {
             isOffline = false
             status = .idle
             onAnswer?(reply.answer)
+            timingLog.info("answer shown \(Int(Date().timeIntervalSince(asked) * 1000)) ms after asking")
+            if VoiceMode.current == .jarvis {
+                prepareJarvis()
+                Task { await app.flushActivity() }
+            }
         } catch {
             guard generation == started else { return }
             app.problems.record(error, area: "ask")
@@ -83,9 +92,22 @@ final class TalkModel {
         guard VoiceMode.current == .jarvis else { return try await tools.ask(question: question, turns: turns) }
         #if canImport(FoundationModels)
         guard #available(macOS 26, *) else { throw JarvisError.notReady(.needsNewerMacOS) }
-        return try await JarvisAssistant(tools: tools).answer(question: question, turns: turns)
+        let prepared = await jarvisPreparation?.value as? JarvisPreparation
+        jarvisPreparation = nil
+        return try await JarvisAssistant(tools: tools, local: app.local).answer(question: question, turns: turns, prepared: prepared)
         #else
         throw JarvisError.notReady(.needsNewerMacOS)
+        #endif
+    }
+
+    /// The panel opened: in Full Jarvis, read the rules and warm up the on-device model before the owner finishes asking.
+    /// A failure here is left for the question itself to report
+    func prepareJarvis() {
+        guard VoiceMode.current == .jarvis, let tools = app.tools, app.isConnected else { return }
+        #if canImport(FoundationModels)
+        guard #available(macOS 26, *) else { return }
+        let assistant = JarvisAssistant(tools: tools, local: app.local)
+        jarvisPreparation = Task { try? await assistant.prepare() }
         #endif
     }
 
@@ -148,6 +170,7 @@ final class TalkModel {
 
     func clearAll() {
         generation += 1
+        jarvisPreparation = nil
         conversation.clear()
         briefing = nil
         briefingError = nil
@@ -159,6 +182,7 @@ final class TalkModel {
     /// Starts a fresh conversation (the panel closed); today's briefing stays for offline use
     func clearHistory() {
         generation += 1
+        jarvisPreparation = nil
         conversation.clear()
         if case .failed = status { status = .idle }
     }

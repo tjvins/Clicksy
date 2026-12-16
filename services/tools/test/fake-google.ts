@@ -62,6 +62,15 @@ export const FIXTURE_TABS: FixtureTab[] = [
   },
 ];
 
+/** Input for each tool that needs one, used when every tool is run over the fixture sheets */
+export const TOOL_INPUTS: Record<string, Record<string, unknown>> = {
+  checkAvailability: { date: "2026-03-05" },
+  searchClient: { query: "Meera" },
+  getClientDetails: { query: "Meera" },
+  getBookingDetails: { bookingRef: "BK-1" },
+  draftMessage: { purpose: "payment_reminder", clientName: "Meera Iyer" },
+};
+
 export async function buildMappingProfile(tabs = FIXTURE_TABS) {
   const sheets = await Promise.all(
     tabs.map(async (tab) => ({
@@ -87,11 +96,17 @@ export function replyCall(name: string, args: Record<string, unknown> = {}): Gem
 export type FakeGoogle = {
   tabs: Map<string, Cell[][]>;
   mapping: string | null;
+  /** Drive's last-change time of the mapping file; a test that saves a new mapping bumps it */
+  mappingModifiedTime: string;
   tokenSub: string;
   activityId: string | null;
   appended: string[][];
   createdCount: number;
   batchGetFailure: Response | null;
+  /** Drive's last-change time of the fixture spreadsheet; a test that edits a tab bumps it as Google would */
+  sheetModifiedTime: string;
+  batchGetCount: number;
+  tokenInfoCount: number;
   /** Scripted model turns, used in order. null forwards to the real Gemini API (live evaluation) */
   gemini: GeminiReply[] | null;
   geminiRequests: GeminiRequest[];
@@ -112,11 +127,15 @@ export async function createFakeGoogle(realFetch: typeof fetch = fetch): Promise
   const fake: FakeGoogle = {
     tabs: new Map(FIXTURE_TABS.map((tab) => [tab.tab, tab.rows])),
     mapping: JSON.stringify(await buildMappingProfile()),
+    mappingModifiedTime: "2026-02-01T10:00:00.000Z",
     tokenSub: STUDIO_ID,
     activityId: null,
     appended: [],
     createdCount: 0,
     batchGetFailure: null,
+    sheetModifiedTime: "2026-02-28T10:00:00.000Z",
+    batchGetCount: 0,
+    tokenInfoCount: 0,
     gemini: [],
     geminiRequests: [],
     geminiFailure: null,
@@ -135,14 +154,17 @@ export async function createFakeGoogle(realFetch: typeof fetch = fetch): Promise
       if (url.hostname === "oauth2.googleapis.com") {
         const token = new URLSearchParams(String(init?.body)).get("access_token");
         if (token !== ACCESS_TOKEN) return json({ error: "invalid_token" }, 400);
-        return json({ sub: fake.tokenSub, azp: CLIENT_ID, scope: "openid https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.appdata" });
+        fake.tokenInfoCount += 1;
+        const exp = String(Math.floor(Date.now() / 1000) + 3600);
+        return json({ sub: fake.tokenSub, azp: CLIENT_ID, exp, scope: "openid https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.appdata" });
       }
       const auth = new Headers(init?.headers).get("Authorization");
       if (auth !== `Bearer ${ACCESS_TOKEN}`) return json({}, 401);
       if (url.pathname === "/drive/v3/files" && method === "GET") {
-        if (url.searchParams.get("spaces") === "appDataFolder") return json({ files: fake.mapping ? [{ id: "mapping-file" }] : [] });
+        if (url.searchParams.get("spaces") === "appDataFolder") return json({ files: fake.mapping ? [{ id: "mapping-file", modifiedTime: fake.mappingModifiedTime }] : [] });
         return json({ files: fake.activityId ? [{ id: fake.activityId }] : [] });
       }
+      if (url.pathname === `/drive/v3/files/${SPREADSHEET}` && url.searchParams.get("fields") === "modifiedTime") return json({ modifiedTime: fake.sheetModifiedTime });
       if (url.pathname === "/drive/v3/files/mapping-file") return new Response(fake.mapping ?? "", { status: fake.mapping ? 200 : 404 });
       if (url.pathname === "/drive/v3/files" && method === "POST") {
         fake.createdCount += 1;
@@ -151,6 +173,7 @@ export async function createFakeGoogle(realFetch: typeof fetch = fetch): Promise
       }
       if (url.pathname === `/v4/spreadsheets/${SPREADSHEET}/values:batchGet`) {
         if (fake.batchGetFailure) return fake.batchGetFailure;
+        fake.batchGetCount += 1;
         const ranges = url.searchParams.getAll("ranges");
         return json({ valueRanges: ranges.map((range) => ({ values: (fake.tabs.get(unquote(range)) ?? []).slice(0, Number(range.split(":").at(-1))) })) });
       }

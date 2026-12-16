@@ -9,5 +9,5 @@ export const workersStub = {
 
 export default defineConfig({
   resolve: workersStub.resolve,
-  test: { include: ["test/**/*.test.ts"], server: workersStub.server },
+  test: { include: ["test/**/*.test.ts"], setupFiles: ["test/setup.ts"], server: workersStub.server },
 });

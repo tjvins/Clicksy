@@ -1,6 +1,6 @@
 import { TOOLS } from "@clicksy/studio-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { presentForModel } from "../src/ask-prompt";
+import { presentForModel } from "@clicksy/studio-core";
 import { ACCESS_TOKEN_HEADER } from "../src/auth";
 import type { Env } from "../src/env";
 import { ACCESS_TOKEN, createFakeGoogle, type FakeGoogle } from "./fake-google";

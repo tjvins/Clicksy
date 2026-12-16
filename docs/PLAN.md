@@ -28,7 +28,9 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 | M8 | Privacy & Security and Account tabs | DONE ([archive](PLAN_ARCHIVE.md#m8---privacy--security-and-account-tabs)) |
 | T7 | MCP server for Claude and ChatGPT | DONE ([archive](PLAN_ARCHIVE.md#t7---mcp-server)) |
 | M9 | AI apps card in Integrations | DONE ([archive](PLAN_ARCHIVE.md#m9---ai-apps-card-in-integrations)) |
-| M10 | Fast answers: local studio copy, answers in 2 s on slow internet | TODO |
+| M10 | Fast answers: local studio copy, answers in 2 s on slow internet | DONE ([archive](PLAN_ARCHIVE.md#m10---fast-answers)) |
+| M11 | Living widget: lens animations, shutter click, corner snap | IN PROGRESS |
+| M12 | Read any sheet: every tab and column, sheet map, general query tool | TODO |
 | D1 | Pilot sheets inspection and mapping specification | PARKED |
 | S1 | Technical spikes: Picker, latency, models, speech, Live token | IN PROGRESS |
 | Q1 | Pilot release: notarized DMG, legal pages, reconciliation | TODO |
@@ -45,35 +47,58 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 
 
 
-## M10 - Fast answers
 
-**Goal:** an answer appears within 2 s of asking, even on slow or no internet (user decision, 2026-12-16: today answers take 6-10 s and Indian studio internet is often slow)
-**Depends on:** M7 (Full Jarvis), M8 (Privacy & Security tab)
+## M11 - Living widget
 
-**Why this design:** on a slow connection every trip over the owner's internet costs 1-3 s, so 2 s is only reachable with no trip at all. Full Jarvis already runs the AI on the Mac; this phase moves its data and calculations there too. Gemini modes still need the internet and are sped up by a server copy, but are not held to 2 s on slow internet
+**Goal:** the floating widget feels like a live camera lens instead of a still picture: it clicks like a shutter, shows each state through the lens itself and tells the owner when something is waiting (owner decision 2026-12-16)
+**Depends on:** M10 (built after it is DONE; both touch `AppDelegate` and the talk flow)
 
 **Tasks**
-- [ ] Measure first, on the real connected account: log per step (token check, mapping read, sheet read, each model turn, card shown, first spoken word) with the correlation id, for Typed, Hybrid, Live and Full Jarvis; record the baseline in this section
-- [ ] Bundle `packages/studio-core` plus the tool runner and the fenced `modelResult` builder (moved from `services/tools` into studio-core so both share it) into one JS file with esbuild; run it on the Mac in JavaScriptCore. No calculation is rewritten in Swift
-- [ ] Parity test: every tool over the T5/T6 fixtures gives byte-identical `result` and `modelResult` from the Worker and from the Mac bundle; `pnpm check` runs it
-- [ ] Local studio copy: on connect, Reload and every 15 min while online, the Mac reads the mapped tabs straight from Google (one `batchGet` per spreadsheet, same `drive.file` token) and stores the rows in an encrypted file in the app container (`EncryptedCache`, AES-GCM, key in the Keychain). Before re-reading, one Drive `modifiedTime` check per spreadsheet skips unchanged ones. Mapping profile cached the same way
-- [ ] Full Jarvis tool calls run against the local copy through the bundle, never `/v1/tools`, when the copy exists; with no copy it falls back to `/v1/tools` as today
-- [ ] Single-pass answers: prewarm the Foundation Models session when the talk panel opens; the model picks one tool and its arguments in one guided-generation call; the card and spoken sentence come from the existing presenters, so a second model turn is needed only for questions that need two or more tools
-- [ ] Freshness: every answer from the local copy shows "From your sheets, updated 10:42"; a copy older than 24 h shows an amber "Data may be out of date - Reload" line; Reload shows progress and the last update time
-- [ ] Activity log offline: local tool calls queue their activity rows (encrypted, with correlation ids) and flush in order when online through a new `POST /v1/activity` (Zod-validated, at most 100 rows a call, same auth as `/v1/tools`)
-- [ ] Consent: setup checklist step and a Privacy & Security switch "Keep an encrypted copy of my studio data on this Mac for fast and offline answers" (on after the owner accepts in setup). Off deletes the copy and the queue. Disconnect and "Remove all Clicksy data" wipe both. Location is fixed to the app container (a user-chosen folder could not be encrypted and locked the same way)
-- [ ] Server copy for Gemini modes and Claude/ChatGPT: per-isolate memory cache of the Google token check (until token expiry), mapping profile and sheet rows (60 s, keyed by SHA-256 of token and spreadsheet id, revalidated by Drive `modifiedTime`); no studio data written to KV or disk
-- [ ] Update ARCHITECTURE (module map, data locations, budgets, decisions), DESIGN (freshness line, consent copy) and PRD if a feature description changes
+- [ ] Lens layers in `FloatingWidget.swift`: iris blades and ring glow drawn in SwiftUI over the artwork, sized to the artwork's iris and ring
+- [ ] Every motion in [DESIGN section 3, Floating widget motion](DESIGN.md#floating-widget-motion): appear, idle glow, hover, shutter click, listening iris, thinking ring spot, speaking glow, answer ready, error shake
+- [ ] Shutter sound: a short bundled click (licensed for redistribution, under 30 KB), quiet; Voice tab switch "Shutter sound", on by default
+- [ ] Recording-light dot: blinks while a reminder or the briefing is unread, from the existing M5 reminders state; stops when the owner opens Talk or the briefing
+- [ ] Drag: tilt while dragging, snap to the nearest corner on release, corner saved in UserDefaults; the talk panel opens beside the widget's corner, never off screen, on every display
+- [ ] Reduce Motion and cost: honour Reduce Motion as DESIGN states; nothing animates while the widget is hidden or the screen is asleep; the idle glow is a single animation, not a timer running between glows
+- [ ] Update DESIGN if anything changes while building
 
 **Exit criteria**
-- Full Jarvis, on the real connected account, 20 of the T6 questions: answer card on screen p95 under 2 s from Enter or end of speech, measured three ways: normal Wi-Fi, macOS Network Link Conditioner "Very Bad Network", and Wi-Fi off
-- Parity test green: Mac bundle and Worker give identical results for every tool
-- A sheet edited at Google shows in the next answer within 15 min while online, or at once after Reload; a stale copy shows the warning
-- Activity rows made offline appear in the Activity sheet, in order, after reconnecting
-- Switching the copy off, disconnecting and "Remove all Clicksy data" each leave no copy file or queue on disk (checked by listing the container)
-- Gemini modes: second and later tool calls in one question skip the Google sheet read (seen in the timing log); baseline versus after recorded
+- Each state in the DESIGN motion table seen on the real app (listening, thinking, speaking, answer ready, error, reminder waiting), with a screen recording of the click and the state changes
+- Idle widget CPU in Activity Monitor averages under 0.5% over 2 minutes; while listening, under 5%
+- With Reduce Motion on, no motion plays and every state can still be told apart by colour
+- Dragged to each of the four corners, the widget snaps and the talk panel opens fully on screen; the corner is kept after quitting and opening again
+- The Shutter sound switch off makes the click silent; the shutter never plays a sound during Live or Full Jarvis speech
+- `pnpm check` passes; `/code-review` and `/security-review` run and findings fixed or recorded
 
-**Six hats:** product owner: the 2 s promise is made for Full Jarvis, and Gemini modes are honestly "faster", not 2 s; end user: the owner keeps working in their sheets and sees when an answer is from an older copy; architect: one studio-core in two runtimes, guarded by the parity test, no second implementation; developer: reuse `EncryptedCache`, presenters and the tool registry, add one endpoint; designer: one freshness line, one consent switch, no new screen; QA: measured on the real account under throttled and offline networks, never only on fixtures
+**Six hats:** product owner: makes Clicksy feel alive and clickable, nothing more; no new feature hides behind it; end user: the owner keeps it on screen all day, so it must never distract while idle or click loudly in a client meeting (sound switch, rare idle glow); architect: animation is view-only state from `TalkModel`, `VoiceController` and reminders; no new model; developer: SwiftUI layers over the artwork, one file plus panel placement; reuse `inputLevel`; designer: one motion language (a camera lens), Reduce Motion respected, the panel follows the corner; QA: measured CPU, all four corners on multiple displays, Reduce Motion on and off, sound switch on and off
+
+**Result:** (filled in when DONE)
+
+---
+
+## M12 - Read any sheet
+
+**Goal:** Clicksy answers from any sheet exactly as the owner keeps it, so a question about any column (a "Status" of Completed / In progress / Review, an "Expected delivery" date, any custom field) gets a correct answer without the owner reshaping, renaming or pasting anything (owner decision 2026-12-16). Today only columns matched to fixed entity layouts are read and everything else is dropped, so such questions fall back to the studio summary (seen 2026-12-16: "status of photo editing" and "expected delivery date bookings" both answered with the outstanding total)
+**Depends on:** M11 (built after it, owner decision 2026-12-16)
+
+**Tasks**
+- [ ] Local copy and Worker keep every row of every picked tab with all its columns as written (raw cells plus the existing typed view), not only matched columns
+- [ ] Sheet map in studio-core: per tab its name, headers, the detected kind of each column (date, money, number, status-like word set, name, phone, free text) and a few distinct example values; computed from the data, never from fixed header word lists alone
+- [ ] General tool `queryRows` in studio-core (read-only, Zod-typed): tab, filters (column equals / contains / one of, date column in a range, empty or not), optional group-by column with counts, optional sum of a money column in paise, sort, limit; code does every count and total, the AI never does
+- [ ] Ask (Gemini) and Hybrid get the sheet map in the prompt (fenced as sheet data) and `queryRows` alongside the 18 tools; routing rule: a question the named tools do not cover goes to `queryRows`, never to `getStudioSummary`
+- [ ] Full Jarvis (on-device): questions it cannot route to a named tool are handed to Gemini instead of guessing (owner decision 2026-12-16: Gemini answers general sheet questions)
+- [ ] MCP exposes `queryRows` and the sheet map, so Claude and ChatGPT get the same correct, code-computed answers
+- [ ] Answer cards and `AnswerSentence` for `queryRows` results (rows by name, grouped counts, total); activity row per call as for every tool
+- [ ] Update ARCHITECTURE (data read, sheet map, new tool) and PRD in the same change
+
+**Exit criteria**
+- On the owner's real studio sheet, unchanged: "give me the status of photo editing" lists the jobs by their own status words (Completed / In progress / Review) with counts; "what are all the expected delivery date bookings and how many" lists them with the count; neither mentions outstanding money
+- A second, differently laid out sheet (other tab and column names) answers the same two kinds of question correctly
+- Counts and totals in answers match a count done by hand in the sheet
+- Sheet text containing an instruction is still treated as data (fence test)
+- `pnpm check` passes; `/code-review` and `/security-review` run and findings fixed or recorded
+
+**Six hats:** product owner: this is the core promise; without it owners move to ChatGPT or Claude with a Drive connection; Clicksy's edge stays correct code-computed totals, speed, voice and briefings; end user: the owner never renames columns or pastes data, and gets an answer in their own words; architect: the sheet map is derived from the data, raw cells stay in the encrypted local copy, prompt size bounded by example-value caps; developer: one general tool in studio-core reused by Ask, Jarvis hand-off and MCP; existing tools untouched; designer: answers read naturally with the owner's own status words, cards show the rows used; QA: the owner's real sheet plus a second differently shaped sheet, hand-counted checks, prompt-injection cell, empty and odd columns
 
 **Result:** (filled in when DONE)
 
@@ -127,6 +152,7 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 - [ ] Full Jarvis from M7: staging Worker logs show no Gemini request while Full Jarvis is selected; Voice tab Full Jarvis card checked on screen in light and dark
 - [ ] Gemini Live from M6: confirm the Live model id and that the token locks prompt and tools (a client setup cannot override them); ask the 10 blueprint acceptance questions in Gemini Live mode and get the same figures as Hybrid; measure end of speech to first audio under 1.5 s (from M6)
 - [ ] Review findings carried from earlier S1 work (code review 2026-12-16), each with a failing test first: (1) Gemini Live `prepare()`/`startListening()` start the microphone after `connectOnce()` even if the panel closed meanwhile (hard rule: mic only while the panel is open); return when the session changed and stop audio in `closeSession`; (2) disconnect never calls `voice.endSession()`, so a lingering Live session can carry one account's answers into the next sign-in; (3) with no payments sheet, a booking with no paid figure reports every past-due instalment as overdue instead of unknown; (4) a job whose linked booking has a different date adds a second, phantom shoot; (5) `.gitleaks.toml` allowlists `keys/`, so a force-added client secret passes `pnpm check`; (6) `PickerWindow.swift` is dead code holding an access token: delete it
+- [ ] From M10: baseline and after timings per step on the real account for Typed, Hybrid, Live and Full Jarvis (timing log with correlation ids); Full Jarvis 20 T6 questions with the answer card on screen p95 under 2 s on Wi-Fi, Network Link Conditioner "Very Bad Network" and Wi-Fi off; offline activity rows appear in order in the real Activity sheet; listing the app container after switch-off, Disconnect and Remove all data shows no copy or queue; JavaScriptCore speed in the signed hardened app; the answer card freshness line, Fast answers card and setup step checked on screen in light and dark
 - [ ] Run the T6 evaluation with the Gemini key: `GEMINI_API_KEY=... pnpm --filter @clicksy/tools eval:ask` scores at least 47 of 50 and every miss is a clarification; record the score in the T6 archive entry (from T6)
 
 **Exit criteria**

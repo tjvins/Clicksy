@@ -17,6 +17,7 @@ struct PrivacyTab: View {
                 historyCard
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            localCopyCard
             accessCard
         }
         .confirmationDialog("Sign out everywhere?", isPresented: $isConfirmingSignOut) {
@@ -27,7 +28,7 @@ struct PrivacyTab: View {
         .confirmationDialog("Remove all Clicksy data from this Mac?", isPresented: $isConfirmingRemove) {
             Button("Remove from this Mac", role: .destructive) { Task { await model.removeAllData() } }
         } message: {
-            Text("Saved answers, history, your sign-in and settings on this Mac are deleted. Your Google Sheets stay as they are.")
+            Text("Saved answers, the studio copy, history, your sign-in and settings on this Mac are deleted. Your Google Sheets stay as they are.")
         }
     }
 
@@ -63,6 +64,33 @@ struct PrivacyTab: View {
                     .padding(.horizontal, 16).padding(.vertical, 10)
             }
         }
+    }
+
+    private var localCopyCard: some View {
+        SettingsCard(title: "Fast answers", description: "Full Jarvis answers in about 2 seconds, even on slow or no internet, from a copy kept on this Mac") {
+            VStack(alignment: .leading, spacing: 0) {
+                Toggle(isOn: Binding(get: { model.isLocalCopyOn }, set: { wanted in Task { await model.setLocalCopy(wanted) } })) {
+                    rowText("Keep an encrypted copy of my studio data on this Mac for fast and offline answers",
+                            detail: "Stored only in Clicksy's own folder, locked with a key in your Keychain. Turning this off deletes it")
+                }
+                .toggleStyle(.switch).tint(Theme.accent)
+                .disabled(model.local == nil)
+                .padding(.horizontal, 16).padding(.vertical, 10)
+                if model.isLocalCopyOn {
+                    Divider().padding(.leading, 16)
+                    CardRow(title: "Copy on this Mac", detail: model.copyError ?? copyDetail) {
+                        if model.isRefreshingCopy { ProgressView().controlSize(.small) }
+                        Button("Reload") { Task { await model.syncNow() } }.disabled(!model.isConnected || model.isSyncing)
+                    }
+                }
+            }
+        }
+    }
+
+    private var copyDetail: String {
+        guard let updated = model.copyUpdatedAt else { return model.isConnected ? "Not read yet" : "Connect Google Drive to make the copy" }
+        let stale = updated.addingTimeInterval(StudioCopy.staleAfter) < Date() ? ". Data may be out of date" : ""
+        return "From your sheets, \(updatedText(updated)). Updates every 15 minutes while online\(stale)"
     }
 
     private var accessCard: some View {

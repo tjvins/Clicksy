@@ -177,19 +177,28 @@ nonisolated(unsafe) let suggestionJSON: [String: Any] = [
 @Suite struct SetupChecklistTests {
     @Test func ticksEachStepFromState() {
         let settings = StudioSettings(pickedFiles: [PickedFile(id: "a", name: "Bookings")], mappingConfirmedAt: Date())
-        let checklist = SetupChecklist(connection: .connected(email: "o@s.test"), settings: settings, firstQuestionAsked: true, remapNeeded: false)
+        let checklist = SetupChecklist(connection: .connected(email: "o@s.test"), settings: settings, firstQuestionAsked: true, remapNeeded: false, localCopy: .on)
         #expect(checklist.isComplete)
+    }
+
+    @Test func countsEitherAnswerAboutTheLocalCopyAsDone() {
+        let settings = StudioSettings(pickedFiles: [PickedFile(id: "a", name: "Bookings")], mappingConfirmedAt: Date())
+        let declined = SetupChecklist(connection: .connected(email: ""), settings: settings, firstQuestionAsked: true, remapNeeded: false, localCopy: .off)
+        let unasked = SetupChecklist(connection: .connected(email: ""), settings: settings, firstQuestionAsked: true, remapNeeded: false, localCopy: nil)
+        #expect(declined.isComplete)
+        #expect(unasked.status(of: .fastAnswers) == .pending)
+        #expect(!unasked.isComplete)
     }
 
     @Test func startsAllPendingWhenNotConnected() {
         let checklist = SetupChecklist(connection: .notConnected, settings: StudioSettings(pickedFiles: [PickedFile(id: "a", name: "B")]),
-                                       firstQuestionAsked: true, remapNeeded: false)
+                                       firstQuestionAsked: true, remapNeeded: false, localCopy: .on)
         #expect(SetupChecklist.Step.allCases.allSatisfy { checklist.status(of: $0) == .pending })
     }
 
     @Test func marksConfirmedFailedWhenASheetNeedsRemapping() {
         let settings = StudioSettings(pickedFiles: [PickedFile(id: "a", name: "B")], mappingConfirmedAt: Date())
-        let checklist = SetupChecklist(connection: .connected(email: ""), settings: settings, firstQuestionAsked: false, remapNeeded: true)
+        let checklist = SetupChecklist(connection: .connected(email: ""), settings: settings, firstQuestionAsked: false, remapNeeded: true, localCopy: nil)
         #expect(checklist.status(of: .confirmed) == .failed("A sheet's columns changed. Review mapping"))
     }
 }

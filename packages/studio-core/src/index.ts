@@ -18,3 +18,5 @@ export * from "./rules/enquiries";
 export { searchClients, type ClientMatch, type ClientSearch } from "./tools/clients";
 export { addNormalisedTab, addRemapNeeded, createStudioData, type ClientRecord, type RemapNeeded, type StudioData, type TabRef } from "./tools/data";
 export { findTool, runTool, TOOLS, type Tool, type ToolContext, type ToolRun } from "./tools/registry";
+export { answerWithTool, buildStudioData, describeIssues, describeRejectedRows, MAX_TAB_ROWS, tabRange, tabsBySpreadsheet, TabTooLargeError, type ToolAnswer, type ToolSource } from "./tools/answer";
+export { buildJarvisSession, buildSystemInstruction, fenceSheetData, JARVIS_RULES, presentForModel, TOOL_DECLARATIONS, type JarvisSession, type ToolDeclaration } from "./model-view";

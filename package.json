@@ -5,11 +5,13 @@
   "scripts": {
     "check": "scripts/check.sh",
     "build:mac": "scripts/build-mac.sh",
+    "bundle:mac": "node packages/studio-core/mac/build.mjs",
     "deploy:staging": "pnpm --filter @clicksy/tools deploy:staging",
     "deploy:prod": "pnpm --filter @clicksy/tools deploy:prod"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
+    "esbuild": "0.28.2",
     "eslint": "^10.17.0",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.76.0",

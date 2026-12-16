@@ -25,6 +25,8 @@ config="${1:-release}"
 identity="${CLICKSY_SIGN_IDENTITY:--}"
 app="build/Clicksy.app"
 
+# studio-core runs on the Mac in JavaScriptCore for the local studio copy (M10); signed with the app below
+node ../../packages/studio-core/mac/build.mjs >/dev/null
 swift build -c "$config" --quiet
 bin="$(swift build -c "$config" --show-bin-path)"
 
@@ -45,6 +47,7 @@ if [ -n "${CLICKSY_GOOGLE_CLIENT_ID:-}" ]; then
     -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes array" -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string $scheme" "$plist"
 fi
 cp ../../assets/widget.png "$app/Contents/Resources/widget.png"
+cp build/studio-core.js "$app/Contents/Resources/studio-core.js"
 
 iconset="build/AppIcon.iconset"
 rm -rf "$iconset" && mkdir -p "$iconset"

@@ -83,7 +83,7 @@ function describeBooking(data: StudioData, booking: BookingRecord, balances: Bal
 
 const getTodaySchedule = defineTool({
   name: "getTodaySchedule",
-  description: "Today's shoots with time, venue, booking status and crew",
+  description: "Today's shoots only, with time, venue, booking status and crew; for tomorrow or later use getUpcomingBookings",
   input: noInput,
   entities: SCHEDULE,
   run: (data, _input, { today }) => {
@@ -175,7 +175,7 @@ const clientQuery = z.strictObject({ query: z.string().trim().min(2).max(100) })
 
 const searchClient = defineTool({
   name: "searchClient",
-  description: "Find a client by name or phone; returns every match when more than one client fits, so the owner can choose",
+  description: "Find who a client is and their phone, by name or phone; returns every match when more than one client fits. Not for bookings, money, albums, enquiries or quotes",
   input: clientQuery,
   entities: ["Client", "Booking"],
   run: (data, { query }) => {
@@ -356,7 +356,7 @@ const getDailyBriefing = defineTool({
 
 const draftMessageTool = defineTool({
   name: "draftMessage",
-  description: "Copy-ready message for the owner to send a client: payment, shoot, photo selection or album approval reminder, or a quote follow-up. Clicksy never sends it",
+  description: "Write a reminder or message for the owner to send a client (write, draft, remind): payment, shoot, photo selection or album approval reminder, or a quote follow-up. Clicksy never sends it",
   input: draftInput,
   entities: ["Client", ...SCHEDULE, "Payment", "PaymentMilestone", "Project", "Enquiry"],
   run: (data, input, { today }) => ok(draftMessage(data, input, today)),

@@ -1,17 +1,15 @@
-import { findTool, TOOLS } from "@clicksy/studio-core";
+import { describeIssues, fenceSheetData, findTool, presentForModel, TOOL_DECLARATIONS, TOOLS } from "@clicksy/studio-core";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { scheduleActivity } from "./activity";
 import { CORRELATION_HEADER } from "./app";
-import { FUNCTION_DECLARATIONS } from "./ask-route";
-import { fenceSheetData, presentForModel } from "./ask-prompt";
 import { parseList, type Env } from "./env";
 import { AppError } from "./errors";
 import { writeLog } from "./log";
 import type { GrantProps } from "./oauth";
 import { accountKey, isSignedOut } from "./revocation";
-import { describeIssues, describeOutcome, runStudioTool } from "./tools-route";
+import { describeOutcome, runStudioTool } from "./tools-route";
 
 /** Read by Claude and ChatGPT when they connect: how to use Clicksy's answers without changing them */
 export const MCP_INSTRUCTIONS = `Clicksy answers questions about one photography studio in India from the owner's own Google Sheets.
@@ -44,7 +42,7 @@ function buildServer(props: GrantProps, ctx: ExecutionContext, correlationId: st
 
   // Only the read-only registry exists; write tools are never listed over MCP
   server.setRequestHandler(ListToolsRequestSchema, () => ({
-    tools: FUNCTION_DECLARATIONS.map(({ name, description, parametersJsonSchema }) => ({
+    tools: TOOL_DECLARATIONS.map(({ name, description, parametersJsonSchema }) => ({
       name,
       description,
       inputSchema: { type: "object" as const, ...(parametersJsonSchema as Record<string, unknown>) },
@@ -64,7 +62,7 @@ function buildServer(props: GrantProps, ctx: ExecutionContext, correlationId: st
       return textResult(`Invalid input: ${describeIssues(input.error)}`, true);
     }
     try {
-      const response = await runStudioTool(props.googleAccessToken, tool, input.data);
+      const response = await runStudioTool(props.googleAccessToken, tool, input.data, { correlationId });
       log(tool.name, response.result);
       const nonce = crypto.randomUUID().replace(/-/g, "");
       const view = { result: presentForModel(response.result), source: response.source, syncedAt: response.syncedAt, warnings: response.warnings };

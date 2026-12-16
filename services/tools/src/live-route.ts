@@ -1,8 +1,6 @@
 import { readGeminiError } from "./gemini";
-import { todayInTimeZone } from "@clicksy/studio-core";
+import { buildSystemInstruction, todayInTimeZone, TOOL_DECLARATIONS } from "@clicksy/studio-core";
 import { Hono } from "hono";
-import { buildSystemInstruction } from "./ask-prompt";
-import { FUNCTION_DECLARATIONS } from "./ask-route";
 import type { AppEnv } from "./env";
 import { AppError } from "./errors";
 import { writeLog } from "./log";
@@ -48,7 +46,7 @@ liveRoute.post("/", async (c) => {
       bidiGenerateContentSetup: {
         model: `models/${LIVE_MODEL}`,
         systemInstruction: { parts: [{ text: system }] },
-        tools: [{ functionDeclarations: FUNCTION_DECLARATIONS }],
+        tools: [{ functionDeclarations: TOOL_DECLARATIONS }],
         generationConfig: { responseModalities: ["AUDIO"], temperature: 0 },
         inputAudioTranscription: {},
         outputAudioTranscription: {},

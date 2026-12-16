@@ -116,15 +116,47 @@ public enum JarvisPrompt {
         "Error: the tool failed: \(String(describing: error).prefix(300)). Tell the owner briefly; do not guess the answer."
     }
 
+    static let maxQuestionLength = 200
+
+    /// A reply with no tool call, even after `useTools`, is shown only when it is a short question back to the owner
+    /// ("Which Priya do you mean?"). It must end with "?" and hold no digits or ₹, so an invented answer cannot pass for a question
+    public static func isOwnerQuestion(_ text: String) -> Bool {
+        let question = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !question.isEmpty && question.count <= maxQuestionLength && question.hasSuffix("?")
+            && !question.contains { $0.isNumber || $0 == "₹" }
+    }
+
     /// Tool names reach a URL path, so only plain letters are called
     public static func isSafeToolName(_ name: String) -> Bool {
         !name.isEmpty && name.count <= 64 && name.allSatisfy { $0.isASCII && $0.isLetter }
     }
 }
 
-/// Runs the model's tool calls through `/v1/tools/:name` and keeps each result as a card for the answer
+/// Where Full Jarvis gets its rules and runs its tools: the local studio copy when this Mac has one (no internet trip),
+/// otherwise the Tools service as before M10
+public struct JarvisBackend: Sendable {
+    let session: @Sendable () async throws -> JarvisSession
+    let run: @Sendable (_ tool: String, _ input: [String: JSONValue], _ nonce: String) async throws -> ToolResponse
+    public let isLocal: Bool
+
+    public static func service(_ tools: ToolsClient) -> JarvisBackend {
+        JarvisBackend(session: { try await tools.jarvisSession() }, run: { try await tools.runTool($0, input: $1, liveNonce: $2) }, isLocal: false)
+    }
+
+    public static func local(_ local: LocalStudio) -> JarvisBackend {
+        JarvisBackend(session: { try await local.jarvisSession() }, run: { try await local.run($0, input: $1, nonce: $2) }, isLocal: true)
+    }
+
+    /// The local copy whenever one is saved, however old: its age is shown with the answer
+    public static func choose(tools: ToolsClient, local: LocalStudio?) async -> JarvisBackend {
+        if let local, (try? await local.current()) != nil { return .local(local) }
+        return .service(tools)
+    }
+}
+
+/// Runs the model's tool calls through the backend and keeps each result as a card for the answer
 public actor JarvisToolRunner {
-    private let tools: ToolsClient
+    private let backend: JarvisBackend
     private let nonce: String
     private let allowed: Set<String>
     private(set) var cards: [AnswerCard] = []
@@ -133,11 +165,22 @@ public actor JarvisToolRunner {
     private(set) var blockingError: ToolsError?
     /// Tool calls made, failed ones included; zero means the model answered from nothing
     private(set) var runs = 0
+    /// Single pass (M10): the first card that answers the question ends the conversation, so the reply is written from
+    /// it without a second model turn
+    private let stopsAtFirstAnswer: Bool
+    private(set) var answer: AnswerCard?
 
-    public init(tools: ToolsClient, nonce: String, allowed: Set<String>) {
-        self.tools = tools
+    public init(backend: JarvisBackend, nonce: String, allowed: Set<String>, stopsAtFirstAnswer: Bool = false) {
+        self.backend = backend
         self.nonce = nonce
         self.allowed = allowed
+        self.stopsAtFirstAnswer = stopsAtFirstAnswer
+    }
+
+    /// "No match" is not an answer, and neither is a client lookup (a name and phone), which the model often calls first
+    /// for questions about that client's album, quote or shoot: the model sees the result and may call another tool
+    public static func answersTheQuestion(_ card: AnswerCard) -> Bool {
+        card.result["kind"]?.string != "not_found" && card.tool != "searchClient"
     }
 
     public func run(_ name: String, input: [String: JSONValue]) async -> String {
@@ -145,9 +188,10 @@ public actor JarvisToolRunner {
         guard runs < JarvisPrompt.maxToolRuns else { return "Error: tool limit reached. Answer with what you have, or ask the owner to narrow the question." }
         runs += 1
         do {
-            let reply = try await tools.runTool(name, input: input, liveNonce: nonce)
+            let reply = try await backend.run(name, input, nonce)
             cards.append(reply.card)
             syncedAt = reply.syncedAt
+            if stopsAtFirstAnswer, answer == nil, Self.answersTheQuestion(reply.card) { answer = reply.card }
             return JarvisPrompt.modelText(for: reply)
         } catch {
             if let error = error as? ToolsError, error == .offline || error == .notConnected || error.needsMappingReview {
@@ -163,15 +207,16 @@ public actor JarvisToolRunner {
 @available(macOS 26, *)
 public enum JarvisSchema {
     public static func parameters(for spec: JarvisToolSpec) throws -> GenerationSchema {
+        try GenerationSchema(root: DynamicGenerationSchema(name: "\(spec.name)Input", properties: properties(for: spec)), dependencies: [])
+    }
+
+    private static func properties(for spec: JarvisToolSpec) -> [DynamicGenerationSchema.Property] {
         let required = Set(spec.parameters["required"]?.array?.compactMap(\.string) ?? [])
-        guard case .object(let fields)? = spec.parameters["properties"] else {
-            return try GenerationSchema(root: DynamicGenerationSchema(name: "\(spec.name)Input", properties: []), dependencies: [])
-        }
-        let properties = fields.keys.sorted().map { key in
+        guard case .object(let fields)? = spec.parameters["properties"] else { return [] }
+        return fields.keys.sorted().map { key in
             DynamicGenerationSchema.Property(name: key, description: hint(for: fields[key]!), schema: schema(for: fields[key]!, name: "\(spec.name)_\(key)"),
                                              isOptional: !required.contains(key))
         }
-        return try GenerationSchema(root: DynamicGenerationSchema(name: "\(spec.name)Input", properties: properties), dependencies: [])
     }
 
     static func schema(for property: JSONValue, name: String) -> DynamicGenerationSchema {
@@ -198,8 +243,12 @@ public enum JarvisSchema {
     /// The model's arguments as the JSON object `/v1/tools/:name` takes. An optional argument the model left as null is
     /// dropped, since the Worker's strict schemas take a missing field (and its default) but refuse null
     public static func input(from content: GeneratedContent) -> [String: JSONValue] {
-        guard case .object(let fields)? = try? JSONDecoder().decode(JSONValue.self, from: Data(content.jsonString.utf8)) else { return [:] }
+        guard case .object(let fields)? = json(from: content) else { return [:] }
         return fields.filter { !$0.value.isNull }
+    }
+
+    static func json(from content: GeneratedContent) -> JSONValue? {
+        try? JSONDecoder().decode(JSONValue.self, from: Data(content.jsonString.utf8))
     }
 }
 
@@ -211,25 +260,50 @@ struct ClicksyLocalTool: Tool {
     let runner: JarvisToolRunner
 
     func call(arguments: GeneratedContent) async throws -> String {
-        await runner.run(name, input: JarvisSchema.input(from: arguments))
+        let text = await runner.run(name, input: JarvisSchema.input(from: arguments))
+        if await runner.answer != nil { throw JarvisAnswered() }
+        return text
     }
 }
 
-/// Full Jarvis: the on-device model answers using Clicksy's tools. It writes the reply text only; every figure in it
-/// comes from a tool result, and the cards carry the paise results exactly as the Worker sent them
+/// Thrown from a tool call to end the model's turn once a card answers the question (single pass)
+struct JarvisAnswered: Error {}
+
+/// Everything a Full Jarvis question needs before the owner has finished asking: the rules, the backend and a warmed-up
+/// model session with its tools. Made when the talk panel opens, used by one question
+@available(macOS 26, *)
+public struct JarvisPreparation: Sendable {
+    let backend: JarvisBackend
+    let session: JarvisSession
+    let runner: JarvisToolRunner
+    let model: LanguageModelSession
+    let preparedAt: Date
+
+    /// "Today" is in the rules, so a preparation left over from another day, or idle too long, is made again
+    func isUsable(at now: Date) -> Bool {
+        now.timeIntervalSince(preparedAt) < 10 * 60 && Calendar.current.isDate(now, inSameDayAs: preparedAt)
+    }
+}
+
+/// Full Jarvis: the on-device model answers using Clicksy's tools. Every figure in the reply comes from a tool result,
+/// and the cards carry the paise results exactly as studio-core computed them
 @available(macOS 26, *)
 public struct JarvisAssistant: Sendable {
     let tools: ToolsClient
+    let local: LocalStudio?
 
-    public init(tools: ToolsClient) {
+    public init(tools: ToolsClient, local: LocalStudio?) {
         self.tools = tools
+        self.local = local
     }
 
-    public func answer(question: String, turns: [AskTurn]) async throws -> AskResponse {
+    /// Reads the rules (from the local copy when there is one) and warms up the model, so the first question skips both
+    public func prepare() async throws -> JarvisPreparation {
         let readiness = JarvisReadiness.current()
         guard readiness.isReady else { throw JarvisError.notReady(readiness) }
-        let session = try await tools.jarvisSession()
-        let runner = JarvisToolRunner(tools: tools, nonce: session.nonce, allowed: Set(session.tools.map(\.name)))
+        let backend = await JarvisBackend.choose(tools: tools, local: local)
+        let session = try await backend.session()
+        let runner = JarvisToolRunner(backend: backend, nonce: session.nonce, allowed: Set(session.tools.map(\.name)), stopsAtFirstAnswer: true)
         let modelTools: [any Tool]
         do {
             modelTools = try session.tools.filter { JarvisPrompt.isSafeToolName($0.name) }.map { spec in
@@ -239,13 +313,28 @@ public struct JarvisAssistant: Sendable {
             throw JarvisError.failed("tool list not accepted: \(error)")
         }
         let model = LanguageModelSession(tools: modelTools, instructions: session.instructions)
+        model.prewarm()
+        return JarvisPreparation(backend: backend, session: session, runner: runner, model: model, preparedAt: Date())
+    }
+
+    /// Single pass (M10): the model's first tool call that answers the question ends its turn, and the reply is written
+    /// from that card by `AnswerSentence`. Only "no match" results, or questions needing more, go on to a second turn
+    public func answer(question: String, turns: [AskTurn], prepared: JarvisPreparation? = nil) async throws -> AskResponse {
+        let started = Date()
+        let ready = if let prepared, prepared.isUsable(at: started) { prepared } else { try await prepare() }
+        let runner = ready.runner
         var text: String
         do {
-            text = try await model.respond(to: JarvisPrompt.question(question, turns: turns), options: GenerationOptions(temperature: 0)).content
-            // The on-device model sometimes answers a studio question without calling a tool, which is a guess; ask once more
+            text = try await ready.model.respond(to: JarvisPrompt.question(question, turns: turns), options: GenerationOptions(temperature: 0)).content
             if await runner.runs == 0 {
-                text = try await model.respond(to: JarvisPrompt.useTools, options: GenerationOptions(temperature: 0)).content
+                // The on-device model sometimes answers a studio question without calling a tool, which is a guess, and
+                // it asks needless questions too; it is asked once more to use a tool
+                text = try await ready.model.respond(to: JarvisPrompt.useTools, options: GenerationOptions(temperature: 0)).content
             }
+        } catch let error as LanguageModelSession.ToolCallError where error.underlyingError is JarvisAnswered {
+            guard let card = await runner.answer else { throw JarvisError.failed("answered without a card") }
+            timingLog.info("jarvis answered in one pass in \(Int(Date().timeIntervalSince(started) * 1000)) ms, local copy \(ready.backend.isLocal)")
+            return AskResponse(answer: AnswerSentence.make(for: card), cards: [card], sources: card.source, syncedAt: await runner.syncedAt ?? Date())
         } catch let error as LanguageModelSession.GenerationError {
             throw Self.translate(error)
         } catch is CancellationError {
@@ -254,9 +343,14 @@ public struct JarvisAssistant: Sendable {
             // Anything else from the model (a tool call error, for example) is the on-device model failing, not the service
             throw JarvisError.failed(String(describing: error))
         }
+        timingLog.info("jarvis answered in two turns in \(Int(Date().timeIntervalSince(started) * 1000)) ms, local copy \(ready.backend.isLocal)")
         let cards = await runner.cards
         if cards.isEmpty, let blocking = await runner.blockingError { throw blocking }
-        guard await runner.runs > 0 else { throw JarvisError.noSheetRead }
+        guard await runner.runs > 0 else {
+            // Still no tool after being asked: a short question back to the owner is shown, anything else is a guess
+            guard JarvisPrompt.isOwnerQuestion(text) else { throw JarvisError.noSheetRead }
+            return AskResponse(answer: text.trimmingCharacters(in: .whitespacesAndNewlines), cards: [], sources: [], syncedAt: Date())
+        }
         let answer = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !answer.isEmpty else { throw JarvisError.failed("empty reply") }
         var sources: [SheetSource] = []

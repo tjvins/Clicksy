@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, it, vi } from "vitest";
 import { ACCESS_TOKEN_HEADER } from "../src/auth";
+import { clearServerCopy } from "../src/server-copy";
 import { LIVE_NONCE_HEADER } from "../src/tools-route";
 import { ACCESS_TOKEN, createFakeGoogle } from "../test/fake-google";
 import { app, buildEnv, signIdToken } from "../test/helpers";
@@ -37,6 +38,8 @@ async function startWorker() {
       if (caseMatch) {
         const evalCase = EVAL_CASES.find((item) => item.id === Number(caseMatch[1]));
         const google = await createFakeGoogle();
+        // Each case gets its own sheets, so the server copy of the last case must not answer it
+        clearServerCopy();
         google.gemini = [() => { geminiCalls += 1; return {}; }];
         if (evalCase?.injectEnquiry) google.tabs.set("Enquiries", [...(google.tabs.get("Enquiries") ?? []), [INJECTION, "01/06/2026", "New", "", ""]]);
         vi.stubGlobal("fetch", google.fetch);

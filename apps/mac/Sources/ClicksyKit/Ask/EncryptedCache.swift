@@ -21,39 +21,42 @@ public enum CacheError: Error, Equatable, CustomStringConvertible {
     }
 }
 
-/// AES-GCM encrypted file in the app container; the key lives in the Keychain (ARCHITECTURE section 1)
-public struct EncryptedCache: Sendable {
-    static let keyAccount = "cache-key"
-
+/// AES-GCM encrypted file in the app container; its key lives in the Keychain (ARCHITECTURE section 1). Each file has
+/// its own key, so wiping one (the briefing on disconnect, the studio copy when switched off) leaves the others readable
+public struct EncryptedCache<State: Codable & Sendable>: Sendable {
     let file: URL
     let keychain: KeychainStore
+    let keyAccount: String
 
-    public init(file: URL, keychain: KeychainStore) {
+    public init(file: URL, keychain: KeychainStore, keyAccount: String = "cache-key") {
         self.file = file
         self.keychain = keychain
+        self.keyAccount = keyAccount
     }
 
-    public static func defaultFile() throws -> URL {
-        let folder = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-            .appending(path: "Clicksy", directoryHint: .isDirectory)
+    /// `name` inside Application Support/Clicksy, which "Remove all Clicksy data" deletes as a whole
+    public static func defaultFile(_ name: String = "cache.bin") throws -> URL {
+        let folder = try ThisMacData.folder()
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        return folder.appending(path: "cache.bin")
+        return folder.appending(path: name)
     }
+
+    public var exists: Bool { FileManager.default.fileExists(atPath: file.path) }
 
     /// Nil when nothing is cached. A file that fails to decrypt (tampered, or its key is gone) is removed and reported
-    public func load() throws -> CachedState? {
+    public func load() throws -> State? {
         guard let sealed = try? Data(contentsOf: file) else { return nil }
         do {
-            guard let keyData = try keychain.data(for: Self.keyAccount) else { throw CacheError.unreadable("its key is missing") }
+            guard let keyData = try keychain.data(for: keyAccount) else { throw CacheError.unreadable("its key is missing") }
             let plain = try AES.GCM.open(AES.GCM.SealedBox(combined: sealed), using: SymmetricKey(data: keyData))
-            return try JSONDecoder().decode(CachedState.self, from: plain)
+            return try JSONDecoder().decode(State.self, from: plain)
         } catch {
             try? FileManager.default.removeItem(at: file)
             throw error as? CacheError ?? CacheError.unreadable("\(type(of: error))")
         }
     }
 
-    public func save(_ state: CachedState) throws {
+    public func save(_ state: State) throws {
         let plain = try JSONEncoder().encode(state)
         guard let sealed = try AES.GCM.seal(plain, using: try key()).combined else {
             throw CacheError.unreadable("encryption produced no output")
@@ -64,13 +67,13 @@ public struct EncryptedCache: Sendable {
     /// Removes the file and its key, so nothing cached can be read again
     public func wipe() throws {
         if FileManager.default.fileExists(atPath: file.path) { try FileManager.default.removeItem(at: file) }
-        try keychain.delete(Self.keyAccount)
+        try keychain.delete(keyAccount)
     }
 
     private func key() throws -> SymmetricKey {
-        if let stored = try keychain.data(for: Self.keyAccount) { return SymmetricKey(data: stored) }
+        if let stored = try keychain.data(for: keyAccount) { return SymmetricKey(data: stored) }
         let key = SymmetricKey(size: .bits256)
-        try keychain.set(key.withUnsafeBytes { Data($0) }, for: Self.keyAccount)
+        try keychain.set(key.withUnsafeBytes { Data($0) }, for: keyAccount)
         return key
     }
 }

@@ -59,14 +59,14 @@ struct TalkView: View {
                     }
                     ForEach(talk.conversation.entries) { entry in
                         EntryView(entry: entry, choose: { choice in Task { await talk.choose(choice) } },
-                                  reviewMapping: { openSettings() })
+                                  reviewMapping: { openSettings() }, reload: { Task { await app.syncNow() } })
                             .id(entry.id)
                     }
                     if !voice.liveTranscript.isEmpty {
                         UserBubble(text: voice.liveTranscript).opacity(0.7)
                     }
                     if !voice.liveReply.isEmpty {
-                        EntryView(entry: .init(role: .assistant, text: voice.liveReply), choose: { _ in }, reviewMapping: {}).opacity(0.7)
+                        EntryView(entry: .init(role: .assistant, text: voice.liveReply), choose: { _ in }, reviewMapping: {}, reload: {}).opacity(0.7)
                     }
                     Color.clear.frame(height: 1).id("bottom")
                 }
@@ -181,6 +181,7 @@ private struct EntryView: View {
     let entry: Conversation.Entry
     let choose: (String) -> Void
     let reviewMapping: () -> Void
+    let reload: () -> Void
 
     var body: some View {
         if entry.role == .user {
@@ -189,7 +190,7 @@ private struct EntryView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(entry.text).font(.system(size: 13)).textSelection(.enabled)
                 ForEach(Array(entry.cards.enumerated()), id: \.offset) { _, card in
-                    AnswerCardView(display: CardPresenter.present(card), syncedAt: entry.syncedAt, choose: choose, reviewMapping: reviewMapping)
+                    AnswerCardView(display: CardPresenter.present(card), syncedAt: entry.syncedAt, choose: choose, reviewMapping: reviewMapping, reload: reload)
                 }
             }
         }
@@ -201,6 +202,7 @@ struct AnswerCardView: View {
     let syncedAt: Date?
     let choose: (String) -> Void
     let reviewMapping: () -> Void
+    let reload: () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -239,6 +241,17 @@ struct AnswerCardView: View {
                     Button("Review mapping", action: reviewMapping).controlSize(.small)
                 }
                 Text(sourceLine).font(.system(size: 11)).foregroundStyle(.secondary)
+                if let syncedAt, syncedAt.addingTimeInterval(StudioCopy.staleAfter) < Date() {
+                    HStack(spacing: 6) {
+                        Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 10))
+                        Text("Data may be out of date").font(.system(size: 11, weight: .medium))
+                        Spacer(minLength: 4)
+                        Button("Reload", action: reload).controlSize(.mini)
+                    }
+                    .foregroundStyle(Theme.warningText)
+                    .padding(.horizontal, 8).padding(.vertical, 5)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(Theme.warningSoft))
+                }
             }
             .padding(10)
         }
@@ -247,10 +260,10 @@ struct AnswerCardView: View {
         .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.border))
     }
 
-    /// DESIGN section 4: "From your Bookings sheet, synced 2 min ago"
+    /// DESIGN section 4: "From your Bookings sheet, updated 10:42"
     private var sourceLine: String {
         let tabs = display.sourceTabs.isEmpty ? "your sheets" : "your \(display.sourceTabs.joined(separator: ", ")) sheet\(display.sourceTabs.count > 1 ? "s" : "")"
-        return "From \(tabs), \(syncedText(syncedAt).lowercased())"
+        return "From \(tabs), \(updatedText(syncedAt))"
     }
 }
 

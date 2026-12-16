@@ -105,6 +105,14 @@ func syncedText(_ date: Date?, now: Date = Date()) -> String {
     return "Synced \(formatter.localizedString(for: date, relativeTo: now))"
 }
 
+/// "updated 10:42" today, "updated 15 Dec, 10:42" on another day: the time of the data an answer came from (M10)
+func updatedText(_ date: Date?, now: Date = Date()) -> String {
+    guard let date else { return "not synced yet" }
+    let time = date.formatted(date: .omitted, time: .shortened)
+    guard !Calendar.current.isDate(date, inSameDayAs: now) else { return "updated \(time)" }
+    return "updated \(date.formatted(.dateTime.day().month(.abbreviated))), \(time)"
+}
+
 /// Five bars that follow the owner's voice level while Clicksy listens, so the owner can see their voice is heard
 struct VoiceBars: View {
     let level: () -> Float

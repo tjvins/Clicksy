@@ -25,7 +25,7 @@ struct IntegrationsTab: View {
                     }
                 }
                 if model.connection != .notConfigured && !model.checklist.isComplete {
-                    ChecklistCard(checklist: model.checklist).frame(width: 260)
+                    ChecklistCard(checklist: model.checklist, chooseLocalCopy: { isOn in Task { await model.setLocalCopy(isOn) } }).frame(width: 260)
                 }
             }
         }
@@ -167,6 +167,7 @@ struct IntegrationsTab: View {
 
 struct ChecklistCard: View {
     let checklist: SetupChecklist
+    let chooseLocalCopy: (Bool) -> Void
 
     var body: some View {
         if !checklist.isComplete {
@@ -193,6 +194,34 @@ struct ChecklistCard: View {
             Text(step.rawValue).font(.system(size: 13)).foregroundStyle(status == .done ? .secondary : .primary)
             if case .failed(let reason) = status {
                 Text(reason).font(.system(size: 12)).foregroundStyle(Theme.warningText)
+            }
+        }
+        .modifier(FastAnswersChoice(isShown: isAsking(step), choose: chooseLocalCopy))
+    }
+
+    /// Asked once the columns are confirmed, so the copy has something to read
+    private func isAsking(_ step: SetupChecklist.Step) -> Bool {
+        step == .fastAnswers && checklist.status(of: .confirmed) == .done && checklist.status(of: .fastAnswers) == .pending
+    }
+}
+
+/// The consent question under the "Choose fast answers" step: the copy is kept only after the owner accepts
+private struct FastAnswersChoice: ViewModifier {
+    let isShown: Bool
+    let choose: (Bool) -> Void
+
+    func body(content: Content) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            content
+            if isShown {
+                Text("Keep an encrypted copy of your studio data on this Mac for fast and offline answers?")
+                    .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, 26)
+                HStack(spacing: 6) {
+                    Button("Keep a copy") { choose(true) }.buttonStyle(.borderedProminent).tint(Theme.accent)
+                    Button("Not now") { choose(false) }
+                }
+                .controlSize(.small).padding(.leading, 26)
             }
         }
     }

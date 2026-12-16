@@ -1,16 +1,9 @@
 import { TOOLS } from "@clicksy/studio-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ACCESS_TOKEN_HEADER } from "../src/auth";
-import { ACCESS_TOKEN, buildMappingProfile, createFakeGoogle, FIXTURE_TABS, SPREADSHEET, type FakeGoogle } from "./fake-google";
+import { ACCESS_TOKEN, buildMappingProfile, createFakeGoogle, FIXTURE_TABS, SPREADSHEET, TOOL_INPUTS, type FakeGoogle } from "./fake-google";
 import { app, buildEnv, signIdToken } from "./helpers";
 
-const TOOL_INPUTS: Record<string, object> = {
-  checkAvailability: { date: "2026-03-05" },
-  searchClient: { query: "Meera" },
-  getClientDetails: { query: "Meera" },
-  getBookingDetails: { bookingRef: "BK-1" },
-  draftMessage: { purpose: "payment_reminder", clientName: "Meera Iyer" },
-};
 
 let google: FakeGoogle;
 let pending: Promise<unknown>[];

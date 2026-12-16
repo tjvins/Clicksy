@@ -15,7 +15,7 @@ private struct EvalAnswer: Encodable { let id: Int; let answer: String; let tool
     func answersTheEvaluationQuestionsOnDevice() async throws {
         guard #available(macOS 26, *), let evalURL, let evalDir else { return }
         let questions = try JSONDecoder().decode([EvalQuestion].self, from: Data(contentsOf: evalDir.appending(path: "cases.json")))
-        let assistant = JarvisAssistant(tools: ToolsClient(baseURL: evalURL, account: try await connectedAccount(), session: .shared))
+        let assistant = JarvisAssistant(tools: ToolsClient(baseURL: evalURL, account: try await connectedAccount(), session: .shared), local: nil)
         var answers: [EvalAnswer] = []
         for item in questions {
             var reset = URLRequest(url: evalURL.appending(path: "eval/case/\(item.id)"))
@@ -23,7 +23,7 @@ private struct EvalAnswer: Encodable { let id: Int; let answer: String; let tool
             _ = try await URLSession.shared.data(for: reset)
             do {
                 let reply = try await assistant.answer(question: item.question, turns: item.turns)
-                answers.append(EvalAnswer(id: item.id, answer: reply.answer, tools: reply.cards.map(\.tool)))
+                answers.append(EvalAnswer(id: item.id, answer: reply.answer, tools: reply.cards.map { $0.tool }))
             } catch {
                 answers.append(EvalAnswer(id: item.id, answer: "(error \(error))", tools: []))
             }

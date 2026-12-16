@@ -1,7 +1,7 @@
 import { findTool } from "@clicksy/studio-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { EVAL_CASES, hasFigure, INJECTION } from "../eval/questions";
-import { presentForModel } from "../src/ask-prompt";
+import { presentForModel } from "@clicksy/studio-core";
 import { ACCESS_TOKEN_HEADER } from "../src/auth";
 import { ACCESS_TOKEN, createFakeGoogle, type FakeGoogle } from "./fake-google";
 import { app, buildEnv, signIdToken } from "./helpers";

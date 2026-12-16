@@ -105,10 +105,10 @@ private func card(_ tool: String, _ result: JSONValue, tab: String = "Payments",
 }
 
 @Suite(.serialized) struct EncryptedCacheTests {
-    private func makeCache() -> (EncryptedCache, URL, KeychainStore) {
+    private func makeCache() -> (EncryptedCache<CachedState>, URL, KeychainStore) {
         let file = FileManager.default.temporaryDirectory.appending(path: "clicksy-cache-\(UUID().uuidString).bin")
         let keychain = makeKeychain()
-        return (EncryptedCache(file: file, keychain: keychain), file, keychain)
+        return (EncryptedCache<CachedState>(file: file, keychain: keychain), file, keychain)
     }
 
     private let sample = CachedState(briefing: ToolResponse(tool: "getDailyBriefing", result: .object(["overdue": .string("Rahul Verma owes ₹1,60,000")]),
@@ -152,7 +152,7 @@ private func card(_ tool: String, _ result: JSONValue, tab: String = "Payments",
         try cache.save(sample)
         try cache.wipe()
         #expect(!FileManager.default.fileExists(atPath: file.path))
-        #expect(try keychain.data(for: EncryptedCache.keyAccount) == nil)
+        #expect(try keychain.data(for: "cache-key") == nil)
     }
 }
 

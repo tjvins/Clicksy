@@ -1,6 +1,8 @@
 import type { Cell } from "@clicksy/studio-core";
 import { AppError } from "./errors";
 import { writeLog } from "./log";
+import { copyKey, readCopy, writeCopy } from "./server-copy";
+import type { CopyUse } from "./studio-data";
 
 const DRIVE = "https://www.googleapis.com/drive/v3";
 const SHEETS = "https://sheets.googleapis.com/v4/spreadsheets";
@@ -41,26 +43,54 @@ async function readJson<T>(res: Response): Promise<T> {
   return (await res.json()) as T;
 }
 
+type TokenInfo = { sub?: string; azp?: string; scope?: string; exp?: string };
+
 /**
  * The access token must belong to the same Google account as the verified ID token and carry Clicksy's scopes,
- * so one account's token can never read another studio's sheets under the wrong identity
+ * so one account's token can never read another studio's sheets under the wrong identity. Google's answer is kept in
+ * memory until the token expires, so later questions skip the round trip; the comparison still runs on every call
  */
-export async function verifyAccessToken(token: string, studioId: string, clientIds: readonly string[]): Promise<boolean> {
-  const res = await fetch(TOKEN_INFO, { method: "POST", body: new URLSearchParams({ access_token: token }) });
-  if (res.status === 400) return false;
-  if (!res.ok) throw new Error(`google tokeninfo returned ${res.status}`);
-  const info = await readJson<{ sub?: string; azp?: string; scope?: string }>(res);
+export async function verifyAccessToken(token: string, studioId: string, clientIds: readonly string[], uses: CopyUse[] = []): Promise<boolean> {
+  const info = await readTokenInfo(token, uses);
+  if (info === null) return false;
   const scopes = (info.scope ?? "").split(" ");
   return info.sub === studioId && clientIds.includes(info.azp ?? "") && REQUIRED_SCOPES.every((scope) => scopes.includes(scope));
 }
 
-/** Contents of a named file in the app data folder, or null when Clicksy has not saved it yet */
-export async function readAppDataFile(token: string, name: string): Promise<string | null> {
-  const query = new URLSearchParams({ spaces: "appDataFolder", q: `name = '${name}' and trashed = false`, fields: "files(id)", orderBy: "modifiedTime desc", pageSize: "1" });
-  const list = await readJson<{ files?: { id: string }[] }>(await callGoogle({ token, url: `${DRIVE}/files?${query}` }));
-  const id = list.files?.[0]?.id;
-  if (!id) return null;
+async function readTokenInfo(token: string, uses: CopyUse[]): Promise<TokenInfo | null> {
+  const key = await copyKey("tokeninfo", token);
+  const now = Date.now();
+  const cached = readCopy<TokenInfo>(key);
+  if (cached && Number(cached.version) * 1000 > now) {
+    uses.push("memory");
+    return cached.value;
+  }
+  const res = await fetch(TOKEN_INFO, { method: "POST", body: new URLSearchParams({ access_token: token }) });
+  if (res.status === 400) return null;
+  if (!res.ok) throw new Error(`google tokeninfo returned ${res.status}`);
+  const info = await readJson<TokenInfo>(res);
+  uses.push("read");
+  // Only a token with a known expiry is kept, and never past it
+  if (info.exp && /^\d+$/.test(info.exp)) writeCopy(key, { value: info, version: info.exp, readAt: now, checkedAt: now });
+  return info;
+}
+
+/** The newest file with this name in the app data folder, or null when Clicksy has not saved it yet */
+export async function findAppDataFile(token: string, name: string): Promise<{ id: string; modifiedTime: string | null } | null> {
+  const query = new URLSearchParams({ spaces: "appDataFolder", q: `name = '${name}' and trashed = false`, fields: "files(id,modifiedTime)", orderBy: "modifiedTime desc", pageSize: "1" });
+  const list = await readJson<{ files?: { id: string; modifiedTime?: string }[] }>(await callGoogle({ token, url: `${DRIVE}/files?${query}` }));
+  const file = list.files?.[0];
+  return file ? { id: file.id, modifiedTime: file.modifiedTime ?? null } : null;
+}
+
+export async function downloadFile(token: string, id: string): Promise<string> {
   return (await callGoogle({ token, url: `${DRIVE}/files/${encodeURIComponent(id)}?alt=media` })).text();
+}
+
+/** Drive's last-change time of a picked spreadsheet, used to skip re-reading one that has not changed */
+export async function readModifiedTime(token: string, spreadsheetId: string): Promise<string | null> {
+  const url = `${DRIVE}/files/${encodeURIComponent(spreadsheetId)}?fields=modifiedTime`;
+  return (await readJson<{ modifiedTime?: string }>(await callGoogle({ token, url, notFound: sheetNotAccessible() }))).modifiedTime ?? null;
 }
 
 function sheetNotAccessible(): AppError {
@@ -70,8 +100,6 @@ function sheetNotAccessible(): AppError {
 function quoteTab(tab: string): string {
   return `'${tab.replace(/'/g, "''")}'`;
 }
-
-export const MAX_TAB_ROWS = 10_000;
 
 /** Each range's rows in request order, with numbers and date serials unformatted so studio-core parses them */
 export async function batchReadRanges(token: string, spreadsheetId: string, ranges: readonly string[]): Promise<Cell[][][]> {

@@ -1,12 +1,23 @@
-import { ENTITY_NAMES, findTool, runTool, todayInTimeZone, TOOLS, type StudioData, type ToolContext } from "@clicksy/studio-core";
+import {
+  answerWithTool,
+  buildSystemInstruction,
+  ENTITY_NAMES,
+  fenceSheetData,
+  findTool,
+  presentForModel,
+  todayInTimeZone,
+  TOOL_DECLARATIONS,
+  type StudioData,
+  type ToolAnswer,
+  type ToolContext,
+} from "@clicksy/studio-core";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
-import { buildSystemInstruction, fenceSheetData, presentForModel } from "./ask-prompt";
 import type { AppEnv } from "./env";
 import { AppError } from "./errors";
-import { generateContent, type FunctionDeclaration, type GeminiContent, type GeminiPart } from "./gemini";
+import { generateContent, type GeminiContent, type GeminiPart } from "./gemini";
 import { loadStudioData, readMappingProfile } from "./studio-data";
-import { describeRejectedRows, logToolCall } from "./tools-route";
+import { logToolCall } from "./tools-route";
 
 /** Model turns per question; a question needing more tool rounds than this is answered with AI_NO_ANSWER */
 const MAX_ROUNDS = 6;
@@ -20,12 +31,6 @@ const askInput = z.strictObject({
   turns: z.array(z.strictObject({ role: z.enum(["user", "assistant"]), text: z.string().max(4000) })).max(10).default([]),
 });
 
-export type AskCard = { tool: string; result: unknown; source: { spreadsheetId: string; tab: string; name: string }[]; warnings: string[] };
-
-export const FUNCTION_DECLARATIONS: FunctionDeclaration[] = TOOLS.map((tool) => {
-  const { $schema: _dialect, ...parameters } = z.toJSONSchema(tool.input, { io: "input", unrepresentable: "any" });
-  return { name: tool.name, description: tool.description, parametersJsonSchema: parameters };
-});
 
 export const askRoute = new Hono<AppEnv>();
 
@@ -48,7 +53,7 @@ askRoute.post("/", async (c) => {
   // One deadline for the whole answer, inside the Mac app's 30 s wait
   const signal = AbortSignal.timeout(ASK_DEADLINE_MS);
   for (let round = 0; round < MAX_ROUNDS; round += 1) {
-    const reply = await generateContent(apiKey, { system, contents, tools: FUNCTION_DECLARATIONS, signal });
+    const reply = await generateContent(apiKey, { system, contents, tools: TOOL_DECLARATIONS, signal });
     contents.push(reply);
     const calls = reply.parts.flatMap((part) => ("functionCall" in part ? [part.functionCall] : []));
     if (calls.length === 0) return c.json(session.buildResponse(readText(reply.parts), syncedAt));
@@ -69,7 +74,7 @@ function readText(parts: GeminiPart[]): string {
 class AskSession {
   readonly nonce = crypto.randomUUID().replace(/-/g, "");
   private data: Promise<StudioData> | null = null;
-  private readonly cards: AskCard[] = [];
+  private readonly cards: ToolAnswer[] = [];
   private callCount = 0;
 
   constructor(
@@ -95,12 +100,9 @@ class AskSession {
     try {
       this.data ??= this.loadData();
       const data = await this.data;
-      const run = runTool(tool, data, input.data, this.ctx);
-      const source = data.sources.filter((tab) => tool.entities.includes(tab.entity)).map(({ spreadsheetId, tab, name }) => ({ spreadsheetId, tab, name }));
-      const quality = data.quality.filter((tab) => source.some((used) => used.spreadsheetId === tab.spreadsheetId && used.tab === tab.tab));
-      const card = { tool: tool.name, result: run.result, source, warnings: [...run.warnings, ...describeRejectedRows(quality)] };
+      const card = answerWithTool(tool, data, input.data, this.ctx);
       this.cards.push(card);
-      logToolCall(this.c, tool.name, run.result);
+      logToolCall(this.c, tool.name, card.result);
       return { result: fenceSheetData(this.nonce, presentForModel(card.result)), warnings: card.warnings };
     } catch (err) {
       logToolCall(this.c, tool.name, null, err);

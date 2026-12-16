@@ -49,7 +49,7 @@ All "must" items ship in the first release (full MVP, decided 2026-12-15)
 ### 3.3 Voice modes - must
 The owner chooses in Settings and can switch at any time:
 - **Hybrid** (default): Mac speech recognition, cloud AI for understanding, Mac voice. Low cost
-- **Full Jarvis**: everything on the Mac, including the AI (Apple's on-device model; needs macOS 26+ with Apple Intelligence). No cloud AI cost; slower and less accurate
+- **Full Jarvis**: everything on the Mac, including the AI (Apple's on-device model; needs macOS 26+ with Apple Intelligence). No cloud AI cost; with the owner's consent the studio's sheets are kept as an encrypted copy on the Mac, so answers come in about 2 s and work offline
 - **Gemini Live**: cloud voice conversation. Most natural and fastest; highest cost
 - Talk by keyboard shortcut, menu bar Talk, or clicking the floating widget; interrupting Clicksy while it speaks stops it
 - Spoken replies can be turned off (text only)
@@ -91,7 +91,7 @@ The owner chooses in Settings and can switch at any time:
 ### 3.12 Trust, privacy and control - must
 - Activity log in the owner's Drive: connections, syncs, AI app requests, settings changes
 - Touch ID lock option, lock after idle, sign out everywhere (revokes access on every Mac and AI app)
-- Questions and answers are never saved: each opening of Clicksy (panel close or app quit) starts a fresh conversation; only the last briefing is kept, encrypted, for offline use; audio never stored
+- Questions and answers are never saved: each opening of Clicksy (panel close or app quit) starts a fresh conversation; only the last briefing is kept, encrypted, for offline use; with the owner's consent an encrypted copy of the studio sheets is kept on this Mac for fast and offline answers (switch in Privacy & Security, removed with the switch, Disconnect and Remove all data); audio never stored
 - Remove all Clicksy data from this Mac
 - Privacy policy and terms before the first paying studio
 

@@ -1,5 +1,4 @@
-import { ENTITY_NAMES, getFieldSpecs, normaliseStatusWord, STATUS_SETS, type Cell, type EntityName, type StatusSetName } from "@clicksy/studio-core";
-import { fenceSheetData } from "./ask-prompt";
+import { ENTITY_NAMES, fenceSheetData, getFieldSpecs, normaliseStatusWord, STATUS_SETS, type Cell, type EntityName, type StatusSetName } from "@clicksy/studio-core";
 import { generateJson } from "./gemini";
 
 /** One tab as Gemini sees it at setup: its names, headers, a few rows and each column's distinct short values */

@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import type { JWTVerifyGetKey } from "jose";
 import { limitPerStudio, requireGoogleAccess, requireGoogleUser } from "./auth";
 import { parseList, type AppEnv } from "./env";
+import { activityRoute } from "./activity-route";
 import { aiAppsRoute } from "./ai-apps-route";
 import { askRoute } from "./ask-route";
 import { AppError, buildErrorBody } from "./errors";
@@ -53,6 +54,7 @@ export function buildApp(getGoogleKey: JWTVerifyGetKey) {
   app.use("/v1/ask", limitPerStudio("ASK_RATE_LIMITER"));
   app.use("/v1/live/token", limitPerStudio("LIVE_TOKEN_RATE_LIMITER"));
   app.use("/v1/tools/*", limitPerStudio("TOOLS_RATE_LIMITER"));
+  app.use("/v1/activity", limitPerStudio("TOOLS_RATE_LIMITER"));
   // Setup asks Gemini to recognise the sheets, so it shares the AI limit with /v1/ask
   app.use("/v1/mapping/*", limitPerStudio("ASK_RATE_LIMITER"));
   app.use("/v1/jarvis/session", limitPerStudio("TOOLS_RATE_LIMITER"));
@@ -61,11 +63,13 @@ export function buildApp(getGoogleKey: JWTVerifyGetKey) {
   app.use("/v1/ask", requireGoogleAccess());
   app.use("/v1/live/token", requireGoogleAccess());
   app.use("/v1/tools/*", requireGoogleAccess());
+  app.use("/v1/activity", requireGoogleAccess());
   app.use("/v1/mapping/*", requireGoogleAccess());
   app.use("/v1/jarvis/session", requireGoogleAccess());
   app.route("/v1/ask", askRoute);
   app.route("/v1/live/token", liveRoute);
   app.route("/v1/tools", toolsRoute);
+  app.route("/v1/activity", activityRoute);
   app.route("/v1/mapping", mappingRoute);
   app.route("/v1/jarvis/session", jarvisRoute);
   app.route("/v1/account/sign-out-everywhere", signOutRoute);

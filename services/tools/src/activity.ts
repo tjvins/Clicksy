@@ -12,11 +12,16 @@ export type ActivityEntry = { time: Date; app: string; tool: string; result: str
  * a sheet; later calls always pick the oldest, so the spare stays empty (accepted)
  */
 export async function appendActivity(token: string, entry: ActivityEntry): Promise<void> {
-  const row = [entry.time.toISOString(), entry.app, entry.tool, entry.result, entry.correlationId];
+  return appendActivityRows(token, [entry]);
+}
+
+/** Rows in the given order, in one append, so a batch queued offline lands together and in sequence */
+export async function appendActivityRows(token: string, entries: readonly ActivityEntry[]): Promise<void> {
+  const rows = entries.map((entry) => [entry.time.toISOString(), entry.app, entry.tool, entry.result, entry.correlationId]);
   const existing = await findTaggedSpreadsheet(token, ACTIVITY_ROLE);
-  if (existing) return appendRows(token, existing, [row]);
+  if (existing) return appendRows(token, existing, rows);
   const created = await createTaggedSpreadsheet(token, ACTIVITY_NAME, ACTIVITY_ROLE);
-  await appendRows(token, created, [HEADER, row]);
+  await appendRows(token, created, [HEADER, ...rows]);
 }
 
 type WaitUntil = { waitUntil(promise: Promise<unknown>): void };

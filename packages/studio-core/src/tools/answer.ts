@@ -1,0 +1,83 @@
+import type { z } from "zod";
+import type { EntityName } from "../entities";
+import { addUnmappedCrewColumns } from "../headers";
+import { tabLabel, type MappingProfile, type TabMapping } from "../mapping-profile";
+import { normaliseTab } from "../normalise";
+import type { QualityIssue } from "../quality";
+import type { Cell } from "../sheet";
+import { checkStructure } from "../structure";
+import { addNormalisedTab, addRemapNeeded, createStudioData, type StudioData } from "./data";
+import { runTool, type Tool, type ToolContext } from "./registry";
+
+export const MAX_TAB_ROWS = 10_000;
+
+/** A cut-off read would under-count money, so an oversized tab stops the answer instead */
+export class TabTooLargeError extends Error {
+  readonly code = "TAB_TOO_LARGE";
+}
+
+/** Every column, one row past the limit so an oversized tab is noticed; the header hash covers the row the review hashed */
+export function tabRange(tab: string): string {
+  return `'${tab.replace(/'/g, "''")}'!1:${MAX_TAB_ROWS + 1}`;
+}
+
+/** The mapped tabs holding these entities, grouped so each spreadsheet is read with one batched call */
+export function tabsBySpreadsheet(profile: MappingProfile, entities: readonly EntityName[]): Map<string, TabMapping[]> {
+  const grouped = new Map<string, TabMapping[]>();
+  for (const tab of profile.sheets.filter((sheet) => entities.includes(sheet.entity))) {
+    grouped.set(tab.spreadsheetId, [...(grouped.get(tab.spreadsheetId) ?? []), tab]);
+  }
+  return grouped;
+}
+
+/**
+ * Turns raw tab rows into the records a tool reads. Shared by the Worker (rows fresh from Google) and the Mac
+ * (rows from its local copy), so both runtimes derive identical data
+ */
+export async function buildStudioData(profile: MappingProfile, entities: readonly EntityName[], rowsOf: (tab: TabMapping) => Cell[][]): Promise<StudioData> {
+  const data = createStudioData();
+  for (const tabs of tabsBySpreadsheet(profile, entities).values()) {
+    for (const tab of tabs) await addTab(data, tab, tabLabel(tab, profile.sheets), rowsOf(tab));
+  }
+  return data;
+}
+
+async function addTab(data: StudioData, tab: TabMapping, name: string, rows: Cell[][]): Promise<void> {
+  if (rows.length > MAX_TAB_ROWS) throw new TabTooLargeError(`${name} has more than 10,000 rows. Move older rows to an archive tab`);
+  const headers = rows[tab.headerRow - 1] ?? [];
+  const structure = await checkStructure(tab, headers);
+  if (structure.status === "needs_remap") {
+    addRemapNeeded(data, tab, name, structure.missingHeaders, structure.duplicateHeaders);
+    return;
+  }
+  addNormalisedTab(data, tab, name, normaliseTab(rows, addUnmappedCrewColumns(tab, headers)));
+}
+
+export type ToolSource = { spreadsheetId: string; tab: string; name: string };
+export type ToolAnswer = { tool: string; result: unknown; source: ToolSource[]; warnings: string[] };
+
+/** One tool's answer card: its result, the tabs it read, and warnings about rows left out of those tabs */
+export function answerWithTool(tool: Tool, data: StudioData, input: unknown, ctx: ToolContext): ToolAnswer {
+  const run = runTool(tool, data, input, ctx);
+  const source = data.sources.filter((tab) => tool.entities.includes(tab.entity)).map(({ spreadsheetId, tab, name }) => ({ spreadsheetId, tab, name }));
+  const quality = data.quality.filter((tab) => source.some((used) => used.spreadsheetId === tab.spreadsheetId && used.tab === tab.tab));
+  return { tool: tool.name, result: run.result, source, warnings: [...run.warnings, ...describeRejectedRows(quality)] };
+}
+
+const NAMED_ROWS = 3;
+
+// Names the row only, never a header or cell text: warnings reach the AI outside the sheet-data fence
+export function describeRejectedRows(quality: { name: string; issues: QualityIssue[] }[]): string[] {
+  return quality.flatMap(({ name, issues }) => {
+    const rejected = issues.flatMap((issue) => (issue.kind === "rejected_row" ? [issue] : []));
+    const named = rejected.slice(0, NAMED_ROWS).map(({ row, columns }) =>
+      columns.length > 0 ? `Row ${row} in ${name} is left out: a value in it could not be read` : `Row ${row} in ${name} is left out: it looks like a totals row`);
+    const more = rejected.length - named.length;
+    return more > 0 ? [...named, `${more} more row(s) in ${name} are left out`] : named;
+  });
+}
+
+/** A refused tool input in words the model can correct from: field path and problem, never the value */
+export function describeIssues(error: z.ZodError): string {
+  return error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`).join("; ").slice(0, 300);
+}

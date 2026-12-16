@@ -1,11 +1,10 @@
-import { findTool, runTool, todayInTimeZone, type QualityIssue, type Tool } from "@clicksy/studio-core";
+import { answerWithTool, describeIssues, fenceSheetData, findTool, presentForModel, todayInTimeZone, type Tool } from "@clicksy/studio-core";
 import { Hono, type Context } from "hono";
-import type { z } from "zod";
 import { scheduleActivity } from "./activity";
-import { fenceSheetData, presentForModel } from "./ask-prompt";
 import type { AppEnv } from "./env";
 import { AppError, buildErrorBody } from "./errors";
-import { loadStudioData, readMappingProfile } from "./studio-data";
+import { writeLog } from "./log";
+import { loadStudioData, readMappingProfile, type CopyUse } from "./studio-data";
 
 /**
  * Gemini Live and Full Jarvis relay tool results through the Mac, so the Mac sends the session's fence nonce (from
@@ -33,7 +32,8 @@ toolsRoute.post("/:name", async (c) => {
   try {
     const input = tool.input.safeParse(await readBody(c));
     if (!input.success) throw new AppError(400, "INVALID_INPUT", describeIssues(input.error));
-    const response = await runStudioTool(c.get("googleAccessToken"), tool, input.data);
+    const isReload = c.req.header("Cache-Control")?.toLowerCase().includes("no-cache") ?? false;
+    const response = await runStudioTool(c.get("googleAccessToken"), tool, input.data, { correlationId: c.get("correlationId"), isReload });
     logToolCall(c, tool.name, response.result);
     if (liveNonce === undefined) return c.json(response);
     return c.json({ ...response, modelResult: fenceSheetData(liveNonce, presentForModel(response.result)) });
@@ -43,14 +43,22 @@ toolsRoute.post("/:name", async (c) => {
   }
 });
 
-/** One tool against the owner's sheets with their Google token; shared by `/v1/tools` and `/mcp` */
-export async function runStudioTool(token: string, tool: Tool, input: unknown) {
-  const profile = await readMappingProfile(token);
-  const data = await loadStudioData(token, profile, tool.entities);
+/**
+ * One tool against the owner's sheets with their Google token; shared by `/v1/tools` and `/mcp`. `isReload` (the
+ * owner pressed Reload) skips the server copy, so the answer is read from Google now
+ */
+export async function runStudioTool(token: string, tool: Tool, input: unknown, timing: { correlationId: string; isReload?: boolean }) {
+  const started = Date.now();
+  const copy = { uses: [] as CopyUse[], isReload: timing.isReload ?? false };
+  const profile = await readMappingProfile(token, copy);
+  const mappingMs = Date.now() - started;
+  const data = await loadStudioData(token, profile, tool.entities, copy);
+  const sheetsMs = Date.now() - started - mappingMs;
   const syncedAt = new Date();
-  const run = runTool(tool, data, input, { today: todayInTimeZone(profile.timezone, syncedAt) });
-  const warnings = [...run.warnings, ...describeRejectedRows(data.quality)];
-  return { tool: tool.name, result: run.result, source: data.sources.map(({ spreadsheetId, tab, name }) => ({ spreadsheetId, tab, name })), syncedAt: syncedAt.toISOString(), warnings };
+  const answer = answerWithTool(tool, data, input, { today: todayInTimeZone(profile.timezone, syncedAt) });
+  // Step times show whether a question's second and later tool calls skipped the Google reads (M10 exit criterion)
+  writeLog("info", "tool timing", { correlationId: timing.correlationId, tool: tool.name, mappingMs, sheetsMs, runMs: Date.now() - started - mappingMs - sheetsMs, copy: copy.isReload ? "reload" : copy.uses.join(",") });
+  return { ...answer, syncedAt: syncedAt.toISOString() };
 }
 
 // An empty body means "no arguments"; anything else must be JSON
@@ -63,23 +71,6 @@ async function readBody(c: Context<AppEnv>): Promise<unknown> {
     // Translated to the owner-facing 400 so a malformed body never becomes a 500
     throw new AppError(400, "INVALID_INPUT", "Request body is not JSON");
   }
-}
-
-export function describeIssues(error: z.ZodError): string {
-  return error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`).join("; ").slice(0, 300);
-}
-
-const NAMED_ROWS = 3;
-
-// Names the row only, never a header or cell text: warnings reach the AI outside the sheet-data fence
-export function describeRejectedRows(quality: { name: string; issues: QualityIssue[] }[]): string[] {
-  return quality.flatMap(({ name, issues }) => {
-    const rejected = issues.flatMap((issue) => (issue.kind === "rejected_row" ? [issue] : []));
-    const named = rejected.slice(0, NAMED_ROWS).map(({ row, columns }) =>
-      columns.length > 0 ? `Row ${row} in ${name} is left out: a value in it could not be read` : `Row ${row} in ${name} is left out: it looks like a totals row`);
-    const more = rejected.length - named.length;
-    return more > 0 ? [...named, `${more} more row(s) in ${name} are left out`] : named;
-  });
 }
 
 export function describeOutcome(result: unknown, err: unknown): string {

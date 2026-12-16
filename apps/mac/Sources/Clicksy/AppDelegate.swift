@@ -67,6 +67,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard !(lock.isRequired && lock.isLocked) else { return }
         if !talkPanel.isVisible {
             voice.panelOpened()
+            talk.prepareJarvis()
             talkPanel.show()
         }
         guard speak, let briefing = talk.briefing else { return }
@@ -87,6 +88,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func openTalk() {
         voice.panelOpened()
+        talk.prepareJarvis()
         talkPanel.show()
         Task { await talk.refreshBriefing() }
     }

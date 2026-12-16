@@ -6,5 +6,5 @@ import { workersStub } from "../vitest.config";
 const which = (globalThis as { process?: { env: Record<string, string | undefined> } }).process?.env.EVAL === "jarvis" ? "jarvis" : "live";
 export default defineConfig({
   resolve: workersStub.resolve,
-  test: { include: [`eval/${which}.eval.ts`], testTimeout: 60_000, server: workersStub.server },
+  test: { include: [`eval/${which}.eval.ts`], setupFiles: ["test/setup.ts"], testTimeout: 60_000, server: workersStub.server },
 });

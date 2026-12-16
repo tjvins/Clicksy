@@ -19,6 +19,8 @@ final class AppModel {
     private let account: GoogleAccount?
     private let drive: DriveAppData?
     let tools: ToolsClient?
+    /// The encrypted studio copy Full Jarvis answers from (M10); nil when this build cannot keep one
+    let local: LocalStudio?
 
     var connection: Connection = .notConnected
     var settings: StudioSettings?
@@ -35,6 +37,13 @@ final class AppModel {
     var aiApps: [AIAppRow]?
     var aiAppsError: String?
     var disconnectingApp: AIAppKind?
+    /// The owner's answer to keeping an encrypted copy of the studio data on this Mac
+    var localCopyConsent = LocalCopyConsent.current()
+    /// When the local copy was last read from Google; nil when there is none
+    var copyUpdatedAt: Date?
+    var copyError: String?
+    var isRefreshingCopy = false
+    @ObservationIgnored private var copyRefresher: Task<Void, Never>?
     /// Sign-in restore started at init; the launch sync waits for it
     @ObservationIgnored private var restoring: Task<Void, Never>?
     var firstQuestionAsked = UserDefaults.standard.bool(forKey: "firstQuestionAsked") {
@@ -47,21 +56,35 @@ final class AppModel {
             account = nil
             drive = nil
             tools = nil
+            local = nil
             connection = .notConfigured
             return
         }
-        let account = GoogleAccount(keychain: KeychainStore(service: "com.clicksy.mac"), client: GoogleTokenClient(config: config))
+        let keychain = KeychainStore(service: "com.clicksy.mac")
+        let account = GoogleAccount(keychain: keychain, client: GoogleTokenClient(config: config))
+        let drive = DriveAppData(account: account)
         self.account = account
-        drive = DriveAppData(account: account)
+        self.drive = drive
         tools = ToolsClient(baseURL: config.toolsURL, account: account)
+        local = Self.makeLocalStudio(account: account, drive: drive, keychain: keychain)
         restoring = Task { await restore() }
     }
 
     var isConnected: Bool { if case .connected = connection { true } else { false } }
 
+    private static func makeLocalStudio(account: GoogleAccount, drive: DriveAppData, keychain: KeychainStore) -> LocalStudio? {
+        guard let copyFile = try? EncryptedCache<StudioCopy>.defaultFile("studio-copy.bin"),
+              let queueFile = try? EncryptedCache<[ActivityRow]>.defaultFile("activity-queue.bin") else { return nil }
+        return LocalStudio(makeEngine: { try StudioEngine.bundled() },
+                           store: EncryptedCache(file: copyFile, keychain: keychain, keyAccount: "studio-copy-key"),
+                           queue: ActivityQueue(store: EncryptedCache(file: queueFile, keychain: keychain, keyAccount: "activity-queue-key")),
+                           reader: GoogleSheetsReader(account: account), drive: drive)
+    }
+
     var checklist: SetupChecklist {
         let state: ConnectionState = if case .connected(let email) = connection { .connected(email: email) } else { .notConnected }
-        return SetupChecklist(connection: state, settings: settings, firstQuestionAsked: firstQuestionAsked, remapNeeded: !remapTabs.isEmpty)
+        return SetupChecklist(connection: state, settings: settings, firstQuestionAsked: firstQuestionAsked, remapNeeded: !remapTabs.isEmpty,
+                              localCopy: localCopyConsent)
     }
 
     private func restore() async {
@@ -70,6 +93,7 @@ final class AppModel {
             if case .connected(let email) = try await account.state() {
                 connection = .connected(email: email)
                 await loadSettings()
+                await loadLocalCopyState()
             }
         } catch {
             connection = .failed("Clicksy couldn't read its sign-in from the Keychain: \(error)")
@@ -98,11 +122,15 @@ final class AppModel {
 
     func disconnect() async {
         guard let account else { return }
+        // Rows for answers already given are sent while the sign-in still works; the copy and queue go next
+        await flushActivity()
         do {
             try await account.disconnect()
             resetAfterDisconnect()
+            await wipeLocalCopy()
         } catch let error as DisconnectError {
             resetAfterDisconnect()
+            await wipeLocalCopy()
             connection = .failed(error.description)
         } catch {
             connection = .failed("Clicksy couldn't remove its sign-in from the Keychain: \(error)")
@@ -114,6 +142,7 @@ final class AppModel {
         do {
             try await account.forget()
             resetAfterDisconnect()
+            await wipeLocalCopy()
             privacyNotice = "You signed out everywhere, so this Mac was signed out too. Connect Google Drive to use Clicksy again"
         } catch {
             connection = .failed("Clicksy couldn't remove its sign-in from the Keychain: \(error)")
@@ -129,6 +158,8 @@ final class AppModel {
         settingsError = nil
         aiApps = nil
         aiAppsError = nil
+        copyRefresher?.cancel()
+        copyRefresher = nil
         onDisconnect?()
     }
 
@@ -280,6 +311,9 @@ final class AppModel {
         updated.mappingConfirmedAt = Date()
         try await saveSettings(updated)
         remapTabs = []
+        startCopyRefresher()
+        // The copy holds the old mapping, so it is read again now rather than at the next 15-minute refresh
+        Task { await self.refreshLocalCopy(force: false) }
     }
 
     private func saveSettings(_ updated: StudioSettings) async throws {
@@ -289,15 +323,117 @@ final class AppModel {
         settingsError = nil
     }
 
+    // MARK: Local studio copy (M10)
+
+    var isLocalCopyOn: Bool { localCopyConsent == .on }
+
+    /// The setup step and the Privacy & Security switch. Off deletes the copy and the activity queue at once
+    func setLocalCopy(_ isOn: Bool) async {
+        let consent: LocalCopyConsent = isOn ? .on : .off
+        consent.save()
+        localCopyConsent = consent
+        if isOn {
+            startCopyRefresher()
+            await refreshLocalCopy(force: true)
+        } else {
+            copyRefresher?.cancel()
+            copyRefresher = nil
+            await flushActivity()
+            await wipeLocalCopy()
+        }
+    }
+
+    /// Reads the mapped tabs straight from Google into the encrypted copy; unchanged spreadsheets are skipped unless `force`
+    func refreshLocalCopy(force: Bool) async {
+        guard let local, isLocalCopyOn, isConnected, settings?.mappingConfirmedAt != nil else { return }
+        isRefreshingCopy = true
+        defer { isRefreshingCopy = false }
+        do {
+            copyUpdatedAt = try await local.refresh(force: force).updatedAt
+            copyError = nil
+            await flushActivity()
+        } catch ToolsError.offline {
+            // Offline is when the copy is needed; it stays as it was and its age is shown with each answer
+            copyError = nil
+        } catch {
+            problems.record(error, area: "studio copy")
+            if let error = error as? ToolsError { noteError(error) }
+            copyError = "Clicksy couldn't update the copy on this Mac. \(ErrorCopy(error).message)"
+        }
+    }
+
+    /// Every 15 minutes while connected and allowed; a run while offline changes nothing
+    private func startCopyRefresher() {
+        guard copyRefresher == nil, isLocalCopyOn, local != nil else { return }
+        copyRefresher = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(15 * 60))
+                guard !Task.isCancelled else { return }
+                await self?.refreshLocalCopy(force: false)
+            }
+        }
+    }
+
+    /// Reads the saved copy's time at launch, so the first answer can show it before any refresh
+    func loadLocalCopyState() async {
+        guard let local, isLocalCopyOn else { return }
+        do {
+            copyUpdatedAt = try await local.current()?.updatedAt
+        } catch {
+            problems.record(error, area: "studio copy")
+            copyError = String(describing: error)
+        }
+    }
+
+    private func wipeLocalCopy() async {
+        guard let local else { return }
+        do {
+            try await local.wipe()
+            copyUpdatedAt = nil
+            copyError = nil
+        } catch {
+            copyError = "Clicksy couldn't remove the studio copy from this Mac: \(error)"
+        }
+    }
+
+    /// Sends activity rows for answers worked out on this Mac, oldest first; offline they wait for the next try
+    func flushActivity() async {
+        guard let local, let tools, isConnected else { return }
+        do {
+            try await local.flushActivity { rows in
+                do {
+                    try await tools.appendActivity(rows)
+                } catch let error as ToolsError where error.code == "INVALID_INPUT" {
+                    // The service refuses the whole batch for one bad row, so each row is sent alone and only a refused
+                    // one is dropped rather than blocking every later row
+                    for row in rows {
+                        do {
+                            try await tools.appendActivity([row])
+                        } catch let refused as ToolsError where refused.code == "INVALID_INPUT" {
+                            await MainActor.run { self.problems.record(refused, area: "activity") }
+                        }
+                    }
+                }
+            }
+        } catch ToolsError.offline {
+            return
+        } catch {
+            problems.record(error, area: "activity")
+        }
+    }
+
     // MARK: Sync
 
-    /// Reload Google data: re-reads every mapped tab and flags any whose columns changed
+    /// Reload Google data: re-reads every mapped tab now (the service skips its short-lived copy, and this Mac's copy is
+    /// read again in full) and flags any tab whose columns changed
     func syncNow() async {
         guard let tools, isConnected, !isSyncing else { return }
         isSyncing = true
         defer { isSyncing = false }
+        // The copy reads alongside the report, so Reload costs one wait, not two
+        async let copy: Void = refreshLocalCopy(force: true)
         do {
-            let report = try await tools.runTool("getDataQualityReport")
+            let report = try await tools.runTool("getDataQualityReport", isReload: true)
             noteResult(report.result)
             lastSync = report.syncedAt
             syncError = nil
@@ -310,12 +446,14 @@ final class AppModel {
             problems.record(error, area: "sync")
             syncError = String(describing: error)
         }
+        await copy
     }
 
     /// Every launch reloads Google data once the saved sign-in is back; skipped until sheets are picked and their mapping confirmed
     func syncAfterLaunch() async {
         await restoring?.value
         guard let settings, !settings.pickedFiles.isEmpty, settings.mappingConfirmedAt != nil else { return }
+        startCopyRefresher()
         await syncNow()
     }
 
