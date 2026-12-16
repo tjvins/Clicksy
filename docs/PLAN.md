@@ -22,7 +22,7 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 | M2 | Google connect: sign-in, Picker, mapping review, setup checklist | DONE ([archive](PLAN_ARCHIVE.md#m2---google-connect)) |
 | M3 | Ask by text: talk panel, answer cards, cache | DONE ([archive](PLAN_ARCHIVE.md#m3---ask-by-text)) |
 | M4 | Hybrid voice, shortcut and floating widget | DONE ([archive](PLAN_ARCHIVE.md#m4---hybrid-voice-shortcut-and-floating-widget)) |
-| M5 | Briefing and reminders | IN PROGRESS |
+| M5 | Briefing and reminders | DONE ([archive](PLAN_ARCHIVE.md#m5---briefing-and-reminders)) |
 | M6 | Gemini Live mode | TODO |
 | M7 | Full Jarvis mode | TODO |
 | M8 | Privacy & Security and Account tabs | TODO |
@@ -43,23 +43,6 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 
 
 
-## M5 - Briefing and reminders
-
-**Goal:** Clicksy tells the owner what needs attention without being asked
-**Depends on:** M3
-
-**Tasks**
-- [ ] Morning briefing at the chosen time (local scheduler); shown as a card, spoken only if chosen
-- [ ] Reminder rules from PRD section 3.8 as macOS notifications, de-duplicated per item per day
-- [ ] General tab settings: briefing time, reminders on/off, language display
-
-**Exit criteria**
-- With fixture data, the 9:00 briefing lists exactly the shoots, dues and pending approvals expected
-- A reminder for the same overdue payment appears once per day, not on every sync
-
-**Result:** (filled in when DONE)
-
----
 
 ## M6 - Gemini Live mode
 
@@ -191,6 +174,7 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 - [ ] Mac from M2: create an Apple Development certificate and build with `CLICKSY_SIGN_IDENTITY`; build with `CLICKSY_TOOLS_URL`, `CLICKSY_GOOGLE_CLIENT_ID`, `CLICKSY_PICKER_API_KEY`, `CLICKSY_PICKER_APP_ID`; Picker web view returns ids; fresh install to confirmed mapping of 3 pilot sheets under 10 minutes (timed); a known unpicked file id returns forbidden; Disconnect revokes at Google and the card returns to "Not connected"
 - [ ] Mac from M3: the 10 blueprint acceptance questions (section 18.4) answered correctly in the talk panel against the pilot sheets; check the talk panel, answer cards and briefing card on screen in light and dark
 - [ ] Mac from M4: end of speech to first spoken word p95 under 3 s on the 30 questions; barge-in stops playback within 300 ms with real speech (tune the -32 dB threshold); no microphone indicator while the talk panel is closed; widget and Voice tab checked on screen in light and dark
+- [ ] Mac from M5: a real 9:00 briefing and reminder notifications against the pilot sheets; General tab checked on screen in light and dark
 - [ ] Run the T6 evaluation with the Gemini key: `GEMINI_API_KEY=... pnpm --filter @clicksy/tools eval:ask` scores at least 47 of 50 and every miss is a clarification; record the score in the T6 archive entry (from T6)
 
 **Exit criteria**

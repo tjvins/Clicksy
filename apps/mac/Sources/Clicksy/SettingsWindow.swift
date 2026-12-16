@@ -4,11 +4,11 @@ import SwiftUI
 /// Settings window with toolbar tabs (DESIGN section 2 and 3: about 920 x 660, tabs centred)
 @MainActor
 final class SettingsWindowController: NSWindowController {
-    init(model: AppModel, voice: VoiceController) {
+    init(model: AppModel, voice: VoiceController, routine: RoutineSettings) {
         let tabs = NSTabViewController()
         tabs.tabStyle = .toolbar
         for tab in SettingsTab.allCases {
-            let item = NSTabViewItem(viewController: NSHostingController(rootView: tab.view(model, voice)))
+            let item = NSTabViewItem(viewController: NSHostingController(rootView: tab.view(model, voice, routine)))
             item.label = tab.title
             item.image = NSImage(systemSymbolName: tab.symbol, accessibilityDescription: tab.title)
             tabs.addTabViewItem(item)
@@ -52,9 +52,9 @@ enum SettingsTab: CaseIterable {
     }
 
     @MainActor @ViewBuilder
-    func view(_ model: AppModel, _ voice: VoiceController) -> some View {
+    func view(_ model: AppModel, _ voice: VoiceController, _ routine: RoutineSettings) -> some View {
         switch self {
-        case .general: GeneralTab()
+        case .general: GeneralTab(routine: routine)
         case .voice: VoiceTab(voice: voice)
         case .integrations: IntegrationsTab(model: model)
         case .privacy:

@@ -242,3 +242,31 @@ Exit criteria proven locally: with the network down, `ToolsClient` reports `offl
 Exit criteria proven locally: the microphone opens only through `VoiceController` while the panel is open. Closing the panel shuts the provider down, and a session token turns any late callback, answer or barge-in into a no-op (code-review fix). Barge-in stops speech with `stopSpeaking(at: .immediate)` after 3 buffers of about 21 ms, about 64 ms in all, within the 300 ms budget. The sandboxed bundle launches with the widget at 0.0% idle CPU and 82 MB. `pnpm check` passes with 62 Swift tests. Code review: 8 findings, all fixed: the microphone could open after the panel closed (a late answer or a permission prompt); closures in a `@MainActor` class were called on audio and XPC threads, a Swift 6 isolation trap; a silent owner left the microphone open; a failed spoken question made the next typed answer speak; the hotkey handler was freed twice when ⌥Space was taken; a late result from an earlier recognition session ended a new one; a failed restart after barge-in was swallowed; a failed engine start left the provider half open. The idle widget animation now stops. Security review: the skill could not run (no git remote), so it was done by hand on the diff with no further findings. No audio is written anywhere, recognition requires on-device, and the hotkey needs no Accessibility permission.
 
 **Moved to S1** (needs a microphone session, recordings and the Gemini key): end of speech to first spoken word p95 under 3 s on the 30 S1 questions; measure the barge-in stop under 300 ms with real speech and tune the -32 dB threshold; check that no microphone indicator shows with the panel closed; check the widget and Voice tab on screen in light and dark.
+
+---
+
+## M5 - Briefing and reminders
+
+**Goal:** Clicksy tells the owner what needs attention without being asked
+**Depends on:** M3
+
+**Tasks**
+- [x] Morning briefing at the chosen time (local scheduler); shown as a card, spoken only if chosen
+- [x] Reminder rules from PRD section 3.8 as macOS notifications, de-duplicated per item per day
+- [x] General tab settings: briefing time, reminders on/off, language display
+
+**Exit criteria**
+- With fixture data, the 9:00 briefing lists exactly the shoots, dues and pending approvals expected
+- A reminder for the same overdue payment appears once per day, not on every sync
+
+**Result (2026-12-16):** DONE. ClicksyKit adds:
+- `BriefingSchedule`: once a day at the chosen time, catching up on the first wake after it
+- `ReminderPlanner`: the PRD 3.8 rules from tool results (shoot tomorrow, payment overdue, delivery due or late, approval pending, shoot with no crew from the briefing; new confirmed booking from `getUpcomingBookings`, where the first look is a baseline and a repeat client's second booking without a ref is told apart by date and type)
+- `ReminderLedger`: one reminder per item per day, recorded only after the notification is posted
+- `IDHasher`: stored ids are HMACs under a per-install Keychain key
+
+The app target adds `DailyRoutine`: a 60 s timer plus Mac wake. It runs the briefing at the chosen time, retries hourly after a failure, and checks reminders hourly and after Reload, using the briefing it just fetched. It posts a "Your briefing is ready" card with no names or amounts, and its click opens the talk panel with the full briefing card. It reads the briefing aloud only when chosen, sends reminder notifications, and forgets the studio on disconnect. The General tab gains a Morning briefing card (time, read aloud), a Reminders card (on/off, last failure) and a Language row (English (India), ₹ in lakh and thousand).
+
+Exit criteria proven locally: with the fixture briefing, the 9:00 schedule is due at 9:00 (not 8:59, not twice a day) and the card lists exactly Anita Rao's wedding today, Rahul Verma's reception tomorrow with no crew, ₹50,000 due 18 Dec, ₹1,60,000 overdue, Meera Iyer's album waiting 21 days and the no-crew clash. A section with no records reads as missing, not as "none" (tests). The same overdue payment produces one reminder on 16 Dec across three syncs and again on 17 Dec (test). The bundle launches at 0.0% idle CPU. `pnpm check` passes with 75 Swift tests. Code review: 10 findings, all fixed: a failed 9:00 briefing retried every minute all day (about 900 activity rows) and blocked reminders; a check still running at disconnect recorded the old studio's bookings; one briefing fetched the briefing three times; a background failure showed as "Last sync failed"; reminder clicks fetched the briefing again; a repeat client's second booking without a ref was never announced; a failed post was marked shown; unsalted hashes of client names; client names and amounts in the briefing notification; an unused `nextRun` API. Security review: the skill could not run (no git remote), so it was done by hand on the diff. The last two code-review findings were the security issues and are fixed. Accepted: reminder cards show a client name and amount, as PRD 3.8 asks, and macOS notification previews control what a locked screen shows.
+
+**Moved to S1** (needs the pilot sheets and a screen): a real 9:00 briefing and reminder notifications against the pilot sheets, and the General tab checked on screen in light and dark.

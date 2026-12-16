@@ -1,3 +1,4 @@
+import ClicksyKit
 import SwiftUI
 
 struct SettingsPage<Content: View>: View {
@@ -43,6 +44,7 @@ struct SettingsCard<Content: View>: View {
 }
 
 struct GeneralTab: View {
+    @Bindable var routine: RoutineSettings
     @State private var launchAtLogin = LaunchAtLogin.isEnabled
 
     var body: some View {
@@ -64,9 +66,67 @@ struct GeneralTab: View {
                 .padding(.vertical, 10)
             }
             .frame(maxWidth: 440, alignment: .leading)
+            HStack(alignment: .top, spacing: 14) {
+                SettingsCard(title: "Morning briefing", description: "Shoots, payments due and overdue, approvals, deliveries and follow-ups") {
+                    VStack(spacing: 0) {
+                        HStack {
+                            Text("Briefing time").font(.system(size: 13))
+                            Spacer()
+                            DatePicker("Briefing time", selection: briefingTime, displayedComponents: .hourAndMinute)
+                                .labelsHidden()
+                                .datePickerStyle(.field)
+                        }
+                        .padding(.horizontal, 16).padding(.vertical, 10)
+                        Divider().padding(.leading, 16)
+                        settingSwitch("Read the briefing aloud", detail: "Off: shown as a card only", isOn: $routine.speakBriefing)
+                    }
+                }
+                SettingsCard(title: "Reminders", description: "Desktop cards while your Mac is on, once per item per day") {
+                    VStack(alignment: .leading, spacing: 0) {
+                        settingSwitch("Show reminders",
+                                      detail: "New bookings, shoots tomorrow, overdue payments, deliveries, approvals, shoots with no crew",
+                                      isOn: $routine.remindersOn)
+                        if let error = routine.lastError {
+                            Banner(symbol: "exclamationmark.triangle.fill", text: error).padding(.horizontal, 16).padding(.bottom, 10)
+                        }
+                    }
+                }
+            }
+            .frame(maxWidth: 760, alignment: .leading)
+            SettingsCard(title: "Language", description: "Clicksy understands and answers in English for now") {
+                HStack {
+                    Text("Language").font(.system(size: 13))
+                    Spacer()
+                    Text("English (India) · ₹ in lakh and thousand").font(.system(size: 13)).foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 16).padding(.vertical, 10)
+            }
+            .frame(maxWidth: 440, alignment: .leading)
         }
         .onAppear { launchAtLogin = LaunchAtLogin.isEnabled }
         .onChange(of: launchAtLogin) { _, enabled in update(enabled) }
+    }
+
+    private var briefingTime: Binding<Date> {
+        Binding(
+            get: { routine.briefingTime.time(on: Date(), calendar: .current) },
+            set: { date in
+                let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+                routine.briefingTime = BriefingSchedule(hour: parts.hour ?? 9, minute: parts.minute ?? 0)
+            })
+    }
+
+    private func settingSwitch(_ title: String, detail: String, isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 13))
+                Text(detail).font(.system(size: 12)).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .toggleStyle(.switch)
+        .tint(Theme.accent)
+        .padding(.horizontal, 16).padding(.vertical, 10)
     }
 
     private func update(_ enabled: Bool) {

@@ -57,6 +57,12 @@ final class VoiceController {
         provider.interrupt()
     }
 
+    /// Reads text aloud, such as the morning briefing when the owner chose to hear it; only with the panel open
+    func speak(_ text: String) {
+        guard isPanelOpen, !text.isEmpty else { return }
+        provider.speak(text)
+    }
+
     /// The talk panel closed: the microphone must be off, and an answer still on its way is not spoken
     func shutdown() {
         isPanelOpen = false

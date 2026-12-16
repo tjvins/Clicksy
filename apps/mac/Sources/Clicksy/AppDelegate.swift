@@ -1,11 +1,13 @@
 import AppKit
+import ClicksyKit
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let model = AppModel()
     private lazy var talk = TalkModel(app: model)
     private var statusMenu: StatusMenu?
-    private lazy var settingsWindow = SettingsWindowController(model: model, voice: voice)
+    private lazy var settingsWindow = SettingsWindowController(model: model, voice: voice, routine: routine.settings)
+    private lazy var routine = DailyRoutine(app: model, talk: talk, openPanel: { [weak self] speak in self?.showBriefing(speak: speak) })
     private lazy var voice = VoiceController(provider: HybridVoiceProvider(), talk: talk)
     private lazy var talkPanel = TalkPanelController(talk: talk, app: model, voice: voice, openSettings: { [weak self] in self?.showSettings() })
     private lazy var widget = FloatingWidget(talk: talk, voice: voice, onClick: { [weak self] in self?.talkByVoice() },
@@ -21,8 +23,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         widgetObserver = NotificationCenter.default.addObserver(forName: WidgetPreference.changed, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.updateWidget() }
         }
-        model.onDisconnect = { [weak self] in self?.talk.clearAll() }
-        model.onSync = { [weak self] in await self?.talk.refreshBriefing() }
+        model.onDisconnect = { [weak self] in
+            self?.talk.clearAll()
+            self?.routine.reset()
+        }
+        model.onSync = { [weak self] in
+            guard let self, let briefing = await talk.refreshBriefing() else { return }
+            await routine.checkReminders(briefing: briefing)
+        }
+        routine.start()
         statusMenu = StatusMenu(model: model, openSettings: { [weak self] in self?.showSettings() },
                                 toggleTalk: { [weak self] in self?.toggleTalk() })
     }
@@ -30,6 +39,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func toggleTalk() {
         guard !talkPanel.isVisible else { return talkPanel.close() }
         openTalk()
+    }
+
+    /// The briefing card in the talk panel, already fetched by the routine; read aloud only when chosen in General
+    private func showBriefing(speak: Bool) {
+        if !talkPanel.isVisible {
+            voice.panelOpened()
+            talkPanel.show()
+        }
+        guard speak, let briefing = talk.briefing else { return }
+        voice.speak(BriefingPresenter.present(briefing.result).spokenSummary)
     }
 
     /// ⌥Space and the widget: open the panel and listen; pressed while Clicksy speaks, it stops speaking first
