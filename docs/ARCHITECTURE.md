@@ -145,7 +145,7 @@ Built in T5 and T6 (`studio-core/src/tools`). Rules for every tool:
 One interface (connect, sendAudio, sendText, sendToolResult, onTranscript, onAudio, onToolCall, interrupt, disconnect) with three adapters:
 - **Hybrid:** on-device speech to text, then `/v1/ask`, then `AVSpeechSynthesizer`
 - **Full Jarvis:** on-device speech to text, local model runs the tool loop calling `/v1/tools/:name`, then `AVSpeechSynthesizer`
-- **Gemini Live:** Mac connects to Gemini Live with a short-lived token from `/v1/live/token`; tool calls go to `/v1/tools/:name`; input and output transcription turned on
+- **Gemini Live:** Mac connects to Gemini Live with a short-lived token from `/v1/live/token`; tool calls go to `/v1/tools/:name`; input and output transcription turned on. The token is single use, expires in 10 minutes and must open a session within 1 minute; the model (`gemini-2.5-flash-native-audio-preview-09-2025`, confirmed in S1), Clicksy's system instruction (the `/v1/ask` rules plus voice rules) and the 20 tool declarations are locked into it by the Worker, and the Mac's setup names only the model. The response also carries the session's fence nonce: Live tool calls send it as `X-Clicksy-Live-Nonce` (32 hex characters, anything else is 400), and the reply adds `modelResult`, the fenced rupee view the Mac passes to Gemini unchanged (the paise `result` stays for cards; `modelResult` is never cached). Tool names from the model must be plain letters before the Mac calls them. The Mac uses echo cancellation and refuses Live where it is unavailable; Gemini's own voice activity detection ends turns and handles barge-in. A Gemini token is refused by every Clicksy route (it is not a Google token)
 Every adapter emits user and assistant transcript events
 
 ### 4.3 Write actions (phase after launch)
@@ -158,7 +158,7 @@ Write tools (record payment, update stage) return a proposed change; the owner c
 | `POST /v1/ask` | Text question plus recent turns, returns answer, cards, sources | Google ID token + access token |
 | `POST /v1/tools/:name` | Run one tool | Same |
 | `POST /v1/mapping/suggest` | Suggest mapping for picked sheets (`{ spreadsheetIds }`, max 10; first 10 rows of up to 30 tabs each; returns header row, headers, structure hash and up to 3 entity candidates per tab, each with its suggested columns and every `fields` entry (name, required, type) for the review screen, plus `tabCount`) | Same |
-| `POST /v1/live/token` | Short-lived Gemini Live token | Same |
+| `POST /v1/live/token` | Single-use Gemini Live token (10 min) with prompt and tools locked in; returns `{ token, model, expiresAt, nonce }` | Same |
 | `/mcp` | MCP endpoint (streamable HTTP) | Clicksy OAuth access token |
 | `/authorize`, `/token`, `/register` | OAuth for MCP clients, sign-in delegated to Google | Public, rate limited |
 | `GET /health`, `GET /ready` | Liveness; readiness checks Google and Gemini reachability | Public |

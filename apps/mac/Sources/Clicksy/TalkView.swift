@@ -64,12 +64,16 @@ struct TalkView: View {
                     if !voice.liveTranscript.isEmpty {
                         UserBubble(text: voice.liveTranscript).opacity(0.7)
                     }
+                    if !voice.liveReply.isEmpty {
+                        EntryView(entry: .init(role: .assistant, text: voice.liveReply), choose: { _ in }, reviewMapping: {}).opacity(0.7)
+                    }
                     Color.clear.frame(height: 1).id("bottom")
                 }
                 .padding(14)
             }
             .onChange(of: talk.conversation.entries.count) { proxy.scrollTo("bottom") }
             .onChange(of: voice.liveTranscript) { proxy.scrollTo("bottom") }
+            .onChange(of: voice.liveReply) { proxy.scrollTo("bottom") }
         }
     }
 

@@ -5,6 +5,7 @@ import { parseList, type AppEnv } from "./env";
 import { askRoute } from "./ask-route";
 import { AppError, buildErrorBody } from "./errors";
 import { writeLog } from "./log";
+import { liveRoute } from "./live-route";
 import { mappingRoute } from "./mapping-route";
 import { toolsRoute } from "./tools-route";
 
@@ -46,9 +47,11 @@ export function buildApp(getGoogleKey: JWTVerifyGetKey) {
   app.use("/v1/tools/*", limitPerStudio("TOOLS_RATE_LIMITER"));
   app.use("/v1/mapping/*", limitPerStudio("TOOLS_RATE_LIMITER"));
   app.use("/v1/ask", requireGoogleAccess());
+  app.use("/v1/live/token", requireGoogleAccess());
   app.use("/v1/tools/*", requireGoogleAccess());
   app.use("/v1/mapping/*", requireGoogleAccess());
   app.route("/v1/ask", askRoute);
+  app.route("/v1/live/token", liveRoute);
   app.route("/v1/tools", toolsRoute);
   app.route("/v1/mapping", mappingRoute);
 

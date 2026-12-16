@@ -23,7 +23,7 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 | M3 | Ask by text: talk panel, answer cards, cache | DONE ([archive](PLAN_ARCHIVE.md#m3---ask-by-text)) |
 | M4 | Hybrid voice, shortcut and floating widget | DONE ([archive](PLAN_ARCHIVE.md#m4---hybrid-voice-shortcut-and-floating-widget)) |
 | M5 | Briefing and reminders | DONE ([archive](PLAN_ARCHIVE.md#m5---briefing-and-reminders)) |
-| M6 | Gemini Live mode | TODO |
+| M6 | Gemini Live mode | DONE ([archive](PLAN_ARCHIVE.md#m6---gemini-live-mode)) |
 | M7 | Full Jarvis mode | TODO |
 | M8 | Privacy & Security and Account tabs | TODO |
 | T7 | MCP server for Claude and ChatGPT | TODO |
@@ -43,24 +43,6 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 
 
 
-
-## M6 - Gemini Live mode
-
-**Goal:** the owner can switch to Gemini Live with the same tools and transcript
-**Depends on:** M4
-
-**Tasks**
-- [ ] `/v1/live/token` short-lived token; Live adapter with input and output transcription
-- [ ] Tool calls routed to `/v1/tools/:name`
-- [ ] Voice tab mode switch persisted in settings
-
-**Exit criteria**
-- Same 10 acceptance questions answered with the same figures as Hybrid
-- Live token expires within 10 minutes and cannot call any Clicksy route
-
-**Result:** (filled in when DONE)
-
----
 
 ## M7 - Full Jarvis mode
 
@@ -175,6 +157,7 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 - [ ] Mac from M3: the 10 blueprint acceptance questions (section 18.4) answered correctly in the talk panel against the pilot sheets; check the talk panel, answer cards and briefing card on screen in light and dark
 - [ ] Mac from M4: end of speech to first spoken word p95 under 3 s on the 30 questions; barge-in stops playback within 300 ms with real speech (tune the -32 dB threshold); no microphone indicator while the talk panel is closed; widget and Voice tab checked on screen in light and dark
 - [ ] Mac from M5: a real 9:00 briefing and reminder notifications against the pilot sheets; General tab checked on screen in light and dark
+- [ ] Gemini Live from M6: confirm the Live model id and that the token locks prompt and tools (a client setup cannot override them); ask the 10 blueprint acceptance questions in Gemini Live mode and get the same figures as Hybrid; measure end of speech to first audio under 1.5 s (from M6)
 - [ ] Run the T6 evaluation with the Gemini key: `GEMINI_API_KEY=... pnpm --filter @clicksy/tools eval:ask` scores at least 47 of 50 and every miss is a clarification; record the score in the T6 archive entry (from T6)
 
 **Exit criteria**

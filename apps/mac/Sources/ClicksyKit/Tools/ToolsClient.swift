@@ -51,11 +51,16 @@ public struct ToolsClient: Sendable {
         try await post("v1/ask", body: AskRequest(question: question, turns: turns))
     }
 
-    public func runTool(_ name: String, input: [String: JSONValue] = [:]) async throws -> ToolResponse {
-        try await post("v1/tools/\(name)", body: input)
+    /// `liveNonce` marks a call relayed from a Gemini Live session; the reply then carries `modelResult`
+    public func runTool(_ name: String, input: [String: JSONValue] = [:], liveNonce: String? = nil) async throws -> ToolResponse {
+        try await post("v1/tools/\(name)", body: input, headers: liveNonce.map { ["X-Clicksy-Live-Nonce": $0] } ?? [:])
     }
 
-    private func post<Body: Encodable, Reply: Decodable>(_ path: String, body: Body) async throws -> Reply {
+    public func liveToken() async throws -> LiveGrant {
+        try await post("v1/live/token", body: [String: String]())
+    }
+
+    private func post<Body: Encodable, Reply: Decodable>(_ path: String, body: Body, headers: [String: String] = [:]) async throws -> Reply {
         let tokens = try await account.currentTokens()
         var request = URLRequest(url: baseURL.appending(path: path))
         request.httpMethod = "POST"
@@ -63,6 +68,7 @@ public struct ToolsClient: Sendable {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer \(tokens.idToken)", forHTTPHeaderField: "Authorization")
         request.setValue(tokens.accessToken, forHTTPHeaderField: "X-Google-Access-Token")
+        headers.forEach { request.setValue($1, forHTTPHeaderField: $0) }
         request.httpBody = try JSONEncoder().encode(body)
         let (data, response) = try await sendRequest(request, session: session)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
@@ -170,15 +176,18 @@ public struct ToolResponse: Codable, Sendable, Equatable {
     public let source: [SheetSource]
     public let syncedAt: Date
     public let warnings: [String]
+    /// Only for Gemini Live: the result as the model must see it, fenced and in rupee text
+    public let modelResult: String?
 
-    enum CodingKeys: String, CodingKey { case tool, result, source, syncedAt, warnings }
+    enum CodingKeys: String, CodingKey { case tool, result, source, syncedAt, warnings, modelResult }
 
-    public init(tool: String, result: JSONValue, source: [SheetSource], syncedAt: Date, warnings: [String]) {
+    public init(tool: String, result: JSONValue, source: [SheetSource], syncedAt: Date, warnings: [String], modelResult: String? = nil) {
         self.tool = tool
         self.result = result
         self.source = source
         self.syncedAt = syncedAt
         self.warnings = warnings
+        self.modelResult = modelResult
     }
 
     public init(from decoder: Decoder) throws {
@@ -187,7 +196,18 @@ public struct ToolResponse: Codable, Sendable, Equatable {
         result = try container.decode(JSONValue.self, forKey: .result)
         source = try container.decode([SheetSource].self, forKey: .source)
         warnings = try container.decode([String].self, forKey: .warnings)
+        modelResult = try container.decodeIfPresent(String.self, forKey: .modelResult)
         syncedAt = try decodeISODate(container, .syncedAt)
+    }
+
+    /// `modelResult` is for the Live model only and is never written to the cache
+    public func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(tool, forKey: .tool)
+        try container.encode(result, forKey: .result)
+        try container.encode(source, forKey: .source)
+        try container.encode(syncedAt.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true)), forKey: .syncedAt)
+        try container.encode(warnings, forKey: .warnings)
     }
 
     public var card: AnswerCard { AnswerCard(tool: tool, result: result, source: source, warnings: warnings) }

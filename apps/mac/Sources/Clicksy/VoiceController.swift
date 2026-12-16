@@ -2,6 +2,11 @@ import ClicksyKit
 import Foundation
 import Observation
 
+/// Voice tab modes; Full Jarvis arrives in M7
+enum VoiceMode: String, CaseIterable {
+    case hybrid, live
+}
+
 /// Connects the selected voice provider to the talk panel: spoken words become questions, answers are spoken back
 @MainActor
 @Observable
@@ -9,24 +14,49 @@ final class VoiceController {
     private(set) var isListening = false
     private(set) var isSpeaking = false
     private(set) var liveTranscript = ""
-    var spokenReplies = UserDefaults.standard.object(forKey: "spokenReplies") as? Bool ?? true {
+    /// Gemini Live's reply as it is spoken, before the turn lands in the transcript
+    private(set) var liveReply = ""
+    var mode: VoiceMode {
+        didSet {
+            guard mode != oldValue else { return }
+            UserDefaults.standard.set(mode.rawValue, forKey: "voiceMode")
+            providers[oldValue]?.shutdown()
+            // The old provider's stop events are ignored once the mode changed, so the state is reset here
+            isListening = false
+            isSpeaking = false
+            if talk.status == .listening || talk.status == .speaking { talk.status = .idle }
+            liveTranscript = ""
+            liveReply = ""
+        }
+    }
+    static var isSpokenRepliesOn: Bool { UserDefaults.standard.object(forKey: "spokenReplies") as? Bool ?? true }
+
+    var spokenReplies = VoiceController.isSpokenRepliesOn {
         didSet {
             UserDefaults.standard.set(spokenReplies, forKey: "spokenReplies")
             if !spokenReplies { stopSpeaking() }
         }
     }
 
-    private let provider: VoiceProvider
+    private let providers: [VoiceMode: VoiceProvider]
+    private var provider: VoiceProvider { providers[mode]! }
     private let talk: TalkModel
     /// Answers are spoken only for questions asked by voice; typed questions get text only
     private var lastQuestionWasSpoken = false
     /// Set by the talk panel; nothing here opens the microphone or speaks while it is closed
     private(set) var isPanelOpen = false
 
-    init(provider: VoiceProvider, talk: TalkModel) {
-        self.provider = provider
+    init(providers: [VoiceMode: VoiceProvider], talk: TalkModel) {
+        precondition(VoiceMode.allCases.allSatisfy { providers[$0] != nil }, "every voice mode needs a provider")
+        self.providers = providers
         self.talk = talk
-        provider.onEvent = { [weak self] event in self?.handle(event) }
+        mode = VoiceMode(rawValue: UserDefaults.standard.string(forKey: "voiceMode") ?? "") ?? .hybrid
+        for (providerMode, provider) in providers {
+            provider.onEvent = { [weak self] event in
+                guard let self, providerMode == mode else { return }
+                handle(event)
+            }
+        }
         talk.onAnswer = { [weak self] answer in self?.answered(answer) }
     }
 
@@ -47,6 +77,8 @@ final class VoiceController {
         Task {
             do {
                 try await provider.startListening()
+            } catch is CancellationError {
+                // A newer Talk press or a closed panel replaced this start; nothing to report
             } catch {
                 talk.status = .failed(ErrorCopy(message: String(describing: error), canRetry: false), retry: nil)
             }
@@ -69,6 +101,7 @@ final class VoiceController {
         lastQuestionWasSpoken = false
         provider.shutdown()
         liveTranscript = ""
+        liveReply = ""
     }
 
     private func handle(_ event: VoiceEvent) {
@@ -88,8 +121,13 @@ final class VoiceController {
                 // A failed or refused question must not leave the next typed one marked as spoken
                 lastQuestionWasSpoken = false
             }
-        case .assistantTranscript:
-            break
+        case .assistantTranscript(let text):
+            liveTranscript = ""
+            liveReply = text
+        case .exchange(let exchange):
+            liveTranscript = ""
+            liveReply = ""
+            talk.record(exchange)
         case .failed(let message):
             talk.status = .failed(ErrorCopy(message: message, canRetry: false), retry: nil)
         }

@@ -67,6 +67,22 @@ final class TalkModel {
         }
     }
 
+    /// A Gemini Live turn: answered inside the Live session, so it is recorded here instead of asked
+    func record(_ exchange: LiveExchange) {
+        // Signed out or disconnected: nothing more is kept from the session
+        guard app.tools != nil else { return }
+        if case .failed = status { status = .idle }
+        if !exchange.question.isEmpty { conversation.append(.init(role: .user, text: exchange.question)) }
+        if !exchange.answer.isEmpty || !exchange.cards.isEmpty {
+            conversation.append(.init(role: .assistant, text: exchange.answer, cards: exchange.cards, syncedAt: exchange.syncedAt))
+        }
+        exchange.cards.forEach { app.noteResult($0.result) }
+        if let syncedAt = exchange.syncedAt { app.lastSync = syncedAt }
+        app.firstQuestionAsked = true
+        isOffline = false
+        saveCache()
+    }
+
     func retry() async {
         guard case .failed(_, let question?) = status, app.tools != nil, app.isConnected else { return }
         conversation.dropUnanswered(String(question.prefix(1000)))

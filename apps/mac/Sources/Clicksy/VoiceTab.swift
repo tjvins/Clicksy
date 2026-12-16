@@ -21,9 +21,12 @@ struct VoiceTab: View {
         SettingsPage(title: "Voice") {
             SettingsCard(title: "Voice mode", description: "How Clicksy listens, understands and speaks. Your words and replies always show as text") {
                 HStack(alignment: .top, spacing: 10) {
-                    ModeCard(title: "Hybrid", detail: "Mac speech recognition, Clicksy's AI, Mac voice. Low cost", badge: nil, isSelected: true)
-                    ModeCard(title: "Gemini Live", detail: "Natural voice conversation. Fastest, highest cost", badge: "Coming soon", isSelected: false)
-                    ModeCard(title: "Full Jarvis", detail: "Everything on this Mac. No AI cost; slower and less accurate", badge: "Coming soon", isSelected: false)
+                    ModeCard(title: "Hybrid", detail: "Mac speech recognition, Clicksy's AI, Mac voice. Low cost", badge: nil,
+                             isSelected: voice.mode == .hybrid) { voice.mode = .hybrid }
+                    ModeCard(title: "Gemini Live", detail: "Natural voice conversation. Your voice is sent to Google. Fastest, highest cost", badge: nil,
+                             isSelected: voice.mode == .live) { voice.mode = .live }
+                    ModeCard(title: "Full Jarvis", detail: "Everything on this Mac. No AI cost; slower and less accurate", badge: "Coming soon",
+                             isSelected: false, select: nil)
                 }
                 .padding(12)
             }
@@ -62,8 +65,17 @@ private struct ModeCard: View {
     let detail: String
     let badge: String?
     let isSelected: Bool
+    /// nil for a mode that is not available yet
+    let select: (() -> Void)?
 
     var body: some View {
+        Button { select?() } label: { content }
+            .buttonStyle(.plain)
+            .disabled(select == nil)
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private var content: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack {
                 Text(title).font(.system(size: 13, weight: .semibold))
@@ -77,8 +89,8 @@ private struct ModeCard: View {
         .frame(maxWidth: .infinity, minHeight: 84, alignment: .topLeading)
         .background(RoundedRectangle(cornerRadius: 10).fill(isSelected ? Theme.accentSoft : Color.clear))
         .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(isSelected ? Theme.accent : Theme.border, lineWidth: isSelected ? 2 : 1))
+        .contentShape(RoundedRectangle(cornerRadius: 10))
         .opacity(badge == nil ? 1 : 0.7)
         .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }

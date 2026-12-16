@@ -2,9 +2,16 @@ import { findTool, runTool, todayInTimeZone, type Tool } from "@clicksy/studio-c
 import { Hono, type Context } from "hono";
 import type { z } from "zod";
 import { scheduleActivity } from "./activity";
+import { fenceSheetData, presentForModel } from "./ask-prompt";
 import type { AppEnv } from "./env";
 import { AppError, buildErrorBody } from "./errors";
 import { loadStudioData, readMappingProfile } from "./studio-data";
+
+/**
+ * Gemini Live relays tool results through the Mac, so the Mac sends the session's fence nonce (from /v1/live/token)
+ * and passes `modelResult` on unchanged: rupee text inside the fence, the same view /v1/ask gives the model
+ */
+export const LIVE_NONCE_HEADER = "X-Clicksy-Live-Nonce";
 
 /** Every /v1 caller is the Mac app; MCP calls (T7) log their AI app name instead */
 const MAC_APP = "Mac app";
@@ -13,6 +20,10 @@ export const toolsRoute = new Hono<AppEnv>();
 
 toolsRoute.post("/:name", async (c) => {
   const tool = findTool(c.req.param("name"));
+  const liveNonce = c.req.header(LIVE_NONCE_HEADER);
+  if (liveNonce !== undefined && !/^[0-9a-f]{32}$/.test(liveNonce)) {
+    return c.json(buildErrorBody("INVALID_INPUT", "Live session id is not valid", c.get("correlationId")), 400);
+  }
   if (!tool) {
     // The name is client text, so the row records only that the tool was unknown
     logToolCall(c, "(unknown tool)", null, new AppError(404, "TOOL_NOT_FOUND", "No such tool"));
@@ -23,7 +34,8 @@ toolsRoute.post("/:name", async (c) => {
     if (!input.success) throw new AppError(400, "INVALID_INPUT", describeIssues(input.error));
     const response = await executeTool(c, tool, input.data);
     logToolCall(c, tool.name, response.result);
-    return c.json(response);
+    if (liveNonce === undefined) return c.json(response);
+    return c.json({ ...response, modelResult: fenceSheetData(liveNonce, presentForModel(response.result)) });
   } catch (err) {
     logToolCall(c, tool.name, null, err);
     throw err;

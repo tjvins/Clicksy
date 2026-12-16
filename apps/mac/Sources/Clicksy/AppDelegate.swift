@@ -8,7 +8,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusMenu: StatusMenu?
     private lazy var settingsWindow = SettingsWindowController(model: model, voice: voice, routine: routine.settings)
     private lazy var routine = DailyRoutine(app: model, talk: talk, openPanel: { [weak self] speak in self?.showBriefing(speak: speak) })
-    private lazy var voice = VoiceController(provider: HybridVoiceProvider(), talk: talk)
+    private lazy var voice = VoiceController(providers: [
+        .hybrid: HybridVoiceProvider(),
+        .live: GeminiLiveVoiceProvider(tools: { [model] in model.tools }, isAudioWanted: { VoiceController.isSpokenRepliesOn }),
+    ], talk: talk)
     private lazy var talkPanel = TalkPanelController(talk: talk, app: model, voice: voice, openSettings: { [weak self] in self?.showSettings() })
     private lazy var widget = FloatingWidget(talk: talk, voice: voice, onClick: { [weak self] in self?.talkByVoice() },
                                              onHide: { WidgetPreference.isShown = false })

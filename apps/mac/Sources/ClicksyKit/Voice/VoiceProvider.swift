@@ -8,6 +8,8 @@ public enum VoiceEvent: Sendable, Equatable {
     case listening(Bool)
     case speaking(Bool)
     case failed(String)
+    /// Gemini Live answers within its own session; the finished turn goes into the transcript with its cards
+    case exchange(LiveExchange)
 }
 
 @MainActor

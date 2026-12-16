@@ -21,7 +21,7 @@ const askInput = z.strictObject({
 
 export type AskCard = { tool: string; result: unknown; source: { spreadsheetId: string; tab: string }[]; warnings: string[] };
 
-const FUNCTION_DECLARATIONS: FunctionDeclaration[] = TOOLS.map((tool) => {
+export const FUNCTION_DECLARATIONS: FunctionDeclaration[] = TOOLS.map((tool) => {
   const { $schema: _dialect, ...parameters } = z.toJSONSchema(tool.input, { io: "input", unrepresentable: "any" });
   return { name: tool.name, description: tool.description, parametersJsonSchema: parameters };
 });
