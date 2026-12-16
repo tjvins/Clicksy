@@ -1,0 +1,140 @@
+import { hashHeaderRow, type Cell, type EntityName } from "@clicksy/studio-core";
+import { CLIENT_ID, STUDIO_ID } from "./helpers";
+
+export const ACCESS_TOKEN = "ya29.test-access-token";
+export const SPREADSHEET = "sheetStudio2026";
+
+type FixtureTab = { tab: string; entity: EntityName; headerRow: number; columns: Record<string, string>; rows: Cell[][] };
+
+// Staging fixture sheets: invented names and numbers. Today in these tests is 2026-03-01 in Asia/Kolkata
+export const FIXTURE_TABS: FixtureTab[] = [
+  {
+    tab: "Clients", entity: "Client", headerRow: 1,
+    columns: { name: "Customer Name", phone: "Mobile", externalRef: "Client Code" },
+    rows: [["Customer Name", "Mobile", "Client Code"], ["Priya Sharma", "98765 43210", "C-1"], ["Priya Sharma", "+91 91234 56789", "C-2"], ["Meera Iyer", "09876501234", "C-3"]],
+  },
+  {
+    tab: "Bookings", entity: "Booking", headerRow: 1,
+    columns: { bookingRef: "Booking ID", clientName: "Client", packageValue: "Package", status: "Status", eventDate: "Event Date" },
+    rows: [
+      ["Booking ID", "Client", "Package", "Status", "Event Date"],
+      ["BK-1", "Meera Iyer", "₹1,00,000", "Confirmed", "01/03/2026"],
+      ["BK-2", "Rahul Verma", "2 lakh", "Booked", "05/03/2026"],
+      ["BK-3", "Sana Khan", "", "Hold", "05/03/2026"],
+    ],
+  },
+  {
+    tab: "Payments", entity: "Payment", headerRow: 2,
+    columns: { clientName: "Client Name", bookingRef: "Booking ID", amount: "Amount Paid", date: "Paid On", status: "Status" },
+    rows: [
+      ["Payments 2026", null, null, null, null],
+      ["Client Name", "Booking ID", "Amount Paid", "Paid On", "Status"],
+      ["Meera Iyer", "BK-1", "40,000", "10/02/2026", "Received"],
+      ["Rahul Verma", "BK-2", 50000, "01/03/2026", "Paid"],
+      ["Rahul Verma", "BK-2", "10,000", "01/03/2026", "Refunded"],
+      ["Grand Total", null, 100000, null, null],
+    ],
+  },
+  {
+    tab: "Milestones", entity: "PaymentMilestone", headerRow: 1,
+    columns: { clientName: "Client", bookingRef: "Booking ID", name: "Milestone", amount: "Amount", dueDate: "Due Date" },
+    rows: [["Client", "Booking ID", "Milestone", "Amount", "Due Date"], ["Meera Iyer", "BK-1", "Advance", "50000", "01/02/2026"], ["Meera Iyer", "BK-1", "Delivery", "50000", "20/03/2026"]],
+  },
+  {
+    tab: "Events", entity: "Event", headerRow: 1,
+    columns: { bookingRef: "Booking ID", clientName: "Client", date: "Date", start: "Start", venue: "Venue" },
+    rows: [["Booking ID", "Client", "Date", "Start", "Venue"], ["BK-1", "Meera Iyer", "01/03/2026", "10:00", "Taj"]],
+  },
+  {
+    tab: "Crew", entity: "CrewAssignment", headerRow: 1,
+    columns: { eventDate: "Date", clientName: "Client", crewName: "Crew", role: "Role" },
+    rows: [["Date", "Client", "Crew", "Role"], ["01/03/2026", "Meera Iyer", "Ravi", "Photo"], ["05/03/2026", "Rahul Verma", "Ravi", "Photo"]],
+  },
+  {
+    tab: "Projects", entity: "Project", headerRow: 1,
+    columns: { clientName: "Client", bookingRef: "Booking ID", backup: "Backup", editing: "Editing", promisedDate: "Promised Date" },
+    rows: [["Client", "Booking ID", "Backup", "Editing", "Promised Date"], ["Meera Iyer", "BK-1", "Done", "In progress", "04/03/2026"]],
+  },
+  {
+    tab: "Enquiries", entity: "Enquiry", headerRow: 1,
+    columns: { name: "Name", eventDate: "Event Date", status: "Status", quoteAmount: "Quote", followUpDate: "Follow Up" },
+    rows: [["Name", "Event Date", "Status", "Quote", "Follow Up"], ["Kavya", "01/05/2026", "Quoted", "90000", "28/02/2026"], ["Anil", "01/05/2026", "New", "", ""]],
+  },
+];
+
+export async function buildMappingProfile(tabs = FIXTURE_TABS) {
+  const sheets = await Promise.all(
+    tabs.map(async (tab) => ({
+      spreadsheetId: SPREADSHEET, tab: tab.tab, entity: tab.entity, headerRow: tab.headerRow, columns: tab.columns,
+      dateFormat: "DD/MM/YYYY", currency: "INR", structureHash: await hashHeaderRow(tab.rows[tab.headerRow - 1] ?? []),
+    })),
+  );
+  return { version: 1, sheets, timezone: "Asia/Kolkata" };
+}
+
+export type FakeGoogle = {
+  tabs: Map<string, Cell[][]>;
+  mapping: string | null;
+  tokenSub: string;
+  activityId: string | null;
+  appended: string[][];
+  createdCount: number;
+  batchGetFailure: Response | null;
+  fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+};
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+}
+
+function unquote(range: string): string {
+  return range.replace(/!.*$/, "").replace(/^'|'$/g, "").replace(/''/g, "'");
+}
+
+/** Stands in for the Drive, Sheets and tokeninfo endpoints at the network boundary */
+export async function createFakeGoogle(): Promise<FakeGoogle> {
+  const fake: FakeGoogle = {
+    tabs: new Map(FIXTURE_TABS.map((tab) => [tab.tab, tab.rows])),
+    mapping: JSON.stringify(await buildMappingProfile()),
+    tokenSub: STUDIO_ID,
+    activityId: null,
+    appended: [],
+    createdCount: 0,
+    batchGetFailure: null,
+    fetch: async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      const method = init?.method ?? "GET";
+      if (url.hostname === "oauth2.googleapis.com") {
+        const token = new URLSearchParams(String(init?.body)).get("access_token");
+        if (token !== ACCESS_TOKEN) return json({ error: "invalid_token" }, 400);
+        return json({ sub: fake.tokenSub, azp: CLIENT_ID, scope: "openid https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.appdata" });
+      }
+      const auth = new Headers(init?.headers).get("Authorization");
+      if (auth !== `Bearer ${ACCESS_TOKEN}`) return json({}, 401);
+      if (url.pathname === "/drive/v3/files" && method === "GET") {
+        if (url.searchParams.get("spaces") === "appDataFolder") return json({ files: fake.mapping ? [{ id: "mapping-file" }] : [] });
+        return json({ files: fake.activityId ? [{ id: fake.activityId }] : [] });
+      }
+      if (url.pathname === "/drive/v3/files/mapping-file") return new Response(fake.mapping ?? "", { status: fake.mapping ? 200 : 404 });
+      if (url.pathname === "/drive/v3/files" && method === "POST") {
+        fake.createdCount += 1;
+        fake.activityId = "activitySheet01";
+        return json({ id: fake.activityId });
+      }
+      if (url.pathname === `/v4/spreadsheets/${SPREADSHEET}/values:batchGet`) {
+        if (fake.batchGetFailure) return fake.batchGetFailure;
+        const ranges = url.searchParams.getAll("ranges");
+        return json({ valueRanges: ranges.map((range) => ({ values: (fake.tabs.get(unquote(range)) ?? []).slice(0, Number(range.split(":").at(-1))) })) });
+      }
+      if (url.pathname === `/v4/spreadsheets/${SPREADSHEET}`) {
+        return json({ properties: { title: "Studio 2026" }, sheets: [...fake.tabs.keys()].map((title) => ({ properties: { title } })) });
+      }
+      if (fake.activityId && url.pathname === `/v4/spreadsheets/${fake.activityId}/values/A:E:append`) {
+        fake.appended.push(...(JSON.parse(String(init?.body)) as { values: string[][] }).values);
+        return json({});
+      }
+      return json({ error: `unexpected ${method} ${url.pathname}` }, 404);
+    },
+  };
+  return fake;
+}

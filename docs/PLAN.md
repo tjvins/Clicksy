@@ -16,7 +16,7 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 | T2 | Auth: Google token verification, rate limits, denylist, Google project | DONE ([archive](PLAN_ARCHIVE.md#t2---auth)) |
 | T3 | studio-core: mapping and normalisation | DONE ([archive](PLAN_ARCHIVE.md#t3---studio-core-mapping-and-normalisation)) |
 | T4 | studio-core: business rules | DONE ([archive](PLAN_ARCHIVE.md#t4---studio-core-business-rules)) |
-| T5 | Tools API: registry, sheet reads, activity log, data-quality report | TODO |
+| T5 | Tools API: registry, sheet reads, activity log, data-quality report | DONE ([archive](PLAN_ARCHIVE.md#t5---tools-api)) |
 | T6 | Ask: Gemini tool loop, briefing, message drafts | TODO |
 | M1 | Mac foundation: menu bar, settings shell, Keychain | TODO |
 | M2 | Google connect: sign-in, Picker, mapping review, setup checklist | TODO |
@@ -37,28 +37,6 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 | P3 | Windows app | PARKED |
 
 **Every phase exit also requires:** `scripts/check.sh` passes (from T1 on); tests green; the owning doc updated in the same change; `/code-review` and `/security-review` run and findings fixed or recorded; financial results reconciled against the source sheet where the phase touches money
-
----
-
-## T5 - Tools API
-
-**Goal:** the tool registry runs against live Google Sheets for a signed-in owner
-**Depends on:** T2, T4
-
-**Tasks**
-- [ ] Tool registry from ARCHITECTURE section 4.1 with Zod schemas and typed results (`source`, `syncedAt`, `warnings`)
-- [ ] `POST /v1/tools/:name`: reads mapping from `drive.appdata`, batch-reads mapped tabs, runs rules
-- [ ] `POST /v1/mapping/suggest`
-- [ ] Activity log: create the "Clicksy Activity" sheet on first use; append every tool call
-- [ ] `getDataQualityReport`, `searchClient` by name or phone with ambiguity results
-- [ ] Integration tests against a staging Google account with fixture sheets
-
-**Exit criteria**
-- Each MVP tool returns correct results against the staging fixture sheets; p95 under 1.5 s on staging
-- Two clients with the same name return an ambiguity result listing both
-- Every call appends one row to the activity sheet with time, app, tool, result and correlation id
-
-**Result:** (filled in when DONE)
 
 ---
 
@@ -307,6 +285,7 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 - [ ] Confirm `workers-oauth-provider` grant encryption meets ARCHITECTURE section 6
 - [ ] Account setup deferred from code phases: `wrangler login`, first `deploy:staging`, verify staging `/health` 200 and `/ready` 503 (from T1)
 - [ ] Google Cloud project, OAuth consent screen (testing mode), Mac and web client ids into `GOOGLE_CLIENT_IDS`; start verification paperwork (from T2)
+- [ ] Run every T5 tool against a staging Google account with fixture sheets; confirm correct results and `/v1/tools` p95 under 1.5 s (from T5)
 
 **Exit criteria**
 - Picker returns file ids for 3 picked sheets and the Worker reads them with the resulting token

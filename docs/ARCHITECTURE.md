@@ -114,6 +114,13 @@ getTodaySchedule, getUpcomingBookings, getBookingDetails, checkAvailability, get
 
 Every result carries `source` (spreadsheet and tab), `syncedAt`, and `warnings` for incomplete data. The AI may summarise a result but never recalculates totals
 
+Built in T5 (`studio-core/src/tools`): all of the above except getDailyBriefing and draftMessage (T6). Rules for every tool:
+- A tool reads only the tabs mapped to the entities it needs; each spreadsheet is read in one batched call, spreadsheets in parallel, all columns, at most 10,000 rows per tab (a bigger tab returns `TAB_TOO_LARGE` rather than a partial total)
+- A needed tab whose headers changed returns `{ kind: "needs_remap", tabs }` instead of a partial answer; getDataQualityReport still runs and lists it
+- "Next N days" windows count today as day 1
+- searchClient and getClientDetails match a phone exactly (any written form) or a name exactly, then by word prefix; more than one match returns `{ kind: "ambiguous", matches }`
+- Results use `kind`: `ok`, `found`, `ambiguous`, `not_found`, `no_records` (never zero), `needs_remap`
+
 ### 4.2 Voice provider interface
 One interface (connect, sendAudio, sendText, sendToolResult, onTranscript, onAudio, onToolCall, interrupt, disconnect) with three adapters:
 - **Hybrid:** on-device speech to text, then `/v1/ask`, then `AVSpeechSynthesizer`
@@ -130,7 +137,7 @@ Write tools (record payment, update stage) return a proposed change; the owner c
 |---|---|---|
 | `POST /v1/ask` | Text question plus recent turns, returns answer, cards, sources | Google ID token + access token |
 | `POST /v1/tools/:name` | Run one tool | Same |
-| `POST /v1/mapping/suggest` | Suggest mapping for picked sheets | Same |
+| `POST /v1/mapping/suggest` | Suggest mapping for picked sheets (`{ spreadsheetIds }`, max 10; first 10 rows of up to 30 tabs each; returns header row, headers, structure hash and up to 3 entity candidates per tab, plus `tabCount`) | Same |
 | `POST /v1/live/token` | Short-lived Gemini Live token | Same |
 | `/mcp` | MCP endpoint (streamable HTTP) | Clicksy OAuth access token |
 | `/authorize`, `/token`, `/register` | OAuth for MCP clients, sign-in delegated to Google | Public, rate limited |
@@ -140,6 +147,9 @@ Write tools (record payment, update stage) return a proposed change; the owner c
 - Error shape: `{ "error": { "code": "SHEET_STRUCTURE_CHANGED", "message": "...", "correlationId": "..." } }`; no stack traces or internal paths
 - Every request gets a correlation id, returned in a header and logged
 - Studio identity comes only from the verified Google token, never from a request field or the AI
+- Routes that read Drive take the Google access token in `X-Google-Access-Token`; the Worker checks it with Google tokeninfo (same `sub` as the ID token, `azp` in `GOOGLE_CLIENT_IDS`, both Drive scopes) before use
+- The mapping profile is `clicksy-mapping.json` in the app data folder, written by the Mac app (M2); missing returns `MAPPING_MISSING` (409), unreadable `MAPPING_INVALID` (409)
+- Activity sheet: a spreadsheet named "Clicksy Activity" tagged with the private Drive appProperty `clicksyRole=activity` (so a picked file can never be mistaken for it), created on first use; columns Time, App, Tool, Result (result kind or error code), Correlation id; appended after the response (`waitUntil`) with RAW input. Not logged: calls whose Google token is refused (the token cannot write). Two simultaneous first calls may create two sheets; the oldest is always used (accepted)
 
 ## 6. Security
 
@@ -149,7 +159,7 @@ Write tools (record payment, update stage) return a proposed change; the owner c
 - **Tokens:** Keychain on the Mac; MCP grants encrypted in KV with token-derived keys; short-lived access tokens; "Sign out everywhere" revokes the Google grant and all MCP grants
 - **Input validation:** Zod at every Worker boundary; tool inputs validated before execution
 - **AI safety:** narrow typed tools, no free-form query or file tool; sheet text is passed as data and fenced, never as instructions; the AI never chooses the studio
-- **Rate limits:** per Google account on `/v1/ask`, `/v1/live/token`, OAuth routes and MCP
+- **Rate limits:** per Google account on `/v1/ask`, `/v1/live/token`, `/v1/tools` and `/v1/mapping` (120 a minute), OAuth routes and MCP
 - **Mac app:** sandboxed, hardened runtime, microphone used only while talking, visible listening indicator, Touch ID / idle lock through LocalAuthentication
 - **Privacy:** no audio stored; conversation retention user-set; logs (and Sentry, when added in Q99) scrub tokens, names, phones and amounts
 - **Activity log limits:** the owner can edit their own activity sheet, so it is a transparency log, not tamper-proof (accepted)

@@ -33,7 +33,7 @@ function eventFromBooking(booking: BookingRecord, date: CalendarDate): EventReco
 }
 
 /** Crew rows, minus those for a client whose only booking is cancelled */
-function listActiveCrew(data: ScheduleData): CrewRecord[] {
+export function listActiveCrew(data: ScheduleData): CrewRecord[] {
   return data.crew.filter((row) => {
     if (!row.clientName) return true;
     const link = linkToBooking({ bookingRef: null, clientName: row.clientName }, data.bookings);

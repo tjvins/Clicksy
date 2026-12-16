@@ -21,6 +21,7 @@ export function buildEnv(overrides: Partial<Env> = {}): Env {
     DENYLISTED_ACCOUNTS: "",
     ASK_RATE_LIMITER: allowAll(),
     LIVE_TOKEN_RATE_LIMITER: allowAll(),
+    TOOLS_RATE_LIMITER: allowAll(),
     ...overrides,
   };
 }

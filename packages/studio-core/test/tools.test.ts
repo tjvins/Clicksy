@@ -1,0 +1,220 @@
+import { describe, expect, it } from "vitest";
+import type { BookingRecord, CrewRecord, EventRecord, MilestoneRecord, PaymentRecord, ProjectRecord } from "../src/rules/records";
+import { createStudioData, type StudioData } from "../src/tools/data";
+import { findTool, runTool, TOOLS } from "../src/tools/registry";
+
+const TODAY = "2026-03-01";
+
+function booking(overrides: Partial<BookingRecord>): BookingRecord {
+  return { bookingRef: null, clientName: "Client", packageValue: null, status: "confirmed", eventType: null, eventDate: null, ...overrides };
+}
+function event(overrides: Partial<EventRecord>): EventRecord {
+  return { bookingRef: null, clientName: "Client", type: null, date: TODAY, start: null, end: null, venue: null, ...overrides };
+}
+function payment(overrides: Partial<PaymentRecord>): PaymentRecord {
+  return { clientName: "Client", bookingRef: null, amount: 0, date: "2026-02-10", status: "received", ...overrides };
+}
+function milestone(overrides: Partial<MilestoneRecord>): MilestoneRecord {
+  return { clientName: "Client", bookingRef: null, name: "Advance", amount: 0, dueDate: null, ...overrides };
+}
+function project(overrides: Partial<ProjectRecord>): ProjectRecord {
+  return {
+    clientName: "Client", bookingRef: null, backup: null, selection: null, editing: null, albumDesign: null, approval: null,
+    printing: null, delivery: null, approvalSentDate: null, promisedDate: null, deliveredDate: null, ...overrides,
+  };
+}
+function crew(overrides: Partial<CrewRecord>): CrewRecord {
+  return { eventDate: TODAY, clientName: "Client", crewName: "Ravi", role: "photo", callTime: null, ...overrides };
+}
+
+function studio(): StudioData {
+  const data = createStudioData();
+  data.clients.push(
+    { name: "Priya Sharma", phone: "+919876543210", email: null, externalRef: "C-1" },
+    { name: "Priya Sharma", phone: "+919123456789", email: null, externalRef: "C-2" },
+    { name: "Meera Iyer", phone: "+919876501234", email: "meera@example.com", externalRef: "C-3" },
+  );
+  data.bookings.push(
+    booking({ bookingRef: "BK-1", clientName: "Meera Iyer", packageValue: 1_00_000_00, eventDate: TODAY }),
+    booking({ bookingRef: "BK-2", clientName: "Rahul Verma", packageValue: 2_00_000_00, eventDate: "2026-03-05" }),
+    booking({ bookingRef: "BK-3", clientName: "Sana Khan", packageValue: null, eventDate: "2026-03-05", status: "tentative" }),
+  );
+  data.events.push(event({ bookingRef: "BK-1", clientName: "Meera Iyer", date: TODAY, start: "10:00", venue: "Taj" }));
+  data.crew.push(crew({ clientName: "Meera Iyer", crewName: "Ravi" }), crew({ eventDate: "2026-03-05", clientName: "Rahul Verma", crewName: "Ravi" }));
+  data.payments.push(
+    payment({ bookingRef: "BK-1", clientName: "Meera Iyer", amount: 40_000_00 }),
+    payment({ bookingRef: "BK-2", clientName: "Rahul Verma", amount: 50_000_00, date: "2026-03-01" }),
+    payment({ bookingRef: "BK-2", clientName: "Rahul Verma", amount: 10_000_00, date: "2026-03-01", status: "refunded" }),
+  );
+  data.milestones.push(
+    milestone({ bookingRef: "BK-1", clientName: "Meera Iyer", name: "Advance", amount: 50_000_00, dueDate: "2026-02-01" }),
+    milestone({ bookingRef: "BK-1", clientName: "Meera Iyer", name: "Delivery", amount: 50_000_00, dueDate: "2026-03-20" }),
+  );
+  data.projects.push(
+    project({ bookingRef: "BK-1", clientName: "Meera Iyer", backup: "done", editing: "in_progress", promisedDate: "2026-03-04" }),
+  );
+  data.enquiries.push(
+    { name: "Kavya", phone: null, askedDate: "2026-02-20", eventDate: "2026-05-01", status: "quoted", quoteAmount: 90_000_00, followUpDate: "2026-02-28" },
+    { name: "Anil", phone: null, askedDate: "2026-02-25", eventDate: "2026-05-01", status: "new", quoteAmount: null, followUpDate: null },
+  );
+  return data;
+}
+
+function run(name: string, input: unknown = {}, data = studio()) {
+  const tool = findTool(name);
+  if (!tool) throw new Error(`no tool ${name}`);
+  return runTool(tool, data, tool.input.parse(input), { today: TODAY });
+}
+
+describe("tool registry", () => {
+  it("lists every MVP read-only tool except the T6 ask tools, each with unique names", () => {
+    expect(TOOLS.map((tool) => tool.name)).toHaveLength(18);
+    expect(new Set(TOOLS.map((tool) => tool.name)).size).toBe(18);
+    expect(findTool("getDailyBriefing")).toBeNull();
+  });
+
+  it("rejects unknown input fields so an AI cannot smuggle a studio id", () => {
+    expect(findTool("getPendingPayments")?.input.safeParse({ studioId: "other" }).success).toBe(false);
+  });
+
+  it("rejects an impossible calendar date", () => {
+    expect(findTool("checkAvailability")?.input.safeParse({ date: "2026-02-31" }).success).toBe(false);
+  });
+});
+
+describe("searchClient", () => {
+  it("returns both clients when two share a name, never one of them", () => {
+    const { result } = run("searchClient", { query: "priya sharma" });
+    expect(result).toMatchObject({ kind: "ambiguous", matches: [{ externalRef: "C-1" }, { externalRef: "C-2" }] });
+  });
+
+  it("resolves the ambiguity by phone in any written form", () => {
+    expect(run("searchClient", { query: "091234 56789" }).result).toMatchObject({ kind: "found", client: { externalRef: "C-2" } });
+  });
+
+  it("finds a client who exists only as a booking name", () => {
+    expect(run("searchClient", { query: "rahul" }).result).toMatchObject({ kind: "found", client: { name: "Rahul Verma", source: "bookings" } });
+  });
+
+  it("says not found instead of guessing", () => {
+    expect(run("searchClient", { query: "Zoya" }).result).toEqual({ kind: "not_found", query: "Zoya" });
+  });
+});
+
+describe("money tools", () => {
+  it("lists pending balances largest first and keeps unpriced bookings apart as unknown", () => {
+    const { result, warnings } = run("getPendingPayments");
+    expect(result).toMatchObject({
+      totalOutstanding: 60_000_00 + 1_60_000_00,
+      bookings: [{ bookingRef: "BK-2", balance: 1_60_000_00 }, { bookingRef: "BK-1", balance: 60_000_00 }],
+      unknownBalance: [{ bookingRef: "BK-3" }],
+    });
+    expect(warnings.join(" ")).toMatch(/no package value/);
+  });
+
+  it("reports the overdue advance only", () => {
+    expect(run("getOverduePayments").result).toMatchObject({ totalOverdue: 10_00_000, bookings: [{ bookingRef: "BK-1", overdue: 10_00_000 }] });
+  });
+
+  it("lists milestones due in the window", () => {
+    expect(run("getMilestonesDue", { days: 30 }).result).toMatchObject({ totalDue: 50_000_00, milestones: [{ name: "Delivery" }] });
+  });
+
+  it("keeps refunds apart from received in monthly collections", () => {
+    expect(run("getMonthlyCollections", { month: "2026-03" }).result).toMatchObject({ received: 50_000_00, refunded: 10_000_00, net: 40_000_00 });
+  });
+
+  it("returns no records rather than zero when there are no payments", () => {
+    const data = studio();
+    data.payments.length = 0;
+    expect(run("getPendingPayments", {}, data).result).toEqual({ kind: "no_records", reason: "no payment records" });
+  });
+});
+
+describe("schedule tools", () => {
+  it("shows today's shoot with its crew", () => {
+    expect(run("getTodaySchedule").result).toMatchObject({ events: [{ clientName: "Meera Iyer", venue: "Taj", crew: [{ crewName: "Ravi" }] }] });
+  });
+
+  it("treats a tentative booking as holding the date", () => {
+    expect(run("checkAvailability", { date: "2026-03-05" }).result).toMatchObject({ isFree: false });
+    expect(run("checkAvailability", { date: "2026-03-06" }).result).toMatchObject({ isFree: true });
+  });
+
+  it("flags the double booking on the 5th", () => {
+    const { result } = run("getClashes");
+    expect(result).toMatchObject({ clashes: expect.arrayContaining([expect.objectContaining({ kind: "booking", date: "2026-03-05" })]) });
+  });
+
+  it("filters the crew schedule by name", () => {
+    expect(run("getCrewSchedule", { crewName: "ravi" }).result).toMatchObject({ assignments: [{ eventDate: TODAY }, { eventDate: "2026-03-05" }] });
+  });
+
+  it("asks which booking when a name matches two", () => {
+    const data = studio();
+    data.bookings.push(booking({ bookingRef: "BK-9", clientName: "Meera Iyer" }));
+    expect(run("getBookingDetails", { clientName: "Meera Iyer" }, data).result).toMatchObject({ kind: "ambiguous" });
+  });
+
+  it("returns booking details with balance, events and project", () => {
+    expect(run("getBookingDetails", { bookingRef: "bk-1" }).result).toMatchObject({
+      kind: "found",
+      balance: { balance: 60_000_00 },
+      events: [{ venue: "Taj" }],
+      project: { editing: "in_progress" },
+    });
+  });
+});
+
+describe("review regressions", () => {
+  it("counts a 1-day window as today only", () => {
+    const data = studio();
+    data.bookings.push(booking({ bookingRef: "BK-7", clientName: "Tomorrow Client", eventDate: "2026-03-02" }));
+    expect(run("getUpcomingBookings", { days: 1 }, data).result).toMatchObject({ to: TODAY, events: [{ clientName: "Meera Iyer" }] });
+  });
+
+  it("keeps each ref-less booking's own balance when one client has two", () => {
+    const data = createStudioData();
+    data.bookings.push(
+      booking({ clientName: "Priya", packageValue: 50_000_00, eventDate: "2026-04-01" }),
+      booking({ clientName: "Priya", packageValue: 10_000_00, eventDate: "2026-03-10" }),
+    );
+    data.payments.push(payment({ clientName: "Other", amount: 1 }));
+    const { result, warnings } = run("getClientDetails", { query: "Priya" }, data);
+    expect(result).toMatchObject({ bookings: [{ balance: { packageValue: 50_000_00 }, events: null }, { balance: { packageValue: 10_000_00 }, events: null }] });
+    expect(warnings.join(" ")).toMatch(/cannot be matched/);
+  });
+});
+
+describe("pipeline, enquiries and summary", () => {
+  it("puts the project at its current stage and flags the delivery at risk", () => {
+    expect(run("getDeliveryPipeline").result).toMatchObject({ projects: [{ currentStage: "editing" }] });
+    expect(run("getPendingDeliveries").result).toMatchObject({ deliveriesAtRisk: [{ bookingRef: "BK-1", isLate: false }] });
+  });
+
+  it("lists due follow-ups and enquiries without a quote", () => {
+    expect(run("getQuoteFollowups").result).toMatchObject({ followUps: [{ name: "Kavya" }] });
+    expect(run("getEnquiries", { eventDate: "2026-05-01" }).result).toMatchObject({ withoutQuote: [{ name: "Anil" }] });
+  });
+
+  it("reports null, not zero, for sections with no records", () => {
+    const data = studio();
+    data.enquiries.length = 0;
+    expect(run("getStudioSummary", {}, data).result).toMatchObject({ quoteFollowUps: null, totalOverdue: 10_00_000, shootsNext7Days: 2 });
+  });
+});
+
+describe("structure changes", () => {
+  it("stops a money answer when a payments tab needs remapping", () => {
+    const data = studio();
+    data.remap.push({ spreadsheetId: "s1", tab: "Payments", entity: "Payment", missingHeaders: ["Amount Paid"], duplicateHeaders: [] });
+    expect(run("getPendingPayments", {}, data).result).toMatchObject({ kind: "needs_remap", tabs: [{ tab: "Payments" }] });
+    expect(run("getTodaySchedule", {}, data).result).toMatchObject({ kind: "ok" });
+  });
+
+  it("still runs the data-quality report and lists the tab to remap", () => {
+    const data = studio();
+    data.remap.push({ spreadsheetId: "s1", tab: "Payments", entity: "Payment", missingHeaders: [], duplicateHeaders: ["Amount"] });
+    expect(run("getDataQualityReport", {}, data).result).toMatchObject({ kind: "ok", needsRemap: [{ tab: "Payments" }] });
+  });
+});

@@ -32,12 +32,18 @@ importers:
 
   services/tools:
     dependencies:
+      '@clicksy/studio-core':
+        specifier: workspace:*
+        version: link:../../packages/studio-core
       hono:
         specifier: ^5.0.3
         version: 5.0.3
       jose:
         specifier: ^6.3.1
         version: 6.3.1
+      zod:
+        specifier: ^4.6.7
+        version: 4.6.7
     devDependencies:
       '@cloudflare/workers-types':
         specifier: ^5.20261211.1

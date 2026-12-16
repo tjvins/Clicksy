@@ -15,3 +15,6 @@ export * from "./rules/payments";
 export * from "./rules/schedule";
 export * from "./rules/pipeline";
 export * from "./rules/enquiries";
+export { searchClients, type ClientMatch, type ClientSearch } from "./tools/clients";
+export { addNormalisedTab, addRemapNeeded, createStudioData, type ClientRecord, type RemapNeeded, type StudioData, type TabRef } from "./tools/data";
+export { findTool, runTool, TOOLS, type Tool, type ToolContext, type ToolRun } from "./tools/registry";

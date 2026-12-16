@@ -7,9 +7,10 @@ export type Env = {
   GEMINI_API_KEY?: string;
   ASK_RATE_LIMITER: RateLimit;
   LIVE_TOKEN_RATE_LIMITER: RateLimit;
+  TOOLS_RATE_LIMITER: RateLimit;
 };
 
-export type AppEnv = { Bindings: Env; Variables: { correlationId: string; studioId: string } };
+export type AppEnv = { Bindings: Env; Variables: { correlationId: string; studioId: string; googleAccessToken: string } };
 
 export function parseList(value: string): string[] {
   return value

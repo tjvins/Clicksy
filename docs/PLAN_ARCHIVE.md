@@ -86,3 +86,25 @@ Completed phases, moved here from [PLAN.md](PLAN.md)
 - Missing payment data returns a "no records" result, not zero
 
 **Result (2026-12-16):** DONE. `packages/studio-core/src/rules/` holds balances, overdue, milestones due and monthly collections (`payments.ts`), availability, crew availability, upcoming shoots and clashes (`schedule.ts`), delivery pipeline and at-risk rules (`pipeline.ts`), enquiries without quote, quote follow-ups and enquiries by date (`enquiries.ts`), plus `todayInTimeZone` and `addDays`. Project gained an optional "approval sent" date column so the 14-day approval wait can be measured. Rule definitions written into ARCHITECTURE section 3.4. 147 Vitest tests pass and `pnpm check` passes, including named tests for no-due-date never overdue, failed, reversed and pending payments never reducing a balance, refunds, discounts, missing payment data returning "no records", unknown package value, month ends and leap years, studio time zone, and the 14-day and 7-day boundaries. The sample payments sheet runs end to end through normalisation into balances that match hand-checked figures to the paisa. Code review: 10 findings, all fixed with regression tests (discount sign, bookings with no Events row, crew on cancelled bookings, overdue with no package value, cancelled-and-rebooked name links, untracked stage columns, false crew clash for two roles, payment count, locale-independent today, follow-ups need a quote). Security review: the skill could not run (no git remote for its diff base), so it was done by hand on the diff: fixed quadratic payment linking that could exhaust Worker CPU on large sheets, and the mapping profile now rejects unknown time zones. **Deferred:** the exit criterion "totals match owner-confirmed figures from D1" cannot be met while D1 is parked; it moves to the Q1 reconciliation task, with D1 findings reconciled into these rules. Assumptions to confirm in D1: blank payment status counts as received; negative received rows are discounts
+
+---
+
+## T5 - Tools API
+
+**Goal:** the tool registry runs against live Google Sheets for a signed-in owner
+**Depends on:** T2, T4
+
+**Tasks**
+- [x] Tool registry from ARCHITECTURE section 4.1 with Zod schemas and typed results (`source`, `syncedAt`, `warnings`)
+- [x] `POST /v1/tools/:name`: reads mapping from `drive.appdata`, batch-reads mapped tabs, runs rules
+- [x] `POST /v1/mapping/suggest`
+- [x] Activity log: create the "Clicksy Activity" sheet on first use; append every tool call
+- [x] `getDataQualityReport`, `searchClient` by name or phone with ambiguity results
+- [x] Integration tests with fixture sheets through a fake Google API at the network boundary (staging-account run moved to S1)
+
+**Exit criteria**
+- Each MVP tool returns correct results against the staging fixture sheets; p95 under 1.5 s on staging
+- Two clients with the same name return an ambiguity result listing both
+- Every call appends one row to the activity sheet with time, app, tool, result and correlation id
+
+**Result (2026-12-16):** DONE. `packages/studio-core/src/tools/` holds the registry: 18 read-only tools from ARCHITECTURE 4.1 (getDailyBriefing and draftMessage stay in T6) with strict Zod inputs and a pure `runTool` that stops money and schedule answers with `needs_remap` when a needed tab's headers changed. The Worker adds `POST /v1/tools/:name` (reads `clicksy-mapping.json` from Drive app data, batch-reads only the mapped tabs per spreadsheet in parallel, runs the rules in the studio time zone, returns result, source, syncedAt and warnings), `POST /v1/mapping/suggest`, access-token verification against the signed-in account, a per-studio rate limit, and the "Clicksy Activity" sheet created on first use and appended after every call. Exit criteria proven locally: every tool answers correctly against fixture sheets through a fake Google API (balances to the paisa, grand-total row ignored, studio time zone today); two "Priya Sharma" clients return an ambiguity listing both; every call, including refused input and unknown tools, appends one row with time, app, tool, result and correlation id. 173 studio-core and 73 Worker tests pass; `pnpm check` passes. Code review: 8 findings, all fixed with regression tests (column cap broke the structure hash on wide tabs, ref-less bookings shared one balance, Google 403 throttling shown as a sheet to re-pick, N-day windows off by one, truncated tab list not signalled, unbounded tab reads now capped at 10,000 rows, no rate limit on tool routes, unknown tools not logged). Security review: the skill could not run (no git remote for its diff base), so it was done by hand on the diff with no further findings. **Deferred to S1:** running the tools against a real staging Google account with fixture sheets and measuring p95 under 1.5 s (needs the Google Cloud project and accounts). Accepted: calls refused for an invalid Google token are not logged (the token cannot write the row)

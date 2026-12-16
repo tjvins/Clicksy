@@ -1,9 +1,11 @@
 import { Hono } from "hono";
 import type { JWTVerifyGetKey } from "jose";
-import { limitPerStudio, requireGoogleUser } from "./auth";
+import { limitPerStudio, requireGoogleAccess, requireGoogleUser } from "./auth";
 import { parseList, type AppEnv } from "./env";
-import { buildErrorBody } from "./errors";
+import { AppError, buildErrorBody } from "./errors";
 import { writeLog } from "./log";
+import { mappingRoute } from "./mapping-route";
+import { toolsRoute } from "./tools-route";
 
 export const CORRELATION_HEADER = "X-Correlation-Id";
 
@@ -40,12 +42,19 @@ export function buildApp(getGoogleKey: JWTVerifyGetKey) {
   app.use("/v1/*", requireGoogleUser(getGoogleKey));
   app.use("/v1/ask", limitPerStudio("ASK_RATE_LIMITER"));
   app.use("/v1/live/token", limitPerStudio("LIVE_TOKEN_RATE_LIMITER"));
+  app.use("/v1/tools/*", limitPerStudio("TOOLS_RATE_LIMITER"));
+  app.use("/v1/mapping/*", limitPerStudio("TOOLS_RATE_LIMITER"));
+  app.use("/v1/tools/*", requireGoogleAccess());
+  app.use("/v1/mapping/*", requireGoogleAccess());
+  app.route("/v1/tools", toolsRoute);
+  app.route("/v1/mapping", mappingRoute);
 
   app.notFound((c) => c.json(buildErrorBody("NOT_FOUND", "Route not found", c.get("correlationId")), 404));
 
   app.onError((err, c) => {
     const correlationId = c.get("correlationId");
     c.header(CORRELATION_HEADER, correlationId);
+    if (err instanceof AppError) return c.json(buildErrorBody(err.code, err.message, correlationId), err.status);
     writeLog("error", "unhandled error", { correlationId, error: err.message, stack: err.stack });
     return c.json(buildErrorBody("INTERNAL", "Something failed on our side. Quote this id if you report it.", correlationId), 500);
   });

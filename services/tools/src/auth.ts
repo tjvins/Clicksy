@@ -2,6 +2,7 @@ import { createMiddleware } from "hono/factory";
 import { errors, jwtVerify, type JWTVerifyGetKey } from "jose";
 import { parseList, type AppEnv } from "./env";
 import { buildErrorBody } from "./errors";
+import { verifyAccessToken } from "./google";
 import { writeLog } from "./log";
 
 const GOOGLE_ISSUERS = ["https://accounts.google.com", "accounts.google.com"];
@@ -59,12 +60,30 @@ function isTokenProblem(err: unknown): err is errors.JOSEError {
   return TOKEN_PROBLEMS.some((problem) => err instanceof problem);
 }
 
-export function limitPerStudio(limiter: "ASK_RATE_LIMITER" | "LIVE_TOKEN_RATE_LIMITER") {
+export function limitPerStudio(limiter: "ASK_RATE_LIMITER" | "LIVE_TOKEN_RATE_LIMITER" | "TOOLS_RATE_LIMITER") {
   return createMiddleware<AppEnv>(async (c, next) => {
     const { success } = await c.env[limiter].limit({ key: c.get("studioId") });
     if (!success) {
       return c.json(buildErrorBody("RATE_LIMITED", "Too many requests. Try again in a minute", c.get("correlationId")), 429);
     }
+    await next();
+  });
+}
+
+export const ACCESS_TOKEN_HEADER = "X-Google-Access-Token";
+
+// Routes that read the owner's Drive need their Google access token too; it must match the signed-in account
+export function requireGoogleAccess() {
+  return createMiddleware<AppEnv>(async (c, next) => {
+    const correlationId = c.get("correlationId");
+    const token = c.req.header(ACCESS_TOKEN_HEADER)?.trim();
+    if (!token) return c.json(buildErrorBody("GOOGLE_ACCESS_MISSING", "Connect Google to continue", correlationId), 401);
+    const isValid = await verifyAccessToken(token, c.get("studioId"), parseList(c.env.GOOGLE_CLIENT_IDS));
+    if (!isValid) {
+      writeLog("warn", "google access token rejected", { correlationId, studioId: c.get("studioId") });
+      return c.json(buildErrorBody("GOOGLE_TOKEN_INVALID", "Your Google access is not valid. Sign in again", correlationId), 401);
+    }
+    c.set("googleAccessToken", token);
     await next();
   });
 }
