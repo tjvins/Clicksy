@@ -31,7 +31,7 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 | M10 | Fast answers: local studio copy, answers in 2 s on slow internet | DONE ([archive](PLAN_ARCHIVE.md#m10---fast-answers)) |
 | M11 | Living widget: lens animations, shutter click, corner snap | DONE ([archive](PLAN_ARCHIVE.md#m11---living-widget)) |
 | M12 | Read any sheet: every tab and column, sheet map, general query tool | DONE ([archive](PLAN_ARCHIVE.md#m12---read-any-sheet)) |
-| T8 | Change planning in studio-core: add, edit, cancel proposals in the sheet's own format | TODO |
+| T8 | Change planning in studio-core: add, edit, cancel proposals in the sheet's own format | DONE ([archive](PLAN_ARCHIVE.md#t8---change-planning-in-studio-core)) |
 | T9 | Changes API: propose and apply, AI wiring for every mode, change log | TODO |
 | M13 | Confirmation screen: review, confirm, saved, refresh | TODO |
 | D1 | Pilot sheets inspection and mapping specification | PARKED |
@@ -67,30 +67,6 @@ Owner decisions (2026-12-16): Clicksy can add, edit and cancel records in the ow
 
 ---
 
-## T8 - Change planning in studio-core
-
-**Goal:** given the owner's words as typed arguments and the current sheet, studio-core produces an exact, reviewable proposal of the cells to write, in the sheet's own format, or a refusal saying why
-**Depends on:** M12
-
-**Tasks**
-- [ ] `studio-core/changes`: `planCreate(entity, fields)`, `planUpdate(entity, target, fields)`, `planCancel(entity, target)` and the same for "read as written" tabs (`planCreateRow`, `planUpdateRow`, by header name, text as written). Result `{ kind: "proposal", id, action, spreadsheet, tab, row (null for a new row), cells: [{ header, column, before, after }], summary (plain words), warnings }` or a refusal kind
-- [ ] Target records found with the existing client and booking matching (name exactly, then word prefix, phone in any written form); more than one match returns `ambiguous` with the matches, none returns `not_found`; never picks
-- [ ] Inputs validated with Zod per entity from `ENTITY_FIELDS`: required fields on create, money parsed to integer paise (> 0, no fractions of a paisa), dates to a real calendar date, phone normalised; an unknown field name is refused with the entity's field list
-- [ ] Cells written in the column's own format, learned from its existing cells: money as a number or as `₹` text in Indian grouping as the column already holds; dates in the column's majority written form (e.g. `16/12/2026` or `16-Dec-2026`); status as the owner's own word for that meaning from `statusWords`, else the first built-in word
-- [ ] Cancel writes the cancelled meaning in the record's own status column: Booking to cancelled, Enquiry to lost. Every other kind (Client, Event, Crew, Payment, Milestone, Project, Task, read-as-written tabs) returns `cannot_cancel` with the row's location, so the app can open it in Google Sheets
-- [ ] Formula cells (read with formulas) are never overwritten: an update touching one is refused (`formula_cell`, naming the column); a new row leaves formula columns blank and warns
-- [ ] Text that would start with `=`, `+`, `-` or `@` is marked to be written as text (leading apostrophe), including `+91` phones
-- [ ] A tab whose headers changed since setup returns `needs_remap`, the same as reads
-- [ ] Vitest: per entity create, update and cancel against fixtures copied from real layouts; refusal tests for ambiguous, not found, formula cell, missing required field, unknown field, `cannot_cancel`, formula-looking text; money and date round trips (what is planned reads back to the same paise and date through the existing parsers)
-
-**Exit criteria**
-- For every entity, a planned change read back through the existing T3 readers gives the values the owner asked for (round-trip test)
-- No proposal ever contains a formula cell or an unescaped formula-looking value (property test over generated text)
-- `pnpm check` passes
-
-**Result:** (filled in when DONE)
-
----
 
 ## T9 - Changes API
 

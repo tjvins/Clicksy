@@ -22,3 +22,5 @@ export { findTool, runTool, TOOLS, type Tool, type ToolContext, type ToolRun } f
 export { answerWithTool, buildStudioData, describeIssues, describeRejectedRows, dropEmptyArgs, MAX_TAB_ROWS, tabRange, tabsBySpreadsheet, tabsToRead, TabTooLargeError, type ToolAnswer, type ToolSource } from "./tools/answer";
 export { buildJarvisSession, buildSystemInstruction, fenceSheetData, JARVIS_RULES, presentForModel, TOOL_DECLARATIONS, type JarvisSession, type ToolDeclaration } from "./model-view";
 export { findGeneralWords, needsGeneralTools } from "./question-route";
+export { changeFieldsSchema, checkFields, type ChangeFields, type CheckedFields } from "./changes/fields";
+export { planCancel, planCancelRow, planCreate, planCreateRow, planUpdate, planUpdateRow, type ChangePlan, type ChangeRowSheet, type ChangeSheet, type Proposal, type ProposedCell, type RecordMatch, type RecordTarget, type Refusal, type RowTarget } from "./changes/plan";
