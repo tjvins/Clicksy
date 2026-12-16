@@ -1,3 +1,4 @@
+import { CHANGE_TOOLS } from "@clicksy/studio-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ACCESS_TOKEN_HEADER } from "../src/auth";
 import type { Env } from "../src/env";
@@ -37,6 +38,38 @@ async function ask(body: unknown, env: Partial<Env> = { GEMINI_API_KEY: "test-ge
 function functionResponses(request: GeminiRequest | undefined) {
   return (request?.contents.at(-1)?.parts ?? []).map((part) => part.functionResponse as { name: string; response: { result?: string; error?: string } });
 }
+
+describe("POST /v1/ask with a change", () => {
+  const PAYMENT_CALL = { fields: { clientName: "Meera Iyer", bookingRef: "BK-1", amount: "20000", date: "2026-03-01" } };
+
+  it("stops at the change tool call and returns the proposal, saving nothing", async () => {
+    google.gemini = [replyCall("addPayment", PAYMENT_CALL), replyText("Saved!")];
+    const { status, body } = await ask({ question: "Record 20,000 from Meera today" });
+    expect(status).toBe(200);
+    expect(google.geminiRequests).toHaveLength(1);
+    expect((body as unknown as { proposal: { kind: string; tab: string } }).proposal).toMatchObject({ kind: "proposal", tab: "Payments" });
+    expect(body.answer).toMatch(/^New payment for Meera Iyer in Payments: .*\. Tap Confirm to save\.$/);
+    expect(body.answer).not.toContain("Saved");
+    expect(google.writes).toEqual([]);
+  });
+
+  it("declares the change tools with the rule that only Confirm on screen saves", async () => {
+    google.gemini = [replyText("Which client?")];
+    await ask({ question: "Record a payment" });
+    const request = google.geminiRequests[0];
+    const names = ((request?.tools[0] as { functionDeclarations: { name: string }[] }).functionDeclarations).map((tool) => tool.name);
+    expect(names).toEqual(expect.arrayContaining(["addPayment", "updateRecord", "cancelRecord", "addRow"]));
+    expect(request?.systemInstruction.parts[0]?.text).toContain("Only the Confirm button on screen does");
+  });
+
+  it("gives a refusal back to the model so it can ask which one", async () => {
+    google.gemini = [replyCall("updateRecord", { entity: "Client", who: "Priya Sharma", fields: { phone: "9000000000" } }), replyText("Which Priya Sharma?")];
+    const { body } = await ask({ question: "Change Priya Sharma's phone to 9000000000" });
+    expect(body.answer).toBe("Which Priya Sharma?");
+    expect(functionResponses(google.geminiRequests[1])[0]?.response.result).toContain('"kind":"ambiguous"');
+    expect((body as unknown as { proposal?: unknown }).proposal).toBeUndefined();
+  });
+});
 
 describe("POST /v1/ask", () => {
   it("ends a hung Gemini call before the Mac stops waiting, as busy and never as offline", async () => {
@@ -84,22 +117,22 @@ describe("POST /v1/ask", () => {
     expect(body.cards).toMatchObject([{ tool: "queryRows", result: { matchedCount: 1, groups: [{ value: "In progress", count: 1 }] }, source: [{ tab: "Projects" }] }]);
   });
 
-  it("gives only the general tools for a question naming a column no named tool reads", async () => {
+  it("gives only the general read tools (and the change tools) for a question naming a column no named tool reads", async () => {
     google.tabs.set("Projects", [["Client", "Booking ID", "Backup", "Editing", "Promised Date", "Album Status"], ["Meera Iyer", "BK-1", "Done", "In progress", "04/03/2026", "Printing"]]);
     google.gemini = [replyText("done"), replyText("done")];
     await ask({ question: "Give me the album status of every job" });
     const declared = (index: number) => (google.geminiRequests[index]?.tools[0] as { functionDeclarations: { name: string }[] }).functionDeclarations.map((tool) => tool.name);
-    expect(declared(0)).toEqual(["getSheetMap", "queryRows"]);
+    expect(declared(0)).toEqual(["getSheetMap", "queryRows", ...CHANGE_TOOLS.map((tool) => tool.name)]);
     // Editing is a mapped column, so a question about it keeps every tool
     await ask({ question: "What is the status of editing?" });
-    expect(declared(1)).toHaveLength(21);
+    expect(declared(1)).toHaveLength(21 + CHANGE_TOOLS.length);
   });
 
-  it("declares every registry tool to the model, with no studio field to fill", async () => {
+  it("declares every registry tool and change tool to the model, with no studio field to fill", async () => {
     google.gemini = [replyText("Hello")];
     await ask({ question: "Hi" });
     const declarations = (google.geminiRequests[0]?.tools[0] as { functionDeclarations: { name: string; parametersJsonSchema: object }[] }).functionDeclarations;
-    expect(declarations).toHaveLength(21);
+    expect(declarations).toHaveLength(21 + CHANGE_TOOLS.length);
     const fields = declarations.flatMap((declaration) => Object.keys((declaration.parametersJsonSchema as { properties: object }).properties));
     expect(fields.filter((field) => /studio|account|token/i.test(field))).toEqual([]);
   });

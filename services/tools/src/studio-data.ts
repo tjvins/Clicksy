@@ -12,7 +12,7 @@ import {
 import { AppError } from "./errors";
 import { writeLog } from "./log";
 import { batchReadRanges, downloadFile, findAppDataFile, readModifiedTime } from "./google";
-import { canRevalidate, copyKey, isFresh, readCopy, writeCopy } from "./server-copy";
+import { canRevalidate, copyKey, dropCopy, isFresh, readCopy, writeCopy } from "./server-copy";
 
 /** Saved by the Mac app's mapping review (M2) in the owner's Drive app data folder */
 export const MAPPING_FILE = "clicksy-mapping.json";
@@ -136,4 +136,9 @@ function cellsIn(tabs: TabRows): number {
   let count = 0;
   for (const rows of tabs.values()) for (const row of rows) count += row.length;
   return Math.max(count, 1);
+}
+
+/** After Clicksy writes to a spreadsheet, every copy of its rows is dropped so the next answer reads the change */
+export async function forgetSpreadsheetCopy(token: string, spreadsheetId: string, tab: string): Promise<void> {
+  for (const kind of ["rows", "other-rows", `other-rows|${tab}`]) dropCopy(await copyKey(kind, token, spreadsheetId));
 }

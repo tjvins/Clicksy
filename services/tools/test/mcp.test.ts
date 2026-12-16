@@ -1,4 +1,4 @@
-import { TOOLS } from "@clicksy/studio-core";
+import { CHANGE_TOOLS, TOOLS } from "@clicksy/studio-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { presentForModel } from "@clicksy/studio-core";
 import { ACCESS_TOKEN_HEADER } from "../src/auth";
@@ -166,6 +166,16 @@ describe("MCP connector", () => {
     expect(tools.map((tool) => tool.name).sort()).toEqual(TOOLS.map((tool) => tool.name).sort());
     expect(tools.every((tool) => tool.annotations.readOnlyHint)).toBe(true);
     expect(tools.some((tool) => /^(record|update|create|delete|mark)/i.test(tool.name))).toBe(false);
+  });
+
+  it("lists no change tool and refuses a change tool called by name, writing nothing", async () => {
+    const { access_token: token } = await connect();
+    const listed = ((await rpc(token, "tools/list")).result?.tools ?? []) as { name: string }[];
+    expect(listed.some((tool) => CHANGE_TOOLS.some((change) => change.name === tool.name))).toBe(false);
+    const { result } = await rpc(token, "tools/call", { name: "addPayment", arguments: { fields: { clientName: "Meera Iyer", amount: "20000" } } });
+    expect(result?.isError).toBe(true);
+    expect(String((result?.content as { text: string }[])[0]?.text)).toMatch(/^No such tool/);
+    expect(google.writes).toEqual([]);
   });
 
   it("tells the AI app how to use the figures when it connects", async () => {

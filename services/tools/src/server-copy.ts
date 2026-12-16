@@ -38,6 +38,11 @@ export function writeCopy<T>(key: string, entry: CopyEntry<T>, size = 1): void {
   while (entries.size > MAX_ENTRIES || cellCount > MAX_CELLS) removeCopy(entries.keys().next().value as string);
 }
 
+/** Forgets an entry, so the next read goes to Google (after Clicksy itself changed the sheet) */
+export function dropCopy(key: string): void {
+  removeCopy(key);
+}
+
 function removeCopy(key: string): void {
   cellCount -= sizes.get(key) ?? 0;
   sizes.delete(key);

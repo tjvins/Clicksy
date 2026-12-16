@@ -3,7 +3,10 @@ import {
   buildSheetMap,
   findGeneralWords,
   buildSystemInstruction,
+  CHANGE_RULES,
+  CHANGE_TOOL_DECLARATIONS,
   ENTITY_NAMES,
+  findChangeTool,
   fenceSheetData,
   findTool,
   needsGeneralTools,
@@ -14,12 +17,15 @@ import {
   dropEmptyArgs,
   type ToolAnswer,
   type ToolContext,
+  type MappingProfile,
+  type Proposal,
 } from "@clicksy/studio-core";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "./env";
 import { AppError } from "./errors";
 import { generateContent, type GeminiContent, type GeminiPart } from "./gemini";
+import { describeForModel, proposeChange } from "./changes-route";
 import { loadStudioData, readMappingProfile } from "./studio-data";
 import { logToolCall } from "./tools-route";
 
@@ -51,12 +57,13 @@ askRoute.post("/", async (c) => {
   const syncedAt = new Date();
   // Read before the first model turn: the sheet map in the prompt lets the model name the owner's own tabs and columns
   const data = await loadStudioData(token, profile, ENTITY_NAMES, undefined, true);
-  const session = new AskSession(c, { today: todayInTimeZone(profile.timezone, syncedAt) }, data);
-  const system = buildSystemInstruction(session.nonce, session.ctx.today, profile.timezone, buildSheetMap(data.tabs));
+  const session = new AskSession(c, { today: todayInTimeZone(profile.timezone, syncedAt) }, data, profile);
+  const system = buildSystemInstruction(session.nonce, session.ctx.today, profile.timezone, buildSheetMap(data.tabs)) + CHANGE_RULES;
   // A question naming one of the owner's own columns that no named tool reads can only be answered from the rows, so
   // the model is given only the general tools: it cannot reach for an unrelated named tool (M12, seen 2026-12-16)
   const isGeneral = needsGeneralTools(input.data.question, findGeneralWords(profile, data.tabs));
-  const tools = isGeneral ? TOOL_DECLARATIONS.filter((tool) => GENERAL_TOOL_NAMES.has(tool.name)) : TOOL_DECLARATIONS;
+  // Change tools stay declared either way: "mark editing done for Meera" names a column too
+  const tools = [...(isGeneral ? TOOL_DECLARATIONS.filter((tool) => GENERAL_TOOL_NAMES.has(tool.name)) : TOOL_DECLARATIONS), ...CHANGE_TOOL_DECLARATIONS];
   const contents: GeminiContent[] = [
     ...input.data.turns.map((turn): GeminiContent => ({ role: turn.role === "user" ? "user" : "model", parts: [{ text: turn.text }] })),
     { role: "user", parts: [{ text: input.data.question }] },
@@ -70,7 +77,11 @@ askRoute.post("/", async (c) => {
     const calls = reply.parts.flatMap((part) => ("functionCall" in part ? [part.functionCall] : []));
     if (calls.length === 0) return c.json(session.buildResponse(readText(reply.parts), syncedAt));
     const responses: GeminiPart[] = [];
-    for (const call of calls) responses.push({ functionResponse: { name: call.name, response: await session.callTool(call.name, call.args ?? {}) } });
+    for (const call of calls) {
+      responses.push({ functionResponse: { name: call.name, response: await session.callTool(call.name, call.args ?? {}) } });
+      // A proposal ends the question: the owner confirms on screen, so the model gets no turn to call it saved
+      if (session.proposal) return c.json(session.buildProposalResponse(session.proposal, syncedAt));
+    }
     contents.push({ role: "user", parts: responses });
   }
   throw new AppError(502, "AI_NO_ANSWER", "Clicksy could not finish that answer. Try asking more simply");
@@ -87,17 +98,21 @@ class AskSession {
   readonly nonce = crypto.randomUUID().replace(/-/g, "");
   private readonly cards: ToolAnswer[] = [];
   private callCount = 0;
+  proposal: Proposal | null = null;
 
   constructor(
     private readonly c: Context<AppEnv>,
     readonly ctx: ToolContext,
     private readonly data: StudioData,
+    private readonly profile: MappingProfile,
   ) {}
 
   /** Returns what the model sees. Refusals are explained to the model so it can correct itself or tell the owner */
   async callTool(name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
     this.callCount += 1;
     if (this.callCount > MAX_TOOL_CALLS) return { error: `Tool call limit of ${MAX_TOOL_CALLS} reached. Answer from the results you have.` };
+    const change = findChangeTool(name);
+    if (change) return this.proposeChange(change, args);
     const tool = findTool(name);
     if (!tool) {
       logToolCall(this.c, "(unknown tool)", null, new AppError(404, "TOOL_NOT_FOUND", "No such tool"));
@@ -117,6 +132,30 @@ class AskSession {
       logToolCall(this.c, tool.name, null, err);
       throw err;
     }
+  }
+
+  /** Plans the change from a fresh read; a proposal is kept for the reply, a refusal goes back to the model */
+  private async proposeChange(tool: NonNullable<ReturnType<typeof findChangeTool>>, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const input = tool.input.safeParse(dropEmptyArgs(args));
+    if (!input.success) {
+      logToolCall(this.c, tool.name, null, new AppError(400, "INVALID_INPUT", "Invalid tool input"));
+      return { error: `Invalid input: ${input.error.issues.map((issue) => `${issue.path.join(".") || "input"} ${issue.message}`).join("; ").slice(0, 300)}` };
+    }
+    try {
+      const { plan } = await proposeChange(this.c.get("googleAccessToken"), tool, input.data, this.profile);
+      logToolCall(this.c, tool.name, plan);
+      if (plan.kind === "proposal") this.proposal = plan;
+      return { result: fenceSheetData(this.nonce, describeForModel(plan)) };
+    } catch (err) {
+      logToolCall(this.c, tool.name, null, err);
+      throw err;
+    }
+  }
+
+  /** The answer is written here, not by the model, so it can never say the change is saved */
+  buildProposalResponse(proposal: Proposal, syncedAt: Date) {
+    const response = this.buildResponse(`${proposal.summary}. Tap Confirm to save.`, syncedAt);
+    return { ...response, proposal };
   }
 
   buildResponse(answer: string, syncedAt: Date) {

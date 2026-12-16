@@ -1,5 +1,5 @@
 import { readGeminiError } from "./gemini";
-import { buildSheetMap, buildSystemInstruction, todayInTimeZone, TOOL_DECLARATIONS } from "@clicksy/studio-core";
+import { buildSheetMap, buildSystemInstruction, CHANGE_RULES, CHANGE_TOOL_DECLARATIONS, todayInTimeZone, TOOL_DECLARATIONS } from "@clicksy/studio-core";
 import { Hono } from "hono";
 import type { AppEnv } from "./env";
 import { AppError } from "./errors";
@@ -38,7 +38,7 @@ liveRoute.post("/", async (c) => {
   const data = await loadStudioData(token, profile, [], undefined, true);
   const now = Date.now();
   const nonce = crypto.randomUUID().replace(/-/g, "");
-  const system = buildSystemInstruction(nonce, todayInTimeZone(profile.timezone, new Date(now)), profile.timezone, buildSheetMap(data.tabs)) + VOICE_RULES;
+  const system = buildSystemInstruction(nonce, todayInTimeZone(profile.timezone, new Date(now)), profile.timezone, buildSheetMap(data.tabs)) + CHANGE_RULES + VOICE_RULES;
   const expiresAt = new Date(now + TOKEN_LIFETIME_MS).toISOString();
 
   const res = await fetch(AUTH_TOKENS_ENDPOINT, {
@@ -53,7 +53,8 @@ liveRoute.post("/", async (c) => {
       bidiGenerateContentSetup: {
         model: `models/${LIVE_MODEL}`,
         systemInstruction: { parts: [{ text: system }] },
-        tools: [{ functionDeclarations: TOOL_DECLARATIONS }],
+        // The Mac relays a change call to /v1/changes/propose and shows the card; Live never applies (T9)
+        tools: [{ functionDeclarations: [...TOOL_DECLARATIONS, ...CHANGE_TOOL_DECLARATIONS] }],
         generationConfig: { responseModalities: ["AUDIO"], temperature: 0 },
         inputAudioTranscription: {},
         outputAudioTranscription: {},

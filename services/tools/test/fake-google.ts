@@ -102,6 +102,14 @@ export type FakeGoogle = {
   tokenSub: string;
   activityId: string | null;
   appended: string[][];
+  /** Rows of the Activity sheet as written so far (header included), read back by apply's double-tap check */
+  activityRows: string[][];
+  /** FORMULA rendering per tab, where it differs from the values */
+  formulas: Map<string, Cell[][]>;
+  /** Every Sheets write call (cell updates and row inserts), in order */
+  writes: { kind: "cells" | "insertRow"; spreadsheetId: string; detail: unknown }[];
+  /** Runs before each cell write is stored, so a test can make Google store something else */
+  storeCell: (value: Cell) => Cell;
   createdCount: number;
   batchGetFailure: Response | null;
   /** Drive's last-change time of the fixture spreadsheet; a test that edits a tab bumps it as Google would */
@@ -123,15 +131,41 @@ function unquote(range: string): string {
   return range.replace(/!.*$/, "").replace(/^'|'$/g, "").replace(/''/g, "'");
 }
 
+function columnNumber(letters: string): number {
+  return [...letters].reduce((total, letter) => total * 26 + (letter.charCodeAt(0) - 64), 0) - 1;
+}
+
+/** "'Tab'!1:10001" (rows up to), "'Tab'!7:7" (one row) or "'Tab'!C7" (one cell), as the Worker asks for them */
+function readFakeRange(rows: Cell[][], range: string): Cell[][] {
+  const reference = range.replace(/^.*!/, "");
+  const span = /^(\d+):(\d+)$/.exec(reference);
+  if (!span) return rows;
+  const [, from = "1", to = "1"] = span;
+  return rows.slice(Number(from) - 1, Number(to));
+}
+
+function writeFakeCell(rows: Cell[][], range: string, value: Cell): void {
+  const [, letters = "A", row = "1"] = /([A-Z]+)(\d+)$/.exec(range) ?? [];
+  const index = Number(row) - 1;
+  while (rows.length <= index) rows.push([]);
+  const cells = rows[index] ?? [];
+  cells[columnNumber(letters)] = value;
+  rows[index] = cells;
+}
+
 /** Stands in for the Drive, Sheets and tokeninfo endpoints at the network boundary */
 export async function createFakeGoogle(realFetch: typeof fetch = fetch): Promise<FakeGoogle> {
   const fake: FakeGoogle = {
-    tabs: new Map(FIXTURE_TABS.map((tab) => [tab.tab, tab.rows])),
+    tabs: new Map(FIXTURE_TABS.map((tab) => [tab.tab, tab.rows.map((row) => [...row])])),
     mapping: JSON.stringify(await buildMappingProfile()),
     mappingModifiedTime: "2026-02-01T10:00:00.000Z",
     tokenSub: STUDIO_ID,
     activityId: null,
     appended: [],
+    activityRows: [],
+    formulas: new Map(),
+    writes: [],
+    storeCell: (value) => (typeof value === "string" && value.startsWith("'") ? value.slice(1) : value),
     createdCount: 0,
     batchGetFailure: null,
     sheetModifiedTime: "2026-02-28T10:00:00.000Z",
@@ -178,13 +212,42 @@ export async function createFakeGoogle(realFetch: typeof fetch = fetch): Promise
         const ranges = url.searchParams.getAll("ranges");
         // As Google does: one range naming a tab that does not exist fails the whole request
         if (ranges.some((range) => !fake.tabs.has(unquote(range)))) return json({ error: { code: 400, message: "Unable to parse range" } }, 400);
-        return json({ valueRanges: ranges.map((range) => ({ values: (fake.tabs.get(unquote(range)) ?? []).slice(0, Number(range.split(":").at(-1))) })) });
+        const isFormula = url.searchParams.get("valueRenderOption") === "FORMULA";
+        return json({ valueRanges: ranges.map((range) => ({ values: readFakeRange((isFormula ? fake.formulas.get(unquote(range)) : undefined) ?? fake.tabs.get(unquote(range)) ?? [], range) })) });
+      }
+      if (url.pathname === `/v4/spreadsheets/${SPREADSHEET}/values:batchUpdate` && method === "POST") {
+        const body = JSON.parse(String(init?.body)) as { valueInputOption: string; data: { range: string; values: Cell[][] }[] };
+        fake.writes.push({ kind: "cells", spreadsheetId: SPREADSHEET, detail: body });
+        for (const { range, values } of body.data) writeFakeCell(fake.tabs.get(unquote(range)) ?? [], range, fake.storeCell(values[0]?.[0] ?? null));
+        return json({});
+      }
+      if (url.pathname === `/v4/spreadsheets/${SPREADSHEET}:batchUpdate` && method === "POST") {
+        const body = JSON.parse(String(init?.body)) as { requests: { insertDimension: { range: { sheetId: number; startIndex: number } } }[] };
+        const { sheetId, startIndex } = body.requests[0]?.insertDimension.range ?? { sheetId: -1, startIndex: 0 };
+        fake.writes.push({ kind: "insertRow", spreadsheetId: SPREADSHEET, detail: body });
+        const tab = [...fake.tabs.keys()][sheetId];
+        fake.tabs.get(tab ?? "")?.splice(startIndex, 0, []);
+        return json({});
       }
       if (url.pathname === `/v4/spreadsheets/${SPREADSHEET}`) {
-        return json({ properties: { title: "Studio 2026" }, sheets: [...fake.tabs.keys()].map((title) => ({ properties: { title } })) });
+        const titles = [...fake.tabs.keys()];
+        return json({ properties: { title: "Studio 2026" }, sheets: titles.map((title, sheetId) => ({ properties: { title, sheetId } })) });
       }
-      if (fake.activityId && url.pathname === `/v4/spreadsheets/${fake.activityId}/values/A:E:append`) {
-        fake.appended.push(...(JSON.parse(String(init?.body)) as { values: string[][] }).values);
+      if (fake.activityId && url.pathname === `/v4/spreadsheets/${fake.activityId}/values/A:F:append`) {
+        const values = (JSON.parse(String(init?.body)) as { values: string[][] }).values;
+        fake.appended.push(...values);
+        fake.activityRows.push(...values);
+        return json({});
+      }
+      if (fake.activityId && url.pathname === `/v4/spreadsheets/${fake.activityId}/values:batchGet`) {
+        const range = url.searchParams.getAll("ranges")[0] ?? "";
+        const columns = range === "F1" ? [5, 6] : [3, 6];
+        const rows = (range === "F1" ? fake.activityRows.slice(0, 1) : fake.activityRows).map((row) => row.slice(columns[0], columns[1]));
+        return json({ valueRanges: [{ values: rows }] });
+      }
+      if (fake.activityId && url.pathname === `/v4/spreadsheets/${fake.activityId}/values:batchUpdate` && method === "POST") {
+        const body = JSON.parse(String(init?.body)) as { data: { range: string; values: string[][] }[] };
+        for (const { range, values } of body.data) if (range === "F1") (fake.activityRows[0] ??= [])[5] = values[0]?.[0] ?? "";
         return json({});
       }
       return json({ error: `unexpected ${method} ${url.pathname}` }, 404);

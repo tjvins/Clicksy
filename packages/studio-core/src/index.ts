@@ -20,7 +20,9 @@ export { searchClients, type ClientMatch, type ClientSearch } from "./tools/clie
 export { addNormalisedTab, addRemapNeeded, createStudioData, type ClientRecord, type RemapNeeded, type StudioData, type TabRef } from "./tools/data";
 export { findTool, runTool, TOOLS, type Tool, type ToolContext, type ToolRun } from "./tools/registry";
 export { answerWithTool, buildStudioData, describeIssues, describeRejectedRows, dropEmptyArgs, MAX_TAB_ROWS, tabRange, tabsBySpreadsheet, tabsToRead, TabTooLargeError, type ToolAnswer, type ToolSource } from "./tools/answer";
-export { buildJarvisSession, buildSystemInstruction, fenceSheetData, JARVIS_RULES, presentForModel, TOOL_DECLARATIONS, type JarvisSession, type ToolDeclaration } from "./model-view";
+export { buildJarvisSession, buildSystemInstruction, CHANGE_RULES, fenceSheetData, JARVIS_RULES, presentForModel, TOOL_DECLARATIONS, type JarvisSession, type ToolDeclaration } from "./model-view";
 export { findGeneralWords, needsGeneralTools } from "./question-route";
 export { changeFieldsSchema, checkFields, type ChangeFields, type CheckedFields } from "./changes/fields";
 export { planCancel, planCancelRow, planCreate, planCreateRow, planUpdate, planUpdateRow, type ChangePlan, type ChangeRowSheet, type ChangeSheet, type Proposal, type ProposedCell, type RecordMatch, type RecordTarget, type Refusal, type RowTarget } from "./changes/plan";
+export { CHANGE_TOOL_DECLARATIONS, CHANGE_TOOLS, findChangeTool, planChange, type ChangeTabPlace, type ChangeTabRead, type ChangeTool, type PlannedChange, type ReadChangeTab } from "./changes/tools";
+export { describeChange, findNewRow, findUnconfirmedCells, isSameChange, proposalSchema } from "./changes/apply";

@@ -58,6 +58,8 @@ export type Refusal = { message: string } & (
   | { kind: "unreadable_row"; spreadsheet: string; tab: string; row: number; reasons: string[] }
   | { kind: "needs_remap"; missingHeaders: string[]; duplicateHeaders: string[] }
   | { kind: "no_change" }
+  | { kind: "choose_tab"; tabs: string[] }
+  | { kind: "no_tab" }
 );
 
 export type ChangePlan = Proposal | Refusal;

@@ -1,3 +1,4 @@
+import { CHANGE_TOOLS } from "@clicksy/studio-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ACCESS_TOKEN_HEADER } from "../src/auth";
 import type { Env } from "../src/env";
@@ -59,12 +60,20 @@ describe("POST /v1/live/token", () => {
     expect(body.expiresAt).toBe(request.expireTime);
   });
 
-  it("locks the Clicksy prompt, the 21 tools and both transcriptions into the token", async () => {
+  it("locks the change tools and the Confirm-on-screen rule into the token", async () => {
+    await post("/v1/live/token", await signedIn());
+    const setup = (google.geminiRequests[0] as unknown as TokenRequest).bidiGenerateContentSetup;
+    const names = (setup.tools[0]?.functionDeclarations as { name: string }[]).map((tool) => tool.name);
+    expect(names).toEqual(expect.arrayContaining(CHANGE_TOOLS.map((tool) => tool.name)));
+    expect(setup.systemInstruction.parts[0]?.text).toContain("Never say a change is saved");
+  });
+
+  it("locks the Clicksy prompt, the 21 tools, the change tools and both transcriptions into the token", async () => {
     const { body } = await post("/v1/live/token", await signedIn());
     const setup = (google.geminiRequests[0] as unknown as TokenRequest).bidiGenerateContentSetup;
     expect(setup.setup).toBeUndefined();
     expect(setup.model).toBe(`models/${LIVE_MODEL}`);
-    expect(setup.tools[0]?.functionDeclarations).toHaveLength(21);
+    expect(setup.tools[0]?.functionDeclarations).toHaveLength(21 + CHANGE_TOOLS.length);
     expect(setup.inputAudioTranscription).toEqual({});
     expect(setup.outputAudioTranscription).toEqual({});
     const system = setup.systemInstruction.parts[0]?.text ?? "";

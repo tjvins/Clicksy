@@ -28,7 +28,7 @@ describe("POST /v1/activity", () => {
     expect(status).toBe(200);
     expect(body).toEqual({ appended: 2 });
     expect(google.appended).toEqual([
-      ["Time", "App", "Tool", "Result", "Correlation id"],
+      ["Time", "App", "Tool", "Result", "Correlation id", "Change"],
       [ROW.time, LOCAL_APP, "getPendingPayments", "ok", ROW.correlationId],
       [second.time, LOCAL_APP, "getOverduePayments", "ok", second.correlationId],
     ]);

@@ -96,7 +96,7 @@ describe("activity log", () => {
     await call("/v1/tools/getPendingPayments");
     expect(google.createdCount).toBe(1);
     expect(google.appended).toHaveLength(3);
-    expect(google.appended[0]).toEqual(["Time", "App", "Tool", "Result", "Correlation id"]);
+    expect(google.appended[0]).toEqual(["Time", "App", "Tool", "Result", "Correlation id", "Change"]);
     expect(google.appended[1]).toEqual(["2026-03-01T04:30:00.000Z", "Mac app", "getTodaySchedule", "ok", expect.stringMatching(/^[0-9a-f-]{36}$/)]);
     expect(google.appended[2]?.[2]).toBe("getPendingPayments");
   });

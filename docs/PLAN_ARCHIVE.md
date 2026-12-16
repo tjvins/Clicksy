@@ -489,3 +489,29 @@ Reviews: `/code-review` found 8 important issues, all fixed with tests: text dat
 Recorded, not changed: a "read as written" column whose header holds an amount word (e.g. "Paid On") but whose cells are date serials is classed as money by M12's `detectKind`, so a date written there is refused with a clear message rather than mis-written. Real-sheet runs stay in S1 per the build order
 
 ---
+
+---
+
+## T9 - Changes API
+
+**Goal:** every AI mode turns "Record ₹20,000 from Priya today" into a proposal the Mac app can show, and the Worker writes it only when the app applies the exact proposal the owner saw
+**Depends on:** T8
+
+**Tasks**
+- [x] Change tools in their own registry (never added to the read registry or `/mcp`): `addBooking`, `addPayment`, `addClient`, `addEnquiry`, `addEvent`, `addCrewAssignment`, `addTask`, `updateRecord` (entity, who or which, fields), `updateStage` (project stage field), `cancelRecord`, `addRow` and `updateRow` (read-as-written tabs); typed Zod schemas generated from T8
+- [x] `POST /v1/changes/propose` `{ tool, args }`: reads the sheets, runs T8, returns the proposal; writes nothing
+- [x] `POST /v1/changes/apply` `{ tool, args, proposal }`: re-reads the target tab, plans again and writes only when the new plan equals the shown proposal (same row, before and after cells), else `ROW_CHANGED` with the fresh proposal; a proposal id already in the Activity sheet returns the first result (`ALREADY_APPLIED`), so a double tap never adds two rows; new rows appended after the last data row (never inside a totals row)
+- [x] After writing, re-read the row and compare with the proposal; a mismatch returns `WRITE_NOT_CONFIRMED` with what the sheet now holds
+- [x] Activity sheet: new column Change (action, tab, row, each field before to after), header added to an existing sheet if missing; proposal id in the correlation id column
+- [x] `/v1/ask`: change tools declared to Gemini; a change tool call ends the loop and returns `{ answer, proposal }`; the system instruction says the owner must confirm on screen, never to say a change is saved, and amounts and dates come only from the owner's words (the model never works out an amount)
+- [x] Gemini Live: change tool declarations and the same rule locked into the token; a Live change call returns the proposal to the Mac, never applies
+- [x] Full Jarvis: any change request is handed to `/v1/ask` (same HANDOFF path as M12); the on-device model gets no change tools
+- [x] Same auth, Google token check, rate limits and denylist as `/v1/tools`; studio identity only from the verified token; apply refuses a proposal whose spreadsheet is not in the account's picked files
+- [x] Tests: propose writes nothing (Sheets mock asserts no write call); apply with a changed row returns `ROW_CHANGED` and writes nothing; double apply writes once; `/mcp` tool list has no change tool and a change tool name on `/mcp` is refused; Gemini loop stops at a change call; formula-looking input reaches Sheets as text
+
+**Exit criteria**
+- Every change tool proposes and applies against the fixture Worker; the re-read matches the proposal
+- No route writes without `/v1/changes/apply`; MCP stays read-only (tests)
+- `pnpm check` passes; Worker deploy and a real-sheet run move to S1
+
+**Result (2026-12-16):** DONE. Change registry in `packages/studio-core/src/changes/tools.ts` (12 tools; each add tool's fields are typed from its entity, the planner checks and converts every value; `choose_tab` and `no_tab` refusals added) and apply helpers in `changes/apply.ts` (proposal schema, same-change check, new-row placement above a totals row, read-back check, Change text). Worker `services/tools/src/changes-route.ts`: `/v1/changes/propose` and `/v1/changes/apply` behind the same Google token check, denylist and tools rate limit; apply refuses a sheet outside the mapping, returns `ROW_CHANGED`, `ALREADY_APPLIED` (proposal id in the Activity sheet), `APPLY_IN_PROGRESS`, `WRITE_NOT_CONFIRMED`, and drops the server copy so the next answer reads the change. Activity sheet has a Change column (header added to older sheets). `/v1/ask` declares the change tools with `CHANGE_RULES`, a proposal ends the loop and the Worker writes the reply ("... Tap Confirm to save."); Live has them locked into the token; Full Jarvis gets none and sends change requests to `/v1/ask` as HANDOFF. Proven by `services/tools/test/changes-route.test.ts` (propose writes nothing; apply writes above the totals row and re-reads; double apply writes once; changed row and edited proposal write nothing; unpicked sheet 403; formula text stored as text; write mismatch reported; next answer sees the change; every change tool 404 on `/v1/tools`), MCP, ask, Live and Jarvis tests, and `packages/studio-core/test/changes-tools.test.ts`; `pnpm check` passes (Worker 257 tests, studio-core 289, Mac 185). Code review: no findings. `/security-review` could not run (no `origin` remote); a manual review against the security checklist added a 30-field cap on value records. Accepted: two Confirm taps landing on two isolates at the same moment could each append a row (M13 disables Confirm while applying). Worker deploy and the real-sheet run are in S1

@@ -101,9 +101,12 @@ function quoteTab(tab: string): string {
   return `'${tab.replace(/'/g, "''")}'`;
 }
 
-/** Each range's rows in request order, with numbers and date serials unformatted so studio-core parses them */
-export async function batchReadRanges(token: string, spreadsheetId: string, ranges: readonly string[]): Promise<Cell[][][]> {
-  const query = new URLSearchParams({ valueRenderOption: "UNFORMATTED_VALUE", dateTimeRenderOption: "SERIAL_NUMBER" });
+/**
+ * Each range's rows in request order, with numbers and date serials unformatted so studio-core parses them. `FORMULA`
+ * shows which cells a formula fills, for change planning
+ */
+export async function batchReadRanges(token: string, spreadsheetId: string, ranges: readonly string[], render: "UNFORMATTED_VALUE" | "FORMULA" = "UNFORMATTED_VALUE"): Promise<Cell[][][]> {
+  const query = new URLSearchParams({ valueRenderOption: render, dateTimeRenderOption: "SERIAL_NUMBER" });
   for (const range of ranges) query.append("ranges", range);
   const url = `${SHEETS}/${encodeURIComponent(spreadsheetId)}/values:batchGet?${query}`;
   const body = await readJson<{ valueRanges?: { values?: Cell[][] }[] }>(await callGoogle({ token, url, notFound: sheetNotAccessible() }));
@@ -149,5 +152,36 @@ export async function createTaggedSpreadsheet(token: string, name: string, role:
 export async function appendRows(token: string, spreadsheetId: string, rows: readonly (readonly string[])[]): Promise<void> {
   const query = new URLSearchParams({ valueInputOption: "RAW", insertDataOption: "INSERT_ROWS" });
   const init = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ values: rows }) };
-  await callGoogle({ token, url: `${SHEETS}/${encodeURIComponent(spreadsheetId)}/values/A:E:append?${query}`, init });
+  await callGoogle({ token, url: `${SHEETS}/${encodeURIComponent(spreadsheetId)}/values/A:F:append?${query}`, init });
+}
+
+/** One range of the first tab (the Activity sheet has only one), as plain values */
+export async function readRange(token: string, spreadsheetId: string, range: string): Promise<Cell[][]> {
+  const [rows = []] = await batchReadRanges(token, spreadsheetId, [range]);
+  return rows;
+}
+
+export function cellRange(tab: string, cell: string): string {
+  return `${quoteTab(tab)}!${cell}`;
+}
+
+/**
+ * USER_ENTERED, as if the owner typed it, so dates and amounts keep the column's number formats. Every text value
+ * arrives from studio-core with a leading apostrophe, so nothing is run as a formula or re-read as a date
+ */
+export async function writeCells(token: string, spreadsheetId: string, cells: readonly { range: string; value: string | number }[]): Promise<void> {
+  const body = { valueInputOption: "USER_ENTERED", data: cells.map(({ range, value }) => ({ range, values: [[value]] })) };
+  const init = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
+  await callGoogle({ token, url: `${SHEETS}/${encodeURIComponent(spreadsheetId)}/values:batchUpdate`, init, notFound: sheetNotAccessible() });
+}
+
+/** Inserts one blank row before `row` (1-based), formatted like the row above, so a totals row moves down */
+export async function insertRow(token: string, spreadsheetId: string, tab: string, row: number): Promise<void> {
+  const url = `${SHEETS}/${encodeURIComponent(spreadsheetId)}?fields=sheets.properties(sheetId,title)`;
+  const info = await readJson<{ sheets?: { properties?: { sheetId?: number; title?: string } }[] }>(await callGoogle({ token, url, notFound: sheetNotAccessible() }));
+  const sheetId = info.sheets?.find((sheet) => sheet.properties?.title === tab)?.properties?.sheetId;
+  if (sheetId === undefined) throw new AppError(409, "SHEET_TAB_MISSING", "That tab is no longer in the sheet. Review it in Settings");
+  const request = { insertDimension: { range: { sheetId, dimension: "ROWS", startIndex: row - 1, endIndex: row }, inheritFromBefore: true } };
+  const init = { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ requests: [request] }) };
+  await callGoogle({ token, url: `${SHEETS}/${encodeURIComponent(spreadsheetId)}:batchUpdate`, init, notFound: sheetNotAccessible() });
 }

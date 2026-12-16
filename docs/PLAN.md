@@ -32,7 +32,7 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 | M11 | Living widget: lens animations, shutter click, corner snap | DONE ([archive](PLAN_ARCHIVE.md#m11---living-widget)) |
 | M12 | Read any sheet: every tab and column, sheet map, general query tool | DONE ([archive](PLAN_ARCHIVE.md#m12---read-any-sheet)) |
 | T8 | Change planning in studio-core: add, edit, cancel proposals in the sheet's own format | DONE ([archive](PLAN_ARCHIVE.md#t8---change-planning-in-studio-core)) |
-| T9 | Changes API: propose and apply, AI wiring for every mode, change log | TODO |
+| T9 | Changes API: propose and apply, AI wiring for every mode, change log | DONE ([archive](PLAN_ARCHIVE.md#t9---changes-api)) |
 | M13 | Confirmation screen: review, confirm, saved, refresh | TODO |
 | D1 | Pilot sheets inspection and mapping specification | PARKED |
 | S1 | Technical spikes: Picker, latency, models, speech, Live token | IN PROGRESS |
@@ -67,32 +67,6 @@ Owner decisions (2026-12-16): Clicksy can add, edit and cancel records in the ow
 
 ---
 
-
-## T9 - Changes API
-
-**Goal:** every AI mode turns "Record ₹20,000 from Priya today" into a proposal the Mac app can show, and the Worker writes it only when the app applies the exact proposal the owner saw
-**Depends on:** T8
-
-**Tasks**
-- [ ] Change tools in their own registry (never added to the read registry or `/mcp`): `addBooking`, `addPayment`, `addClient`, `addEnquiry`, `addEvent`, `addCrewAssignment`, `addTask`, `updateRecord` (entity, who or which, fields), `updateStage` (project stage field), `cancelRecord`, `addRow` and `updateRow` (read-as-written tabs); typed Zod schemas generated from T8
-- [ ] `POST /v1/changes/propose` `{ tool, args }`: reads the sheets, runs T8, returns the proposal; writes nothing
-- [ ] `POST /v1/changes/apply` `{ tool, args, proposal }`: re-reads the target tab, plans again and writes only when the new plan equals the shown proposal (same row, before and after cells), else `ROW_CHANGED` with the fresh proposal; a proposal id already in the Activity sheet returns the first result (`ALREADY_APPLIED`), so a double tap never adds two rows; new rows appended after the last data row (never inside a totals row)
-- [ ] After writing, re-read the row and compare with the proposal; a mismatch returns `WRITE_NOT_CONFIRMED` with what the sheet now holds
-- [ ] Activity sheet: new column Change (action, tab, row, each field before to after), header added to an existing sheet if missing; proposal id in the correlation id column
-- [ ] `/v1/ask`: change tools declared to Gemini; a change tool call ends the loop and returns `{ answer, proposal }`; the system instruction says the owner must confirm on screen, never to say a change is saved, and amounts and dates come only from the owner's words (the model never works out an amount)
-- [ ] Gemini Live: change tool declarations and the same rule locked into the token; a Live change call returns the proposal to the Mac, never applies
-- [ ] Full Jarvis: any change request is handed to `/v1/ask` (same HANDOFF path as M12); the on-device model gets no change tools
-- [ ] Same auth, Google token check, rate limits and denylist as `/v1/tools`; studio identity only from the verified token; apply refuses a proposal whose spreadsheet is not in the account's picked files
-- [ ] Tests: propose writes nothing (Sheets mock asserts no write call); apply with a changed row returns `ROW_CHANGED` and writes nothing; double apply writes once; `/mcp` tool list has no change tool and a change tool name on `/mcp` is refused; Gemini loop stops at a change call; formula-looking input reaches Sheets as text
-
-**Exit criteria**
-- Every change tool proposes and applies against the fixture Worker; the re-read matches the proposal
-- No route writes without `/v1/changes/apply`; MCP stays read-only (tests)
-- `pnpm check` passes; Worker deploy and a real-sheet run move to S1
-
-**Result:** (filled in when DONE)
-
----
 
 ## M13 - Confirmation screen
 

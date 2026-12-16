@@ -1,3 +1,4 @@
+import { CHANGE_TOOLS } from "@clicksy/studio-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ACCESS_TOKEN_HEADER } from "../src/auth";
 import { ACCESS_TOKEN, createFakeGoogle, type FakeGoogle } from "./fake-google";
@@ -39,6 +40,12 @@ describe("POST /v1/jarvis/session", () => {
     expect(body.tools).toHaveLength(19);
     expect(body.generalWords).toEqual(expect.any(Array));
     expect(body.tools?.find((tool) => tool.name === "checkAvailability")?.parameters).toMatchObject({ required: ["date"] });
+  });
+
+  it("gives the on-device model no change tool and hands every change request to Gemini", async () => {
+    const { body } = await post(await signedIn());
+    expect(body.tools?.some((tool) => CHANGE_TOOLS.some((change) => change.name === tool.name))).toBe(false);
+    expect(body.instructions).toContain("add, record, change, move or cancel anything, answer with exactly the word HANDOFF");
   });
 
   it("never calls Gemini, so Full Jarvis has no cloud AI cost", async () => {
