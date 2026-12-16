@@ -3,8 +3,10 @@ import { mappingProfileSchema, type MappingProfile } from "../src/mapping-profil
 import { buildSystemInstruction, fenceSheetData, presentForModel, buildJarvisSession } from "../src/model-view";
 import { buildRawTab, buildSheetMap, detectKind } from "../src/sheet-map";
 import type { Cell } from "../src/sheet";
-import { answerWithTool, buildStudioData, tabsToRead } from "../src/tools/answer";
+import { answerWithTool, buildStudioData, dropEmptyArgs, tabsToRead } from "../src/tools/answer";
+import { queryRowsInput } from "../src/tools/query-rows";
 import { findTool } from "../src/tools/registry";
+import { findGeneralWords, needsGeneralTools } from "../src/question-route";
 
 const HASH = "0".repeat(64);
 const TODAY = "2026-12-16";
@@ -242,10 +244,37 @@ describe("sheet text stays data", () => {
   });
 });
 
+describe("routing a question about the owner's own columns", () => {
+  it("takes words only from columns no named tool reads, from the owner's own headers", async () => {
+    const { tabs } = await buildStudioData(profile(), [], rowsOf, true);
+    const words = findGeneralWords(profile(), tabs);
+    expect(words).toEqual(expect.arrayContaining(["editing", "photo", "expected", "delivery", "album", "work", "state", "couple", "charge"]));
+    // Customer Name and Shoot Date are mapped, so a named tool answers about them
+    expect(words).not.toContain("shoot");
+  });
+
+  it("sends the owner's two questions to the general tools, and money questions to the named ones", async () => {
+    const words = findGeneralWords(profile(), (await buildStudioData(profile(), [], rowsOf, true)).tabs);
+    expect(needsGeneralTools("Give me status of photo editing", words)).toBe(true);
+    expect(needsGeneralTools("what are all the expected delivery date bookings and how many", words)).toBe(true);
+    expect(needsGeneralTools("who owes me money?", words)).toBe(false);
+    expect(needsGeneralTools("shoots tomorrow", words)).toBe(false);
+  });
+});
+
 describe("Full Jarvis", () => {
   it("is not given the general tools, and hands unroutable questions on", () => {
     const session = buildJarvisSession("b".repeat(32), TODAY, "Asia/Kolkata");
     expect(session.tools.map((tool) => tool.name)).not.toContain("queryRows");
+    expect(findTool("getStudioSummary")).toBeNull();
     expect(session.instructions).toContain("HANDOFF");
+  });
+});
+
+describe("dropEmptyArgs", () => {
+  it("lets queryRows accept the nulls and empty strings Gemini Live sends for unused fields", () => {
+    const args = { tab: "Bookings", filters: [{ column: "Status", op: "notEmpty", value: "", values: null }], groupBy: "Photographer", sumColumn: null };
+    expect(queryRowsInput.safeParse(args).success).toBe(false);
+    expect(queryRowsInput.safeParse(dropEmptyArgs(args)).success).toBe(true);
   });
 });

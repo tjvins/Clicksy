@@ -321,31 +321,6 @@ const getDataQualityReport = defineTool({
   },
 });
 
-const getStudioSummary = defineTool({
-  name: "getStudioSummary",
-  description: "Overview only (\"how is the studio doing\"): confirmed shoots in the next 7 days counting today, outstanding and overdue money, open projects, deliveries at risk and quote follow-ups. Never use it for a question about a particular column, status, stage or date; use queryRows for those",
-  input: noInput,
-  entities: [...SCHEDULE, "Payment", "PaymentMilestone", "Project", "Enquiry"],
-  run: (data, _input, { today }) => {
-    const balances = calculateBalances(data, today);
-    const hasProjects = data.projects.length > 0;
-    const hasEnquiries = data.enquiries.length > 0;
-    // null means "no records to count", which is never reported as zero
-    return ok(
-      {
-        kind: "ok",
-        shootsNext7Days: hasSchedule(data) ? listUpcomingEvents(scheduleOf(data), today, addDays(today, 6)).length : null,
-        totalOutstanding: balances.kind === "ok" ? balances.totalOutstanding : null,
-        totalOverdue: balances.kind === "ok" ? balances.totalOverdue : null,
-        openProjects: hasProjects ? listOpenProjects(data.projects).length : null,
-        deliveriesAtRisk: hasProjects ? findDeliveriesAtRisk(data.projects, today).length : null,
-        quoteFollowUps: hasEnquiries ? findQuoteFollowUps(data.enquiries, today).length : null,
-      },
-      balances.kind === "ok" ? balances.warnings : [],
-    );
-  },
-});
-
 const getDailyBriefing = defineTool({
   name: "getDailyBriefing",
   description: "Morning briefing: upcoming shoots (the next 2 dates with a shoot, tentative ones marked), payments due in 7 days, overdue money, deliveries near deadline",
@@ -404,7 +379,6 @@ export const TOOLS: readonly Tool[] = [
   getDailyBriefing,
   draftMessageTool,
   getDataQualityReport,
-  getStudioSummary,
   getSheetMap,
   queryRows,
 ];

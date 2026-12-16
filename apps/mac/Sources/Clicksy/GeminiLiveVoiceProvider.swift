@@ -30,8 +30,6 @@ final class GeminiLiveVoiceProvider: NSObject, VoiceProvider {
     private var isSpeaking = false
     /// Set when the owner stops a reply locally; Gemini's remaining audio for that turn is dropped
     private var isDiscardingReply = false
-    private var idle = EndOfSpeechDetector(silence: 8, noSpeechTimeout: 10)
-    private var idleTimer: Timer?
     /// Bumped when a session closes and on every new connection, so callbacks from an ended session do nothing
     private var session = 0
     /// An idle session is kept this long after the panel closes, so reopening the panel reuses it instead of using another
@@ -52,26 +50,26 @@ final class GeminiLiveVoiceProvider: NSObject, VoiceProvider {
         if AVCaptureDevice.authorizationStatus(for: .audio) != .authorized {
             guard await AVCaptureDevice.requestAccess(for: .audio) else { throw LiveError.microphoneDenied }
         }
-        if socket == nil { try await connectOnce() }
         if engine == nil { try startAudio() }
+        // Listening starts now; speech is held on this Mac until the session is ready, so Talk never waits on the network
         gate.setSending(true)
         isMicrophoneOn = true
-        // Gemini ends each turn itself; this only closes the microphone once the conversation goes quiet (8 s, owner feedback in S1)
-        idle = EndOfSpeechDetector(silence: 8, noSpeechTimeout: 10)
-        idle.started(at: Date())
-        let current = session
-        idleTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true, block: Self.timerBlock { [weak self] in
-            guard let self, current == session, idle.isFinished(at: Date()), !isSpeaking else { return }
-            stopListening()
-        })
+        // Gemini ends each turn itself; the microphone stays open until Stop or the panel closes (owner decision 2026-12-16)
         onEvent?(.listening(true))
+        guard socket == nil else { return }
+        do {
+            try await connectOnce()
+        } catch {
+            gate.setSending(false)
+            isMicrophoneOn = false
+            onEvent?(.listening(false))
+            throw error
+        }
     }
 
     func stopListening() {
         guard isMicrophoneOn else { return }
         isMicrophoneOn = false
-        idleTimer?.invalidate()
-        idleTimer = nil
         gate.setSending(false)
         send(LiveProtocol.audioStreamEnd)
         onEvent?(.listening(false))
@@ -116,8 +114,6 @@ final class GeminiLiveVoiceProvider: NSObject, VoiceProvider {
         synthesizer.stopSpeaking(at: .immediate)
         let wasListening = isMicrophoneOn
         isMicrophoneOn = false
-        idleTimer?.invalidate()
-        idleTimer = nil
         turn = LiveTurn()
         queuedBuffers = 0
         stopAudio()
@@ -220,11 +216,9 @@ final class GeminiLiveVoiceProvider: NSObject, VoiceProvider {
             break
         case .ownerWords(let words):
             if let answered = turn.heardOwner(words) { onEvent?(.exchange(answered)) }
-            idle.heard(turn.question, at: Date())
             onEvent?(.userTranscript(turn.question, isFinal: false))
         case .clicksyWords(let words):
             turn.heardClicksy(words)
-            idle.heard(turn.answer, at: Date())
             onEvent?(.assistantTranscript(turn.answer))
         case .audio(let pcm):
             isTurnComplete = false
@@ -284,11 +278,36 @@ final class GeminiLiveVoiceProvider: NSObject, VoiceProvider {
     }
 
     private func sessionEnded(message: String) {
+        // Google ends sessions on its own (time limit, dropped connection); while the owner is talking, a new one opens
+        // without a word and the microphone keeps listening, its speech held until the new session is ready
+        if isMicrophoneOn { return reconnect(failure: message) }
         // A session opened ahead of Talk that Google closes while unused is not the owner's problem: Talk reconnects
         let wasInUse = socket != nil && (isMicrophoneOn || !isTurnComplete || isSpeaking)
         shutdown()
         closeSession()
         if wasInUse { onEvent?(.failed(message)) }
+    }
+
+    private func reconnect(failure message: String) {
+        player?.stop()
+        queuedBuffers = 0
+        isTurnComplete = true
+        isDiscardingReply = false
+        if isSpeaking { speechEnded() }
+        if let exchange = turn.interrupted() { onEvent?(.exchange(exchange)) }
+        turn = LiveTurn()
+        closeSession()
+        Task {
+            do {
+                try await connectOnce()
+            } catch is CancellationError {
+                // The panel closed or another start replaced this one
+            } catch {
+                shutdown()
+                closeSession()
+                onEvent?(.failed(message))
+            }
+        }
     }
 
     // MARK: Audio
@@ -382,7 +401,7 @@ final class GeminiLiveVoiceProvider: NSObject, VoiceProvider {
             var sum: Float = 0
             for index in 0..<Int(input.frameLength) { sum += voice[index] * voice[index] }
             // Nothing leaves this Mac until Talk opens the gate
-            guard let socket = gate.heard(level: (sum / Float(input.frameLength)).squareRoot()),
+            guard gate.heard(level: (sum / Float(input.frameLength)).squareRoot()),
                   let monoBuffer = AVAudioPCMBuffer(pcmFormat: mono, frameCapacity: input.frameLength) else { return }
             monoBuffer.frameLength = input.frameLength
             monoBuffer.floatChannelData?[0].update(from: voice, count: Int(input.frameLength))
@@ -402,7 +421,7 @@ final class GeminiLiveVoiceProvider: NSObject, VoiceProvider {
                 return buffer
             }
             guard error == nil, output.frameLength > 0, let samples = output.int16ChannelData?[0] else { return }
-            socket.send(.string(LiveProtocol.audio(Data(bytes: samples, count: Int(output.frameLength) * 2)))) { _ in }
+            gate.deliver(LiveProtocol.audio(Data(bytes: samples, count: Int(output.frameLength) * 2)))
         }
     }
 
@@ -449,7 +468,12 @@ private final class MicGate: Sendable {
         var isSending = false
         var socket: URLSessionWebSocketTask?
         var level: Float = 0
+        /// Speech captured after Talk but before the session is ready (connecting or reconnecting), in memory only
+        var pending: [String] = []
     }
+
+    /// About 15 seconds of microphone chunks; older speech is dropped first if a connection takes longer
+    private static let pendingLimit = 450
 
     private let state = OSAllocatedUnfairLock(uncheckedState: State())
 
@@ -458,19 +482,41 @@ private final class MicGate: Sendable {
     func setSending(_ isOn: Bool) {
         state.withLock { current in
             current.isSending = isOn
-            if !isOn { current.level = 0 }
+            if !isOn {
+                current.level = 0
+                current.pending = []
+            }
         }
     }
 
+    /// A ready session first receives the speech held while it connected, in order, so Talk never waits on the network
     func setSocket(_ socket: URLSessionWebSocketTask?) {
-        state.withLockUnchecked { $0.socket = socket }
+        state.withLockUnchecked { current in
+            current.socket = socket
+            guard let socket else { return }
+            current.pending.forEach { socket.send(.string($0)) { _ in } }
+            current.pending = []
+        }
     }
 
-    /// Audio thread: records the level and returns where to send, or nil while Talk is off
-    func heard(level: Float) -> URLSessionWebSocketTask? {
+    /// Audio thread: records the level and says whether Talk is on (audio is prepared only then)
+    func heard(level: Float) -> Bool {
         state.withLockUnchecked { current in
             current.level = current.isSending ? level : 0
-            return current.isSending ? current.socket : nil
+            return current.isSending
+        }
+    }
+
+    /// Audio thread: sends a chunk now, or holds it until the session is ready. Sent under the lock to keep the order
+    func deliver(_ message: String) {
+        state.withLockUnchecked { current in
+            guard current.isSending else { return }
+            guard let socket = current.socket else {
+                current.pending.append(message)
+                if current.pending.count > Self.pendingLimit { current.pending.removeFirst() }
+                return
+            }
+            socket.send(.string(message)) { _ in }
         }
     }
 }

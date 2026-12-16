@@ -134,6 +134,17 @@ export function describeRejectedRows(quality: { name: string; issues: QualityIss
 }
 
 /** A refused tool input in words the model can correct from: field path and problem, never the value */
+/**
+ * AI models fill optional arguments they do not use with null or "" (Gemini Live does), which a strict schema refuses;
+ * absence is what they mean, so those keys are dropped before validation. Only model-written arguments go through this
+ */
+export function dropEmptyArgs(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(dropEmptyArgs);
+  if (value === null || typeof value !== "object") return value;
+  const kept = Object.entries(value).filter(([, item]) => item !== null && item !== "");
+  return Object.fromEntries(kept.map(([key, item]) => [key, dropEmptyArgs(item)]));
+}
+
 export function describeIssues(error: z.ZodError): string {
   return error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`).join("; ").slice(0, 300);
 }

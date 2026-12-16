@@ -81,15 +81,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         voice.speak(BriefingPresenter.present(briefing.result).spokenSummary)
     }
 
-    /// ⌥Space and the widget: open the panel and listen; pressed while Clicksy speaks, it stops speaking first
+    /// ⌥Space and the widget: open the panel, greet the owner and listen; pressed while Clicksy speaks, it stops speaking first
     private func talkByVoice() {
         if voice.isSpeaking { voice.stopSpeaking() }
         if voice.isListening { return voice.toggleListening() }
         Task {
             guard await lock.unlock() else { return }
-            if !talkPanel.isVisible { openTalk() }
+            let isOpening = !talkPanel.isVisible
+            if isOpening { openTalk() }
             guard model.isConnected else { return }
-            voice.startListening()
+            if isOpening { voice.greetThenListen() } else { voice.startListening() }
         }
     }
 

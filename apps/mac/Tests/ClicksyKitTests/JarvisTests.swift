@@ -53,6 +53,15 @@ private func toolReply(_ tool: String, fenced: String = "<sheet-data-n>{}</sheet
         #expect(await runner.runs == 1)
     }
 
+    @Test func sendsAQuestionAboutTheOwnersOwnColumnsToGeminiBeforeTheOnDeviceModel() {
+        let words = ["delivery", "editing", "expected", "photo"]
+        #expect(JarvisRoute.needsGeneralTools("Give me status of photo editing", generalWords: words))
+        #expect(JarvisRoute.needsGeneralTools("What are all the expected delivery date bookings and how many?", generalWords: words))
+        #expect(JarvisRoute.needsGeneralTools("Which deliveries are late?", generalWords: words))
+        #expect(!JarvisRoute.needsGeneralTools("Who owes me money?", generalWords: words))
+        #expect(!JarvisRoute.needsGeneralTools("Shoots tomorrow", generalWords: words))
+    }
+
     @Test func handsOnlyTheBareHandoffWordToGemini() {
         #expect(JarvisPrompt.isHandoff("HANDOFF"))
         #expect(JarvisPrompt.isHandoff(" Handoff.\n"))
@@ -93,7 +102,7 @@ private func toolReply(_ tool: String, fenced: String = "<sheet-data-n>{}</sheet
     @Test func decodesTheSessionFromTheWorker() async throws {
         let account = try await connectedAccount()
         let network = StubNetwork { _, _ in
-            (200, json(["instructions": "You are Clicksy", "nonce": String(repeating: "b", count: 32),
+            (200, json(["instructions": "You are Clicksy", "nonce": String(repeating: "b", count: 32), "generalWords": ["editing"],
                         "tools": [["name": "checkAvailability", "description": "Is a date free", "parameters": ["type": "object", "required": ["date"]]]]]))
         }
         let session = try await ToolsClient(baseURL: testConfig.toolsURL, account: account, session: network.session).jarvisSession()

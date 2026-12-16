@@ -1,4 +1,4 @@
-import { answerWithTool, describeIssues, fenceSheetData, findTool, presentForModel, todayInTimeZone, type Tool } from "@clicksy/studio-core";
+import { answerWithTool, describeIssues, dropEmptyArgs, fenceSheetData, findTool, presentForModel, todayInTimeZone, type Tool } from "@clicksy/studio-core";
 import { Hono, type Context } from "hono";
 import { scheduleActivity } from "./activity";
 import type { AppEnv } from "./env";
@@ -30,7 +30,9 @@ toolsRoute.post("/:name", async (c) => {
     return c.json(buildErrorBody("TOOL_NOT_FOUND", "No such tool", c.get("correlationId")), 404);
   }
   try {
-    const input = tool.input.safeParse(await readBody(c));
+    const body = await readBody(c);
+    // A nonce means the arguments were written by a model (Gemini Live or Full Jarvis), as in /v1/ask
+    const input = tool.input.safeParse(liveNonce === undefined ? body : dropEmptyArgs(body));
     if (!input.success) throw new AppError(400, "INVALID_INPUT", describeIssues(input.error));
     const isReload = c.req.header("Cache-Control")?.toLowerCase().includes("no-cache") ?? false;
     const response = await runStudioTool(c.get("googleAccessToken"), tool, input.data, { correlationId: c.get("correlationId"), isReload });

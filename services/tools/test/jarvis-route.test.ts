@@ -22,7 +22,7 @@ afterEach(() => {
 async function post(headers: Record<string, string>) {
   const ctx = { waitUntil: () => undefined, passThroughOnException: () => undefined, props: {} };
   const res = await app.request("/v1/jarvis/session", { method: "POST", headers }, buildEnv({ GEMINI_API_KEY: "test-gemini-key" }), ctx as never);
-  return { status: res.status, body: (await res.json()) as { instructions?: string; nonce?: string; tools?: { name: string; parameters: unknown }[]; error?: { code: string } } };
+  return { status: res.status, body: (await res.json()) as { instructions?: string; nonce?: string; tools?: { name: string; parameters: unknown }[]; generalWords?: string[]; error?: { code: string } } };
 }
 
 async function signedIn() {
@@ -30,13 +30,14 @@ async function signedIn() {
 }
 
 describe("POST /v1/jarvis/session", () => {
-  it("gives the on-device model the Clicksy rules, a fence nonce and the 20 read-only tools", async () => {
+  it("gives the on-device model the Clicksy rules, a fence nonce, the 19 named tools and the owner's general column words", async () => {
     const { status, body } = await post(await signedIn());
     expect(status).toBe(200);
     expect(body.nonce).toMatch(/^[0-9a-f]{32}$/);
     expect(body.instructions).toContain("Today is 2026-03-01 in Asia/Kolkata");
     expect(body.instructions).toContain(`<sheet-data-${String(body.nonce)}>`);
-    expect(body.tools).toHaveLength(20);
+    expect(body.tools).toHaveLength(19);
+    expect(body.generalWords).toEqual(expect.any(Array));
     expect(body.tools?.find((tool) => tool.name === "checkAvailability")?.parameters).toMatchObject({ required: ["date"] });
   });
 

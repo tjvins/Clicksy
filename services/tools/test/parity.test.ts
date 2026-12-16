@@ -20,7 +20,7 @@ const NOW = "2026-03-01T04:30:00.000Z";
 const NONCE = "0123456789abcdef0123456789abcdef";
 export const PARITY_CASES_FILE = new URL("../../../apps/mac/build/parity-cases.json", import.meta.url).pathname;
 
-type Core = { readPlan(text: string): string; loadCopy(text: string): string; runTool(text: string): Promise<string>; jarvisSession(text: string): string };
+type Core = { readPlan(text: string): string; loadCopy(text: string): string; runTool(text: string): Promise<string>; jarvisSession(text: string): Promise<string> };
 type Reply = { ok: boolean; value?: Record<string, unknown>; code?: string };
 
 const CASES: { name: string; input: Record<string, unknown> }[] = [];
@@ -120,7 +120,7 @@ describe("studio-core bundle for the Mac", () => {
     const init = { method: "POST", headers: { Authorization: `Bearer ${await signIdToken()}`, [ACCESS_TOKEN_HEADER]: ACCESS_TOKEN }, body: "{}" };
     const res = await app.request("/v1/jarvis/session", init, buildEnv(), { waitUntil: () => undefined, passThroughOnException: () => undefined, props: {} } as never);
     const worker = (await res.json()) as { nonce: string };
-    const mac = JSON.parse(core.jarvisSession(JSON.stringify({ now: NOW, nonce: worker.nonce }))) as Reply;
+    const mac = JSON.parse(await core.jarvisSession(JSON.stringify({ now: NOW, nonce: worker.nonce }))) as Reply;
     expect(JSON.stringify(mac.value)).toBe(JSON.stringify(worker));
   });
 

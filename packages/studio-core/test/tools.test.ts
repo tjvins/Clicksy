@@ -67,9 +67,9 @@ function run(name: string, input: unknown = {}, data = studio()) {
 }
 
 describe("tool registry", () => {
-  it("lists all 22 read-only tools with unique names", () => {
-    expect(new Set(TOOLS.map((tool) => tool.name)).size).toBe(22);
-    expect(TOOLS).toHaveLength(22);
+  it("lists all 21 read-only tools with unique names", () => {
+    expect(new Set(TOOLS.map((tool) => tool.name)).size).toBe(21);
+    expect(TOOLS).toHaveLength(21);
   });
 
   it("rejects unknown input fields so an AI cannot smuggle a studio id", () => {
@@ -194,12 +194,6 @@ describe("pipeline, enquiries and summary", () => {
   it("lists due follow-ups and enquiries without a quote", () => {
     expect(run("getQuoteFollowups").result).toMatchObject({ followUps: [{ name: "Kavya" }] });
     expect(run("getEnquiries", { eventDate: "2026-05-01" }).result).toMatchObject({ withoutQuote: [{ name: "Anil" }] });
-  });
-
-  it("reports null, not zero, for sections with no records", () => {
-    const data = studio();
-    data.enquiries.length = 0;
-    expect(run("getStudioSummary", {}, data).result).toMatchObject({ quoteFollowUps: null, totalOverdue: 10_00_000, shootsNext7Days: 2 });
   });
 });
 

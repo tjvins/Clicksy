@@ -9,6 +9,32 @@ public struct JarvisSession: Decodable, Sendable, Equatable {
     public let instructions: String
     public let nonce: String
     public let tools: [JarvisToolSpec]
+    /// Header words of the owner's columns no named tool reads (studio-core `findGeneralWords`)
+    public let generalWords: [String]
+}
+
+/// Sends a question that names one of the owner's own columns (a "Photo Editing Status" or "Expected Delivery" no named
+/// tool reads) to Gemini before the on-device model runs: left to itself the small model picked an unrelated tool and
+/// answered "status of photo editing" with the outstanding total (2026-12-16). Matches as studio-core `needsGeneralTools`
+public enum JarvisRoute {
+    public static func needsGeneralTools(_ question: String, generalWords: [String]) -> Bool {
+        let asked = Set(normalise(question).split(separator: " ").map { stem(String($0)) })
+        return generalWords.contains { asked.contains(stem($0)) }
+    }
+
+    static func normalise(_ text: String) -> String {
+        text.lowercased().unicodeScalars.map { CharacterSet.letters.contains($0) || CharacterSet.decimalDigits.contains($0) ? String($0) : " " }
+            .joined().split(separator: " ").joined(separator: " ")
+    }
+
+    /// "editing", "edited", "edits" and "edit" read as one word, as do "delivery" and "deliveries"
+    static func stem(_ word: String) -> String {
+        if word.hasSuffix("ies"), word.count - 3 >= 3 { return String(word.dropLast(3)) + "y" }
+        for ending in ["ing", "ed", "es", "s"] where word.hasSuffix(ending) && word.count - ending.count >= 4 {
+            return String(word.dropLast(ending.count))
+        }
+        return word
+    }
 }
 
 public struct JarvisToolSpec: Decodable, Sendable, Equatable {
@@ -332,6 +358,10 @@ public struct JarvisAssistant: Sendable {
     public func answer(question: String, turns: [AskTurn], prepared: JarvisPreparation? = nil) async throws -> AskResponse {
         let started = Date()
         let ready = if let prepared, prepared.isUsable(at: started) { prepared } else { try await prepare() }
+        if JarvisRoute.needsGeneralTools(question, generalWords: ready.session.generalWords) {
+            timingLog.info("jarvis sent a question about the owner's own columns to Gemini")
+            return try await tools.ask(question: question, turns: turns)
+        }
         let runner = ready.runner
         var text: String
         do {

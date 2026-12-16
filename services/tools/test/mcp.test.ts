@@ -159,7 +159,7 @@ describe("MCP connector", () => {
     expect(stored).not.toContain("112233445566778899000");
   });
 
-  it("lists the 20 read-only tools and no write tool", async () => {
+  it("lists the 21 read-only tools and no write tool", async () => {
     const { access_token: token } = await connect();
     const { result } = await rpc(token, "tools/list");
     const tools = (result?.tools ?? []) as { name: string; annotations: { readOnlyHint: boolean } }[];

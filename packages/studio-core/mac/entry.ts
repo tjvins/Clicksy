@@ -5,6 +5,7 @@ import {
   buildStudioData,
   describeIssues,
   fenceSheetData,
+  findGeneralWords,
   findTool,
   mappingProfileSchema,
   presentForModel,
@@ -93,12 +94,13 @@ async function runTool(text: string): Promise<string> {
   }
 }
 
-function jarvisSession(text: string): string {
+async function jarvisSession(text: string): Promise<string> {
   const request = JSON.parse(text) as { now: string; nonce: string };
   if (!copy) return fail("NO_COPY", "There is no studio copy on this Mac yet");
   if (!NONCE.test(request.nonce)) return fail("INVALID_INPUT", "Session id is not valid");
-  const { timezone } = copy.profile;
-  return succeed(buildJarvisSession(request.nonce, todayInTimeZone(timezone, new Date(request.now)), timezone));
+  const { profile, rows } = copy;
+  const data = await buildStudioData(profile, [], (tab) => rows.get(`${tab.spreadsheetId}|${tab.tab}`) ?? null, true);
+  return succeed(buildJarvisSession(request.nonce, todayInTimeZone(profile.timezone, new Date(request.now)), profile.timezone, findGeneralWords(profile, data.tabs)));
 }
 
 (globalThis as Record<string, unknown>).ClicksyCore = { readPlan, loadCopy, runTool, jarvisSession };

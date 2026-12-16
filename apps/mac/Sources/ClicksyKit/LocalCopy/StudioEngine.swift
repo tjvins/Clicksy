@@ -106,7 +106,7 @@ public actor StudioEngine {
 
     public func jarvisSession(now: Date, nonce: String) throws -> JarvisSession {
         let request = try String(decoding: JSONEncoder().encode(["now": Self.iso(now), "nonce": nonce]), as: UTF8.self)
-        return try decode(try call("jarvisSession", request))
+        return try decode(try settle(try call("jarvisSession", request)))
     }
 
     private struct RunRequest: Encodable {

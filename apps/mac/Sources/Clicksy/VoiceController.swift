@@ -42,6 +42,7 @@ final class VoiceController {
     }
 
     private let providers: [VoiceMode: VoiceProvider]
+    private let greeting = Greeting()
     private var provider: VoiceProvider { providers[mode]! }
     private let talk: TalkModel
     /// Answers are spoken only for questions asked by voice; typed questions get text only
@@ -71,6 +72,7 @@ final class VoiceController {
     var inputLevel: Float { provider.inputLevel }
 
     func toggleListening() {
+        if isSpeaking, liveReply == Greeting.text { return stopGreeting() }
         if isListening { return provider.stopListening() }
         startListening()
     }
@@ -94,7 +96,35 @@ final class VoiceController {
         }
     }
 
+    /// The panel was just opened by the widget or ⌥Space: Clicksy greets the owner (shown as text too), then listens
+    func greetThenListen() {
+        guard isPanelOpen, !talk.isBusy else { return }
+        stopSpeaking()
+        liveReply = Greeting.text
+        isSpeaking = true
+        talk.status = .speaking
+        greeting.say { [weak self] in
+            guard let self else { return }
+            endGreeting()
+            isInConversation = true
+            startListening()
+        }
+    }
+
+    private func stopGreeting() {
+        greeting.stop()
+        endGreeting()
+    }
+
+    private func endGreeting() {
+        guard liveReply == Greeting.text else { return }
+        liveReply = ""
+        isSpeaking = false
+        if talk.status == .speaking { talk.status = .idle }
+    }
+
     func stopSpeaking() {
+        stopGreeting()
         provider.interrupt()
     }
 
@@ -118,6 +148,7 @@ final class VoiceController {
 
     /// The talk panel closed: the microphone must be off, and an answer still on its way is not spoken
     func shutdown() {
+        stopGreeting()
         isPanelOpen = false
         lastQuestionWasSpoken = false
         isInConversation = false
@@ -137,9 +168,9 @@ final class VoiceController {
         case .userTranscript(let text, let isFinal):
             liveTranscript = isFinal ? "" : text
             guard isFinal else { return }
-            // Nothing heard before the no-speech timeout, or only "thank you" or "bye": the conversation ends here
-            isInConversation = !text.isEmpty && SmallTalk.classify(text) == nil
-            guard !text.isEmpty else { return }
+            // Only "thank you" or "bye" ends the conversation; silence keeps listening until the panel closes (owner decision 2026-12-16)
+            isInConversation = SmallTalk.classify(text) == nil
+            guard !text.isEmpty else { return continueConversation() }
             lastQuestionWasSpoken = true
             Task {
                 await talk.ask(text)

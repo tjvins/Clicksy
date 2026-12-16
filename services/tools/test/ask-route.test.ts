@@ -80,15 +80,26 @@ describe("POST /v1/ask", () => {
     const system = google.geminiRequests[0]?.systemInstruction.parts[0]?.text ?? "";
     const nonce = /<sheet-data-([0-9a-f]{32})>/.exec(system)?.[1];
     expect(system).toMatch(new RegExp(`<sheet-data-${nonce}>\\n\\[\\{"tab":"Clients"[\\s\\S]*"header":"Editing","kind":"text"`));
-    expect(system).toContain("Never answer such a question with getStudioSummary");
+    expect(system).toContain("Never answer such a question with money figures nobody asked for");
     expect(body.cards).toMatchObject([{ tool: "queryRows", result: { matchedCount: 1, groups: [{ value: "In progress", count: 1 }] }, source: [{ tab: "Projects" }] }]);
+  });
+
+  it("gives only the general tools for a question naming a column no named tool reads", async () => {
+    google.tabs.set("Projects", [["Client", "Booking ID", "Backup", "Editing", "Promised Date", "Album Status"], ["Meera Iyer", "BK-1", "Done", "In progress", "04/03/2026", "Printing"]]);
+    google.gemini = [replyText("done"), replyText("done")];
+    await ask({ question: "Give me the album status of every job" });
+    const declared = (index: number) => (google.geminiRequests[index]?.tools[0] as { functionDeclarations: { name: string }[] }).functionDeclarations.map((tool) => tool.name);
+    expect(declared(0)).toEqual(["getSheetMap", "queryRows"]);
+    // Editing is a mapped column, so a question about it keeps every tool
+    await ask({ question: "What is the status of editing?" });
+    expect(declared(1)).toHaveLength(21);
   });
 
   it("declares every registry tool to the model, with no studio field to fill", async () => {
     google.gemini = [replyText("Hello")];
     await ask({ question: "Hi" });
     const declarations = (google.geminiRequests[0]?.tools[0] as { functionDeclarations: { name: string; parametersJsonSchema: object }[] }).functionDeclarations;
-    expect(declarations).toHaveLength(22);
+    expect(declarations).toHaveLength(21);
     const fields = declarations.flatMap((declaration) => Object.keys((declaration.parametersJsonSchema as { properties: object }).properties));
     expect(fields.filter((field) => /studio|account|token/i.test(field))).toEqual([]);
   });

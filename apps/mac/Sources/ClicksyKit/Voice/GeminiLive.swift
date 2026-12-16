@@ -56,7 +56,7 @@ public enum LiveProtocol {
     public static let outputSampleRate = 24_000.0
 
     public static func url(token: String) -> URL {
-        var components = URLComponents(string: "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1alpha.GenerativeService.BidiGenerateContentConstrained")!
+        var components = URLComponents(string: "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained")!
         components.queryItems = [URLQueryItem(name: "access_token", value: token)]
         return components.url!
     }
@@ -89,7 +89,11 @@ public enum LiveProtocol {
     }
 
     public static func modelResponse(for error: Error) -> JSONValue {
-        .object(["error": .string("The tool failed: \(String(describing: error).prefix(300)). Tell the owner briefly; do not guess the answer.")])
+        // Arguments the service refused are the model's to correct, as /v1/ask lets Gemini do for typed questions
+        if let refusal = error as? ToolsError, case .service(_, let code, let message, _) = refusal, ["INVALID_INPUT", "TOOL_NOT_FOUND"].contains(code) {
+            return .object(["error": .string("Invalid input: \(message.prefix(300)). Fix the arguments, using the exact tab and column names from the sheet map, and call the tool again.")])
+        }
+        return .object(["error": .string("The tool failed: \(String(describing: error).prefix(300)). Tell the owner briefly; do not guess the answer.")])
     }
 
     public static func parse(_ text: String) -> [LiveServerEvent] {

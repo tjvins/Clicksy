@@ -77,7 +77,7 @@ public enum CardPresenter {
             "getOverduePayments": "Overdue payments", "getMilestonesDue": "Payments due", "getMonthlyCollections": "Collections",
             "getDeliveryPipeline": "Delivery pipeline", "getPendingDeliveries": "Pending deliveries", "getEnquiries": "Enquiries",
             "getQuoteFollowups": "Quote follow-ups", "getDailyBriefing": "Briefing", "draftMessage": "Message draft",
-            "getDataQualityReport": "Data quality", "getStudioSummary": "Studio summary",
+            "getDataQualityReport": "Data quality",
         ]
         return titles[tool] ?? tool
     }

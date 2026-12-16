@@ -1,14 +1,17 @@
 import {
   answerWithTool,
   buildSheetMap,
+  findGeneralWords,
   buildSystemInstruction,
   ENTITY_NAMES,
   fenceSheetData,
   findTool,
+  needsGeneralTools,
   presentForModel,
   todayInTimeZone,
   TOOL_DECLARATIONS,
   type StudioData,
+  dropEmptyArgs,
   type ToolAnswer,
   type ToolContext,
 } from "@clicksy/studio-core";
@@ -19,6 +22,8 @@ import { AppError } from "./errors";
 import { generateContent, type GeminiContent, type GeminiPart } from "./gemini";
 import { loadStudioData, readMappingProfile } from "./studio-data";
 import { logToolCall } from "./tools-route";
+
+const GENERAL_TOOL_NAMES = new Set(["getSheetMap", "queryRows"]);
 
 /** Model turns per question; a question needing more tool rounds than this is answered with AI_NO_ANSWER */
 const MAX_ROUNDS = 6;
@@ -48,6 +53,10 @@ askRoute.post("/", async (c) => {
   const data = await loadStudioData(token, profile, ENTITY_NAMES, undefined, true);
   const session = new AskSession(c, { today: todayInTimeZone(profile.timezone, syncedAt) }, data);
   const system = buildSystemInstruction(session.nonce, session.ctx.today, profile.timezone, buildSheetMap(data.tabs));
+  // A question naming one of the owner's own columns that no named tool reads can only be answered from the rows, so
+  // the model is given only the general tools: it cannot reach for an unrelated named tool (M12, seen 2026-12-16)
+  const isGeneral = needsGeneralTools(input.data.question, findGeneralWords(profile, data.tabs));
+  const tools = isGeneral ? TOOL_DECLARATIONS.filter((tool) => GENERAL_TOOL_NAMES.has(tool.name)) : TOOL_DECLARATIONS;
   const contents: GeminiContent[] = [
     ...input.data.turns.map((turn): GeminiContent => ({ role: turn.role === "user" ? "user" : "model", parts: [{ text: turn.text }] })),
     { role: "user", parts: [{ text: input.data.question }] },
@@ -56,7 +65,7 @@ askRoute.post("/", async (c) => {
   // One deadline for the whole answer, inside the Mac app's 30 s wait
   const signal = AbortSignal.timeout(ASK_DEADLINE_MS);
   for (let round = 0; round < MAX_ROUNDS; round += 1) {
-    const reply = await generateContent(apiKey, { system, contents, tools: TOOL_DECLARATIONS, signal });
+    const reply = await generateContent(apiKey, { system, contents, tools, signal });
     contents.push(reply);
     const calls = reply.parts.flatMap((part) => ("functionCall" in part ? [part.functionCall] : []));
     if (calls.length === 0) return c.json(session.buildResponse(readText(reply.parts), syncedAt));
@@ -94,7 +103,7 @@ class AskSession {
       logToolCall(this.c, "(unknown tool)", null, new AppError(404, "TOOL_NOT_FOUND", "No such tool"));
       return { error: "No such tool. Use only the declared tools." };
     }
-    const input = tool.input.safeParse(args);
+    const input = tool.input.safeParse(dropEmptyArgs(args));
     if (!input.success) {
       logToolCall(this.c, tool.name, null, new AppError(400, "INVALID_INPUT", "Invalid tool input"));
       return { error: `Invalid input: ${input.error.issues.map((issue) => `${issue.path.join(".") || "input"} ${issue.message}`).join("; ").slice(0, 300)}` };

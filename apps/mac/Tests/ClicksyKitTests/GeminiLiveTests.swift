@@ -76,6 +76,14 @@ private let reply = ToolResponse(
         #expect(LiveProtocol.modelResponse(for: withoutModelView)["error"] != nil)
         #expect(LiveProtocol.modelResponse(for: ToolsError.offline)["error"]?.string?.contains("do not guess") == true)
     }
+
+    @Test func asksTheModelToFixArgumentsTheServiceRefused() {
+        let refusal = ToolsError.service(status: 400, code: "INVALID_INPUT", message: "filters.0.value: Too small", correlationId: "c1")
+        let text = LiveProtocol.modelResponse(for: refusal)["error"]?.string ?? ""
+        #expect(text.contains("filters.0.value: Too small"))
+        #expect(text.contains("call the tool again"))
+        #expect(!text.contains("do not guess"))
+    }
 }
 
 @Suite struct LiveTurnTests {
