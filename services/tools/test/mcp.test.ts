@@ -1,0 +1,268 @@
+import { TOOLS } from "@clicksy/studio-core";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { presentForModel } from "../src/ask-prompt";
+import { ACCESS_TOKEN_HEADER } from "../src/auth";
+import type { Env } from "../src/env";
+import { ACCESS_TOKEN, createFakeGoogle, type FakeGoogle } from "./fake-google";
+import { app, buildEnv, signIdToken, WEB_CLIENT_ID, worker } from "./helpers";
+
+const ORIGIN = "https://tools.clicksy.test";
+const CLAUDE_REDIRECT = "https://claude.ai/api/mcp/auth_callback";
+const NOW = new Date("2026-03-01T04:30:00Z");
+const VERIFIER = "clicksy-test-verifier-0123456789abcdefghijklmnopqrstuv";
+
+let google: FakeGoogle;
+let env: Env;
+let googleTokenCalls: URLSearchParams[];
+const ctx = { waitUntil: () => undefined, passThroughOnException: () => undefined, props: {} };
+
+beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(NOW);
+  vi.spyOn(console, "log").mockImplementation(() => {});
+  google = await createFakeGoogle();
+  googleTokenCalls = [];
+  env = buildEnv();
+  // Requests through the full Worker get the provider's real helpers
+  delete (env as Partial<Env>).OAUTH_PROVIDER;
+  vi.stubGlobal("fetch", async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    if (url.hostname !== "oauth2.googleapis.com" || url.pathname !== "/token") return google.fetch(input, init);
+    const fields = new URLSearchParams(String(init?.body));
+    googleTokenCalls.push(fields);
+    if (fields.get("client_secret") !== "test-web-client-secret") return Response.json({ error: "invalid_client" }, { status: 401 });
+    const idToken = await signIdToken({ aud: WEB_CLIENT_ID });
+    const scope = "openid email https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.appdata";
+    return Response.json({ access_token: ACCESS_TOKEN, expires_in: 3599, refresh_token: "1//google-refresh", id_token: idToken, scope });
+  });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+async function send(path: string, init: RequestInit = {}) {
+  return worker.fetch(new Request(`${ORIGIN}${path}`, init), env, ctx as never);
+}
+
+function cookiesFrom(res: Response, jar: Map<string, string>) {
+  for (const line of res.headers.getSetCookie()) {
+    const [pair] = line.split(";");
+    const [name, ...value] = (pair ?? "").split("=");
+    if (name) jar.set(name.trim(), value.join("="));
+  }
+  return [...jar].map(([name, value]) => `${name}=${value}`).join("; ");
+}
+
+async function challengeFor(verifier: string) {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+  return btoa(String.fromCharCode(...digest)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+/** Claude's side up to Google: register, open consent, allow */
+async function startSignIn(clientName = "Claude") {
+  const registered = await send("/register", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ client_name: clientName, redirect_uris: [CLAUDE_REDIRECT], token_endpoint_auth_method: "none" }),
+  });
+  expect(registered.status).toBe(201);
+  const { client_id: clientId } = (await registered.json()) as { client_id: string };
+  const jar = new Map<string, string>();
+  const query = new URLSearchParams({
+    response_type: "code",
+    client_id: clientId,
+    redirect_uri: CLAUDE_REDIRECT,
+    state: "claude-state",
+    scope: "clicksy:read",
+    code_challenge: await challengeFor(VERIFIER),
+    code_challenge_method: "S256",
+    resource: `${ORIGIN}/mcp`,
+  });
+  const consent = await send(`/authorize?${query}`);
+  expect(consent.status).toBe(200);
+  const html = await consent.text();
+  const handle = /name="handle" value="([^"]+)"/.exec(html)?.[1] ?? "";
+  const allowed = await send("/authorize", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded", Cookie: cookiesFrom(consent, jar) },
+    body: new URLSearchParams({ handle, action: "allow" }),
+  });
+  expect(allowed.status).toBe(302);
+  const toGoogle = new URL(allowed.headers.get("Location") ?? "");
+  expect(toGoogle.hostname).toBe("accounts.google.com");
+  return { clientId, html, handle, jar, consent, allowed, toGoogle };
+}
+
+/** The whole connection: sign-in, Google callback, code for Clicksy tokens */
+async function connect(clientName = "Claude") {
+  const { clientId, html, jar, allowed, toGoogle } = await startSignIn(clientName);
+  const back = await send(`/callback?${new URLSearchParams({ code: "google-code", state: toGoogle.searchParams.get("state") ?? "" })}`, {
+    headers: { Cookie: cookiesFrom(allowed, jar) },
+  });
+  expect(back.status).toBe(302);
+  const toClaude = new URL(back.headers.get("Location") ?? "");
+  expect(toClaude.searchParams.get("state")).toBe("claude-state");
+  const tokens = await send("/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "authorization_code",
+      code: toClaude.searchParams.get("code") ?? "",
+      redirect_uri: CLAUDE_REDIRECT,
+      client_id: clientId,
+      code_verifier: VERIFIER,
+      resource: `${ORIGIN}/mcp`,
+    }),
+  });
+  expect(tokens.status).toBe(200);
+  return { html, clientId, ...((await tokens.json()) as { access_token: string; refresh_token: string }) };
+}
+
+async function rpc(token: string, method: string, params: Record<string, unknown> = {}) {
+  const res = await send("/mcp", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "application/json, text/event-stream", "MCP-Protocol-Version": "2025-06-18" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+  });
+  const body = res.status === 200 ? ((await res.json()) as { result?: Record<string, unknown>; error?: { message: string } }) : null;
+  return { status: res.status, result: body?.result, headers: res.headers };
+}
+
+async function signOutEverywhereFromMac() {
+  const idToken = await signIdToken({ iat: Math.floor(Date.now() / 1000) - 30 });
+  const res = await send("/v1/account/sign-out-everywhere", { method: "POST", headers: { Authorization: `Bearer ${idToken}`, [ACCESS_TOKEN_HEADER]: ACCESS_TOKEN } });
+  expect(res.status).toBe(200);
+}
+
+describe("MCP connector", () => {
+  it("shows the AI app's name on the consent page and signs in through Google with PKCE and offline access", async () => {
+    const { html } = await connect();
+    expect(html).toContain("Let Claude use Clicksy?");
+    expect(googleTokenCalls[0]?.get("grant_type")).toBe("authorization_code");
+    expect(googleTokenCalls[0]?.get("code_verifier")).toBeTruthy();
+  });
+
+  it("keeps the Google tokens out of KV in readable form", async () => {
+    await connect();
+    const stored = [...(env.OAUTH_KV as unknown as { store: Map<string, string> }).store.values()].join("\n");
+    expect(stored).not.toContain(ACCESS_TOKEN);
+    expect(stored).not.toContain("1//google-refresh");
+    expect(stored).not.toContain("112233445566778899000");
+  });
+
+  it("lists the 20 read-only tools and no write tool", async () => {
+    const { access_token: token } = await connect();
+    const { result } = await rpc(token, "tools/list");
+    const tools = (result?.tools ?? []) as { name: string; annotations: { readOnlyHint: boolean } }[];
+    expect(tools.map((tool) => tool.name).sort()).toEqual(TOOLS.map((tool) => tool.name).sort());
+    expect(tools.every((tool) => tool.annotations.readOnlyHint)).toBe(true);
+    expect(tools.some((tool) => /^(record|update|create|delete|mark)/i.test(tool.name))).toBe(false);
+  });
+
+  it("tells the AI app how to use the figures when it connects", async () => {
+    const { access_token: token } = await connect();
+    const { result } = await rpc(token, "initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "claude", version: "1" } });
+    expect(String(result?.instructions)).toContain("Never add, subtract or total amounts yourself");
+  });
+
+  it("answers overdue payments with the same figures as the Mac app, fenced as data", async () => {
+    const { access_token: token } = await connect();
+    const { result } = await rpc(token, "tools/call", { name: "getOverduePayments", arguments: {} });
+    const text = String((result?.content as { text: string }[])[0]?.text);
+    const fenced = /^<sheet-data-([0-9a-f]{32})>\n([\s\S]*)\n<\/sheet-data-\1>$/.exec(text);
+    expect(fenced).not.toBeNull();
+    const mac = await send("/v1/tools/getOverduePayments", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${await signIdToken()}`, [ACCESS_TOKEN_HEADER]: ACCESS_TOKEN },
+    });
+    const macBody = (await mac.json()) as { result: unknown };
+    expect(JSON.parse(fenced?.[2] ?? "{}").result).toEqual(presentForModel(macBody.result));
+  });
+
+  it("names the AI app in the activity log", async () => {
+    const { access_token: token } = await connect("ChatGPT");
+    await rpc(token, "tools/call", { name: "getPendingPayments", arguments: {} });
+    await vi.waitFor(() => expect(google.appended.some((row) => row[1] === "ChatGPT" && row[2] === "getPendingPayments")).toBe(true));
+  });
+
+  it("refuses a call without a Clicksy token", async () => {
+    const res = await send("/mcp", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    expect(res.status).toBe(401);
+  });
+
+  it("refuses the grant with 401 after Sign out everywhere, and its refresh token too", async () => {
+    const { access_token: token, refresh_token: refresh, clientId } = await connect();
+    vi.setSystemTime(new Date(NOW.getTime() + 60_000));
+    await signOutEverywhereFromMac();
+    expect((await rpc(token, "tools/list")).status).toBe(401);
+    const keys = [...(env.OAUTH_KV as unknown as { store: Map<string, string> }).store.keys()];
+    expect(keys.filter((key) => key.startsWith("grant:"))).toEqual([]);
+    const refreshed = await send("/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: refresh, client_id: clientId }),
+    });
+    expect(refreshed.status).toBe(400);
+  });
+
+  it("refuses a grant issued before the sign-out cutoff even if it was not deleted", async () => {
+    const { access_token: token } = await connect();
+    vi.setSystemTime(new Date(NOW.getTime() + 60_000));
+    // Straight to the app with the stand-in helpers: only the cutoff is recorded, the grant stays in KV
+    const idToken = await signIdToken({ iat: Math.floor(Date.now() / 1000) - 30 });
+    await app.request("/v1/account/sign-out-everywhere", { method: "POST", headers: { Authorization: `Bearer ${idToken}`, [ACCESS_TOKEN_HEADER]: ACCESS_TOKEN } }, buildEnv({ OAUTH_KV: env.OAUTH_KV }), ctx as never);
+    const { status, headers } = await rpc(token, "tools/list");
+    expect(status).toBe(401);
+    expect(headers.get("WWW-Authenticate")).toContain("signed out everywhere");
+  });
+
+  it("refuses a suspended account at /mcp and on refresh", async () => {
+    const { access_token: token, refresh_token: refresh, clientId } = await connect();
+    env = { ...env, DENYLISTED_ACCOUNTS: "112233445566778899000" };
+    expect((await rpc(token, "tools/list")).status).toBe(403);
+    const refreshed = await send("/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: refresh, client_id: clientId }),
+    });
+    expect(refreshed.status).toBe(400);
+  });
+
+  it("tells the AI app when the owner cancels at Google", async () => {
+    const { toGoogle, jar, allowed } = await startSignIn();
+    const back = await send(`/callback?${new URLSearchParams({ error: "access_denied", state: toGoogle.searchParams.get("state") ?? "" })}`, {
+      headers: { Cookie: cookiesFrom(allowed, jar) },
+    });
+    expect(back.status).toBe(302);
+    const toClaude = new URL(back.headers.get("Location") ?? "");
+    expect(`${toClaude.origin}${toClaude.pathname}`).toBe(CLAUDE_REDIRECT);
+    expect(toClaude.searchParams.get("error")).toBe("access_denied");
+  });
+
+  it("shows a start-again page, not a server error, when a consent step is reused", async () => {
+    const { handle, jar, consent } = await startSignIn();
+    const again = await send("/authorize", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded", Cookie: cookiesFrom(consent, jar) },
+      body: new URLSearchParams({ handle, action: "allow" }),
+    });
+    expect(again.status).toBe(400);
+    expect(await again.text()).toContain("Start connecting Clicksy again");
+  });
+
+  it("refreshes the Google token when the AI app refreshes its own", async () => {
+    const { refresh_token: refresh, clientId } = await connect();
+    const refreshed = await send("/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: refresh, client_id: clientId }),
+    });
+    expect(refreshed.status).toBe(200);
+    expect(googleTokenCalls.at(-1)?.get("grant_type")).toBe("refresh_token");
+    const { access_token: token } = (await refreshed.json()) as { access_token: string };
+    expect((await rpc(token, "tools/list")).status).toBe(200);
+  });
+});

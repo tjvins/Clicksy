@@ -8,6 +8,7 @@ import { writeLog } from "./log";
 import { jarvisRoute } from "./jarvis-route";
 import { liveRoute } from "./live-route";
 import { mappingRoute } from "./mapping-route";
+import { buildOAuthRoutes } from "./oauth";
 import { signOutRoute } from "./revocation";
 import { toolsRoute } from "./tools-route";
 
@@ -38,6 +39,7 @@ export function buildApp(getGoogleKey: JWTVerifyGetKey) {
     const failing = [
       ...(c.env.GEMINI_API_KEY ? [] : ["gemini_api_key"]),
       ...(parseList(c.env.GOOGLE_CLIENT_IDS).length > 0 ? [] : ["google_client_ids"]),
+      ...(c.env.GOOGLE_WEB_CLIENT_ID && c.env.GOOGLE_WEB_CLIENT_SECRET ? [] : ["google_web_client"]),
     ];
     if (failing.length > 0) return c.json({ status: "not_ready", failing }, 503);
     return c.json({ status: "ready" });
@@ -61,6 +63,8 @@ export function buildApp(getGoogleKey: JWTVerifyGetKey) {
   app.route("/v1/mapping", mappingRoute);
   app.route("/v1/jarvis/session", jarvisRoute);
   app.route("/v1/account/sign-out-everywhere", signOutRoute);
+
+  app.route("/", buildOAuthRoutes(getGoogleKey));
 
   app.notFound((c) => c.json(buildErrorBody("NOT_FOUND", "Route not found", c.get("correlationId")), 404));
 

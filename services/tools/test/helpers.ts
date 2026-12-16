@@ -1,6 +1,8 @@
 import { createLocalJWKSet, exportJWK, generateKeyPair, SignJWT, type JWTPayload } from "jose";
 import { buildApp } from "../src/app";
+import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import type { Env } from "../src/env";
+import { buildWorker } from "../src/worker";
 
 export const CLIENT_ID = "mac-client.apps.googleusercontent.com";
 export const STUDIO_ID = "112233445566778899000";
@@ -9,6 +11,9 @@ const signingKeys = await generateKeyPair("RS256");
 const googleJwk = { ...(await exportJWK(signingKeys.publicKey)), kid: "google-test", alg: "RS256" };
 
 export const app = buildApp(createLocalJWKSet({ keys: [googleJwk] }));
+/** The full Worker with the OAuth provider in front, for MCP tests */
+export const worker = buildWorker(createLocalJWKSet({ keys: [googleJwk] }));
+export const WEB_CLIENT_ID = "web-client.apps.googleusercontent.com";
 
 export function allowAll(): RateLimit {
   return { limit: async () => ({ success: true }) };
@@ -44,6 +49,12 @@ export function buildEnv(overrides: Partial<Env> = {}): Env {
     LIVE_TOKEN_RATE_LIMITER: allowAll(),
     TOOLS_RATE_LIMITER: allowAll(),
     OAUTH_KV: createMemoryKV(),
+    // Requests sent straight to the app skip the provider, so its helpers are stood in for: no AI app grants
+    OAUTH_PROVIDER: { listUserGrants: async () => ({ items: [] }), revokeGrant: async () => undefined } as unknown as OAuthHelpers,
+    GOOGLE_WEB_CLIENT_ID: WEB_CLIENT_ID,
+    GOOGLE_WEB_CLIENT_SECRET: "test-web-client-secret",
+    OAUTH_RATE_LIMITER: allowAll(),
+    MCP_RATE_LIMITER: allowAll(),
     ...overrides,
   };
 }

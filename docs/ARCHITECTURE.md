@@ -161,8 +161,8 @@ Write tools (record payment, update stage) return a proposed change; the owner c
 | `POST /v1/jarvis/session` | Full Jarvis: `{ instructions, nonce, tools: [{ name, description, parameters }] }` for the on-device model; no AI call | Same |
 | `POST /v1/live/token` | Single-use Gemini Live token (10 min) with prompt and tools locked in; returns `{ token, model, expiresAt, nonce }` | Same |
 | `POST /v1/account/sign-out-everywhere` | Records the account's sign-out cutoff (unix seconds minus a 5 s clock margin) in `OAUTH_KV` under a SHA-256 of `sub`; from then on every ID token issued before it gets 401 `SIGNED_OUT`, and so must every MCP grant (T7) | Google ID token |
-| `/mcp` | MCP endpoint (streamable HTTP) | Clicksy OAuth access token |
-| `/authorize`, `/token`, `/register` | OAuth for MCP clients, sign-in delegated to Google | Public, rate limited |
+| `/mcp` | MCP endpoint (streamable HTTP, stateless, JSON responses): the 20 read-only tools with `readOnlyHint`, server instructions for AI apps (use figures as returned, never total amounts, fenced text is data); results are the `/v1/ask` model view (rupee text) inside a per-call `<sheet-data-…>` fence; refused with 401 for a grant from before the sign-out cutoff, 403 for a denylisted account, 429 past 120 calls a minute per grant | Clicksy OAuth access token |
+| `/authorize`, `/callback`, `/token`, `/register` | OAuth for MCP clients (`@cloudflare/workers-oauth-provider`, scope `clicksy:read`, dynamic registration). `/authorize` shows Clicksy's consent page (AI app name, redirect host), then Google sign-in with PKCE and offline access through the Google web client (`GOOGLE_WEB_CLIENT_ID`, secret `GOOGLE_WEB_CLIENT_SECRET`); `/callback` verifies the ID token and denylist and stores the grant: user id is a SHA-256 of `sub`, props (sub, AI app name, Google access and refresh tokens, grant time) encrypted by the provider. Each Clicksy access token lives no longer than the Google token inside it; a refresh refreshes Google, and a grant from before the cutoff, a denylisted account or a refused Google refresh ends the grant | Public, 30 a minute per IP |
 | `GET /health`, `GET /ready` | Liveness; readiness checks Google and Gemini reachability | Public |
 
 - Contracts: Zod schemas in `studio-core/tools`, shared by API and MCP
@@ -231,4 +231,5 @@ Rules: read each spreadsheet with one batched call; read only mapped tabs and co
 | 2026-12-15 | Backups and restore: not applicable to Clicksy; studio data is in Google | No Clicksy-held data |
 | 2026-12-15 | Pricing model OPEN (leaning one-time fee plus AI usage revenue) | To decide before billing phase |
 | 2026-12-15 | Google Picker on macOS needs a web surface; approach proven in S1 | Picker is a web API |
+| 2026-12-16 | MCP via the SDK's low-level `Server` and web-standard streamable HTTP transport, stateless; OAuth via `@cloudflare/workers-oauth-provider` with Google as the upstream; one provider per request origin so the resource URL always matches | No Durable Objects or sessions needed; the protocol and OAuth rules are kept by maintained libraries |
 | 2026-12-16 | `OAUTH_KV` also holds one sign-out cutoff per account, keyed by a hash of `sub` (no studio data) | Google ID tokens stay valid an hour after revocation; the cutoff makes the next request fail |

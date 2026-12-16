@@ -29,6 +29,11 @@ describe("health and readiness", () => {
     expect(await res.json()).toEqual({ status: "not_ready", failing: ["google_client_ids"] });
   });
 
+  it("ready names the Google web client when AI app sign-in is not set up", async () => {
+    const res = await request("/ready", { GEMINI_API_KEY: "test-key", GOOGLE_WEB_CLIENT_SECRET: "" });
+    expect(await res.json()).toEqual({ status: "not_ready", failing: ["google_web_client"] });
+  });
+
   it("ready returns 200 when the gemini key is set", async () => {
     const res = await request("/ready", { GEMINI_API_KEY: "test-key" });
     expect(await res.json()).toEqual({ status: "ready" });

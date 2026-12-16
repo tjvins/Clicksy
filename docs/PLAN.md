@@ -26,7 +26,7 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 | M6 | Gemini Live mode | DONE ([archive](PLAN_ARCHIVE.md#m6---gemini-live-mode)) |
 | M7 | Full Jarvis mode | DONE ([archive](PLAN_ARCHIVE.md#m7---full-jarvis-mode)) |
 | M8 | Privacy & Security and Account tabs | DONE ([archive](PLAN_ARCHIVE.md#m8---privacy--security-and-account-tabs)) |
-| T7 | MCP server for Claude and ChatGPT | IN PROGRESS |
+| T7 | MCP server for Claude and ChatGPT | DONE ([archive](PLAN_ARCHIVE.md#t7---mcp-server)) |
 | M9 | AI apps card in Integrations | TODO |
 | D1 | Pilot sheets inspection and mapping specification | PARKED |
 | S1 | Technical spikes: Picker, latency, models, speech, Live token | TODO |
@@ -43,25 +43,6 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 
 
 
-
-## T7 - MCP server
-
-**Goal:** Claude and ChatGPT use Clicksy's read-only tools with the owner's sign-in
-**Depends on:** T5, T2
-
-**Tasks**
-- [ ] OAuth provider with Google sign-in; grants encrypted in KV; rate limits on `/authorize`, `/token`, `/register` (from T2)
-- [ ] `/mcp` exposing the read-only registry; tool descriptions written for AI apps
-- [ ] Activity log rows name the AI app; rate limits per grant
-- [ ] Revocation list used by sign out everywhere: MCP grants issued before the account's cutoff (`signedOutAt` in `services/tools/src/revocation.ts`, from M8) get 401, and sign-out deletes the account's grants; proves M8's "connected MCP client gets 401"
-
-**Exit criteria**
-- Claude and ChatGPT each connect by URL, sign in with Google, and answer "who has overdue payments?" with the same figures as the Mac app
-- A revoked grant returns 401; no write tool is listed
-
-**Result:** (filled in when DONE)
-
----
 
 ## M9 - AI apps card in Integrations
 
@@ -122,6 +103,7 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 - [ ] Mac from M4: end of speech to first spoken word p95 under 3 s on the 30 questions; barge-in stops playback within 300 ms with real speech (tune the -32 dB threshold); no microphone indicator while the talk panel is closed; widget and Voice tab checked on screen in light and dark
 - [ ] Mac from M5: a real 9:00 briefing and reminder notifications against the pilot sheets; General tab checked on screen in light and dark
 - [ ] Mac from M8: Touch ID prompt and idle lock on a real Mac; Privacy & Security and Account tabs on screen in light and dark; activity sheet opens from a staging account; create the `OAUTH_KV` namespaces and replace the placeholder ids in `wrangler.jsonc`
+- [ ] MCP from T7: create the Google web client (same Cloud project as the Mac client), set `GOOGLE_WEB_CLIENT_ID` and `wrangler secret put GOOGLE_WEB_CLIENT_SECRET`; Claude and ChatGPT each connect to the staging URL, sign in with Google and answer "who has overdue payments?" with the Mac app's figures; confirm sheets picked through the Mac client are readable with the web client's `drive.file` token; disconnecting one grant leaves the other working
 - [ ] Full Jarvis from M7: staging Worker logs show no Gemini request while Full Jarvis is selected; Voice tab Full Jarvis card checked on screen in light and dark
 - [ ] Gemini Live from M6: confirm the Live model id and that the token locks prompt and tools (a client setup cannot override them); ask the 10 blueprint acceptance questions in Gemini Live mode and get the same figures as Hybrid; measure end of speech to first audio under 1.5 s (from M6)
 - [ ] Run the T6 evaluation with the Gemini key: `GEMINI_API_KEY=... pnpm --filter @clicksy/tools eval:ask` scores at least 47 of 50 and every miss is a clarification; record the score in the T6 archive entry (from T6)

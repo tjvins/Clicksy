@@ -1,3 +1,5 @@
+import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
+
 export type Env = {
   ENVIRONMENT: "development" | "staging" | "production";
   // Comma-separated OAuth client ids (Mac app, web) accepted as the ID token audience
@@ -10,6 +12,14 @@ export type Env = {
   TOOLS_RATE_LIMITER: RateLimit;
   // MCP OAuth grants (encrypted by the provider) and per-account sign-out cutoffs; no studio data
   OAUTH_KV: KVNamespace;
+  // Injected by the OAuth provider into every non-MCP request
+  OAUTH_PROVIDER: OAuthHelpers;
+  // Google web client that signs in Claude and ChatGPT; the secret is a Worker secret
+  GOOGLE_WEB_CLIENT_ID?: string;
+  GOOGLE_WEB_CLIENT_SECRET?: string;
+  // Per IP on /authorize, /callback, /token and /register; per grant on /mcp
+  OAUTH_RATE_LIMITER: RateLimit;
+  MCP_RATE_LIMITER: RateLimit;
 };
 
 export type AppEnv = { Bindings: Env; Variables: { correlationId: string; studioId: string; googleAccessToken: string } };

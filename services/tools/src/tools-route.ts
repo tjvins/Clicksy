@@ -33,7 +33,7 @@ toolsRoute.post("/:name", async (c) => {
   try {
     const input = tool.input.safeParse(await readBody(c));
     if (!input.success) throw new AppError(400, "INVALID_INPUT", describeIssues(input.error));
-    const response = await executeTool(c, tool, input.data);
+    const response = await runStudioTool(c.get("googleAccessToken"), tool, input.data);
     logToolCall(c, tool.name, response.result);
     if (liveNonce === undefined) return c.json(response);
     return c.json({ ...response, modelResult: fenceSheetData(liveNonce, presentForModel(response.result)) });
@@ -43,8 +43,8 @@ toolsRoute.post("/:name", async (c) => {
   }
 });
 
-async function executeTool(c: Context<AppEnv>, tool: Tool, input: unknown) {
-  const token = c.get("googleAccessToken");
+/** One tool against the owner's sheets with their Google token; shared by `/v1/tools` and `/mcp` */
+export async function runStudioTool(token: string, tool: Tool, input: unknown) {
   const profile = await readMappingProfile(token);
   const data = await loadStudioData(token, profile, tool.entities);
   const syncedAt = new Date();
@@ -65,7 +65,7 @@ async function readBody(c: Context<AppEnv>): Promise<unknown> {
   }
 }
 
-function describeIssues(error: z.ZodError): string {
+export function describeIssues(error: z.ZodError): string {
   return error.issues.map((issue) => `${issue.path.join(".") || "input"}: ${issue.message}`).join("; ").slice(0, 300);
 }
 
@@ -76,7 +76,7 @@ export function describeRejectedRows(quality: { tab: string; issues: { kind: str
   });
 }
 
-function describeOutcome(result: unknown, err: unknown): string {
+export function describeOutcome(result: unknown, err: unknown): string {
   if (err instanceof AppError) return err.code;
   if (err) return "INTERNAL";
   const kind = (result as { kind?: unknown } | null)?.kind;
