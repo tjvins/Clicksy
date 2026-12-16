@@ -1,0 +1,65 @@
+import Foundation
+import Testing
+@testable import ClicksyKit
+
+@Suite struct SpokenRupeesTests {
+    @Test(arguments: [
+        (34_500_000, "three lakh forty-five thousand rupees"),
+        (2_000_000, "twenty thousand rupees"),
+        (100, "one rupee"),
+        (16_000_050, "one lakh sixty thousand rupees and fifty paise"),
+        (1_250_000_000, "one crore twenty-five lakh rupees"),
+        (50, "fifty paise"),
+        (0, "zero rupees"),
+        (-500_000, "minus five thousand rupees"),
+        (11_234_500, "one lakh twelve thousand three hundred forty-five rupees"),
+    ])
+    func saysAmountsInLakhAndThousand(paise: Int, expected: String) {
+        #expect(SpokenRupees.words(paise: paise) == expected)
+    }
+}
+
+@Suite struct SpeechTextTests {
+    @Test func replacesEveryRupeeAmountInAnAnswer() {
+        #expect(SpeechText.prepare("Rahul owes ₹1,60,000 and Priya ₹20,000.50.")
+                == "Rahul owes one lakh sixty thousand rupees and Priya twenty thousand rupees and fifty paise.")
+    }
+
+    @Test func leavesOtherNumbersAlone() {
+        #expect(SpeechText.prepare("3 shoots on 17 Dec") == "3 shoots on 17 Dec")
+    }
+}
+
+@Suite struct EndOfSpeechDetectorTests {
+    let start = Date(timeIntervalSince1970: 0)
+
+    @Test func finishesAfterSilenceFollowingWords() {
+        var detector = EndOfSpeechDetector(silence: 1.2)
+        detector.heard("who owes", at: start)
+        #expect(!detector.isFinished(at: start.addingTimeInterval(1.0)))
+        detector.heard("who owes money", at: start.addingTimeInterval(1.0))
+        #expect(!detector.isFinished(at: start.addingTimeInterval(2.0)))
+        #expect(detector.isFinished(at: start.addingTimeInterval(2.3)))
+    }
+
+    @Test func waitsForTheFirstWordsUntilTheNoSpeechTimeout() {
+        var detector = EndOfSpeechDetector(silence: 1.2, noSpeechTimeout: 8)
+        detector.started(at: start)
+        #expect(!detector.isFinished(at: start.addingTimeInterval(5)))
+        #expect(detector.isFinished(at: start.addingTimeInterval(8)))
+    }
+}
+
+@Suite struct BargeInDetectorTests {
+    @Test func needsSustainedSpeechNotOneClick() {
+        var detector = BargeInDetector(thresholdDecibels: -32, requiredBuffers: 3)
+        let results = [-10, -50, -20, -20, -20].map { detector.feed(decibels: Float($0)) }
+        #expect(results == [false, false, false, false, true])
+    }
+
+    @Test func measuresLevelInDecibels() {
+        let samples: [Float] = Array(repeating: 0.1, count: 100)
+        let level = samples.withUnsafeBufferPointer(BargeInDetector.decibels)
+        #expect(abs(level - -20) < 0.01)
+    }
+}

@@ -4,11 +4,11 @@ import SwiftUI
 /// Settings window with toolbar tabs (DESIGN section 2 and 3: about 920 x 660, tabs centred)
 @MainActor
 final class SettingsWindowController: NSWindowController {
-    init(model: AppModel) {
+    init(model: AppModel, voice: VoiceController) {
         let tabs = NSTabViewController()
         tabs.tabStyle = .toolbar
         for tab in SettingsTab.allCases {
-            let item = NSTabViewItem(viewController: NSHostingController(rootView: tab.view(model)))
+            let item = NSTabViewItem(viewController: NSHostingController(rootView: tab.view(model, voice)))
             item.label = tab.title
             item.image = NSImage(systemSymbolName: tab.symbol, accessibilityDescription: tab.title)
             tabs.addTabViewItem(item)
@@ -52,13 +52,10 @@ enum SettingsTab: CaseIterable {
     }
 
     @MainActor @ViewBuilder
-    func view(_ model: AppModel) -> some View {
+    func view(_ model: AppModel, _ voice: VoiceController) -> some View {
         switch self {
         case .general: GeneralTab()
-        case .voice:
-            EmptyTab(title: "Voice", symbol: "waveform",
-                     headline: "Choose how Clicksy listens and speaks",
-                     detail: "Voice modes appear here once Google Drive is connected.")
+        case .voice: VoiceTab(voice: voice)
         case .integrations: IntegrationsTab(model: model)
         case .privacy:
             EmptyTab(title: "Privacy & Security", symbol: "lock.shield",

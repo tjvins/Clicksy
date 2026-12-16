@@ -5,6 +5,7 @@ import SwiftUI
 struct TalkView: View {
     let talk: TalkModel
     let app: AppModel
+    let voice: VoiceController
     let close: () -> Void
     let openSettingsAction: () -> Void
     @State private var question = ""
@@ -31,9 +32,12 @@ struct TalkView: View {
         HStack(spacing: 8) {
             BrandLogo(size: 22)
             Text("Clicksy").font(.system(size: 13, weight: .semibold))
-            Pill(text: "Typing", tone: .info)
+            Pill(text: voice.modeName, tone: .info)
             if talk.isOffline { Pill(text: "Offline", tone: .warning) }
             Spacer()
+            if voice.isSpeaking {
+                Button("Stop") { voice.stopSpeaking() }.controlSize(.small)
+            }
             Button(action: close) { Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)) }
                 .buttonStyle(.borderless).help("Close (Esc)")
         }
@@ -44,6 +48,11 @@ struct TalkView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
+                    if let briefing = talk.briefing {
+                        BriefingCardView(response: briefing, isOffline: talk.isOffline, refreshError: talk.briefingError)
+                    } else if let error = talk.briefingError {
+                        Banner(symbol: "exclamationmark.triangle.fill", text: "Briefing: \(error)")
+                    }
                     if talk.conversation.entries.isEmpty && talk.briefing == nil {
                         emptyState
                     }
@@ -52,11 +61,15 @@ struct TalkView: View {
                                   reviewMapping: { openSettings() })
                             .id(entry.id)
                     }
+                    if !voice.liveTranscript.isEmpty {
+                        UserBubble(text: voice.liveTranscript).opacity(0.7)
+                    }
                     Color.clear.frame(height: 1).id("bottom")
                 }
                 .padding(14)
             }
             .onChange(of: talk.conversation.entries.count) { proxy.scrollTo("bottom") }
+            .onChange(of: voice.liveTranscript) { proxy.scrollTo("bottom") }
         }
     }
 
@@ -111,6 +124,13 @@ struct TalkView: View {
                 .focused($isFieldFocused)
                 .onSubmit(send)
                 .disabled(!app.isConnected)
+            Button { voice.toggleListening() } label: {
+                Image(systemName: voice.isListening ? "stop.circle.fill" : "mic.fill")
+                    .foregroundStyle(voice.isListening ? Theme.danger : Theme.accent)
+            }
+            .buttonStyle(.borderless)
+            .help(voice.isListening ? "Stop listening" : "Talk (⌥Space)")
+            .disabled(!app.isConnected || talk.isBusy)
             Button(action: send) { Image(systemName: "arrow.up.circle.fill").font(.system(size: 18)) }
                 .buttonStyle(.borderless)
                 .foregroundStyle(Theme.accent)
@@ -123,6 +143,7 @@ struct TalkView: View {
     private func send() {
         let text = question
         question = ""
+        voice.stopSpeaking()
         Task { await talk.ask(text) }
     }
 
@@ -185,7 +206,7 @@ struct AnswerCardView: View {
                         Text(figure.value).font(.system(size: 13, weight: .semibold)).monospacedDigit()
                     }
                 }
-                ForEach(display.items, id: \.self) { item in
+                ForEach(Array(display.items.enumerated()), id: \.offset) { _, item in
                     Text(item).font(.system(size: 12)).lineLimit(2)
                 }
                 if display.moreCount > 0 {
@@ -206,7 +227,7 @@ struct AnswerCardView: View {
                 if display.needsRemap {
                     Button("Review mapping", action: reviewMapping).controlSize(.small)
                 }
-                ForEach(display.warnings, id: \.self) { warning in
+                ForEach(Array(display.warnings.enumerated()), id: \.offset) { _, warning in
                     Label(warning, systemImage: "exclamationmark.triangle").font(.system(size: 11)).foregroundStyle(Theme.warningText)
                 }
                 Text(sourceLine).font(.system(size: 11)).foregroundStyle(.secondary)
@@ -231,7 +252,7 @@ private struct FlowChoices: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            ForEach(choices, id: \.self) { choice in
+            ForEach(Array(choices.enumerated()), id: \.offset) { _, choice in
                 Button(choice) { choose(choice) }.controlSize(.small)
             }
         }

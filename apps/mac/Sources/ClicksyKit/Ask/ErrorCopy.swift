@@ -47,7 +47,7 @@ public struct ErrorCopy: Sendable, Equatable {
         }
     }
 
-    init(message: String, canRetry: Bool, opensMappingReview: Bool = false, correlationId: String? = nil) {
+    public init(message: String, canRetry: Bool, opensMappingReview: Bool = false, correlationId: String? = nil) {
         self.message = message
         self.canRetry = canRetry
         self.opensMappingReview = opensMappingReview

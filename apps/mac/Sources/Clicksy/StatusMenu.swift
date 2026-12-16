@@ -8,12 +8,15 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private let menu = NSMenu()
     private let launchAtLoginItem = NSMenuItem(title: "Launch at Login", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
     private let reloadItem = NSMenuItem(title: "Reload Google Data", action: #selector(reload), keyEquivalent: "")
+    private let talkItem = NSMenuItem(title: "Talk", action: #selector(talk), keyEquivalent: " ")
     private let model: AppModel
     private let openSettings: () -> Void
+    private let toggleTalk: () -> Void
 
-    init(model: AppModel, openSettings: @escaping () -> Void) {
+    init(model: AppModel, openSettings: @escaping () -> Void, toggleTalk: @escaping () -> Void) {
         self.model = model
         self.openSettings = openSettings
+        self.toggleTalk = toggleTalk
         super.init()
         statusItem.button?.image = MenuBarIcon.make()
         buildMenu()
@@ -23,6 +26,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         launchAtLoginItem.state = LaunchAtLogin.isEnabled ? .on : LaunchAtLogin.needsApproval ? .mixed : .off
         reloadItem.isEnabled = model.isConnected && !model.isSyncing
+        talkItem.isEnabled = model.isConnected
     }
 
     private func buildMenu() {
@@ -36,10 +40,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.addItem(header)
         menu.addItem(.separator())
 
-        let talk = NSMenuItem(title: "Talk", action: nil, keyEquivalent: " ")
-        talk.keyEquivalentModifierMask = [.option]
-        talk.isEnabled = false
-        menu.addItem(talk)
+        // ⌥Space itself is the global Carbon hotkey; the menu only shows it
+        talkItem.keyEquivalentModifierMask = [.option]
+        talkItem.target = self
+        menu.addItem(talkItem)
 
         reloadItem.target = self
         menu.addItem(reloadItem)
@@ -55,6 +59,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
         menu.addItem(NSMenuItem(title: "Quit Clicksy", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         menu.autoenablesItems = false
+    }
+
+    @objc private func talk() {
+        toggleTalk()
     }
 
     @objc private func reload() {

@@ -20,9 +20,9 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 | T6 | Ask: Gemini tool loop, briefing, message drafts | DONE ([archive](PLAN_ARCHIVE.md#t6---ask)) |
 | M1 | Mac foundation: menu bar, settings shell, Keychain | DONE ([archive](PLAN_ARCHIVE.md#m1---mac-foundation)) |
 | M2 | Google connect: sign-in, Picker, mapping review, setup checklist | DONE ([archive](PLAN_ARCHIVE.md#m2---google-connect)) |
-| M3 | Ask by text: talk panel, answer cards, cache | IN PROGRESS |
-| M4 | Hybrid voice, shortcut and floating widget | TODO |
-| M5 | Briefing and reminders | TODO |
+| M3 | Ask by text: talk panel, answer cards, cache | DONE ([archive](PLAN_ARCHIVE.md#m3---ask-by-text)) |
+| M4 | Hybrid voice, shortcut and floating widget | DONE ([archive](PLAN_ARCHIVE.md#m4---hybrid-voice-shortcut-and-floating-widget)) |
+| M5 | Briefing and reminders | IN PROGRESS |
 | M6 | Gemini Live mode | TODO |
 | M7 | Full Jarvis mode | TODO |
 | M8 | Privacy & Security and Account tabs | TODO |
@@ -41,44 +41,7 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 ---
 
 
-## M3 - Ask by text
 
-**Goal:** the owner types a question and gets a grounded answer with cards
-**Depends on:** M2, T6
-
-**Tasks**
-- [ ] Talk panel with typed input, transcript, answer cards, source and synced time
-- [ ] Ambiguity choices as buttons
-- [ ] Encrypted local cache of last answers and briefing; offline display with time
-- [ ] Error states per DESIGN section 5
-
-**Exit criteria**
-- The 10 blueprint acceptance questions (section 18.4) answered correctly against the pilot sheets
-- With the network off, the last briefing shows with its time and an Offline pill
-
-**Result:** (filled in when DONE)
-
----
-
-## M4 - Hybrid voice, shortcut and floating widget
-
-**Goal:** the owner talks to Clicksy and hears and reads the answer
-**Depends on:** M3
-
-**Tasks**
-- [ ] Voice provider interface and Hybrid adapter (on-device speech, `/v1/ask`, Mac voice)
-- [ ] ⌥Space shortcut, menu Talk, widget click; microphone permission at first Talk
-- [ ] Floating widget states; listening indicator; interrupt stops speech
-- [ ] Spoken ₹ amounts in lakh and thousand; spoken replies toggle
-
-**Exit criteria**
-- End of speech to first spoken word p95 under 3 s on the 30 S1 questions
-- Speaking while Clicksy talks stops playback within 300 ms
-- Microphone is inactive (no indicator) whenever the talk panel is closed
-
-**Result:** (filled in when DONE)
-
----
 
 ## M5 - Briefing and reminders
 
@@ -226,6 +189,8 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 - [ ] Google Cloud project, OAuth consent screen (testing mode), Mac and web client ids into `GOOGLE_CLIENT_IDS`; start verification paperwork (from T2)
 - [ ] Run every T5 tool against a staging Google account with fixture sheets; confirm correct results and `/v1/tools` p95 under 1.5 s (from T5)
 - [ ] Mac from M2: create an Apple Development certificate and build with `CLICKSY_SIGN_IDENTITY`; build with `CLICKSY_TOOLS_URL`, `CLICKSY_GOOGLE_CLIENT_ID`, `CLICKSY_PICKER_API_KEY`, `CLICKSY_PICKER_APP_ID`; Picker web view returns ids; fresh install to confirmed mapping of 3 pilot sheets under 10 minutes (timed); a known unpicked file id returns forbidden; Disconnect revokes at Google and the card returns to "Not connected"
+- [ ] Mac from M3: the 10 blueprint acceptance questions (section 18.4) answered correctly in the talk panel against the pilot sheets; check the talk panel, answer cards and briefing card on screen in light and dark
+- [ ] Mac from M4: end of speech to first spoken word p95 under 3 s on the 30 questions; barge-in stops playback within 300 ms with real speech (tune the -32 dB threshold); no microphone indicator while the talk panel is closed; widget and Voice tab checked on screen in light and dark
 - [ ] Run the T6 evaluation with the Gemini key: `GEMINI_API_KEY=... pnpm --filter @clicksy/tools eval:ask` scores at least 47 of 50 and every miss is a clarification; record the score in the T6 archive entry (from T6)
 
 **Exit criteria**

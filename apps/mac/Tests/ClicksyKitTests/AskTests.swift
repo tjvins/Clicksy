@@ -85,6 +85,19 @@ private func card(_ tool: String, _ result: JSONValue, tab: String = "Payments",
     }
 }
 
+@Suite struct RetryTests {
+    @Test func dropsOnlyAnUnansweredTrailingQuestion() {
+        var conversation = Conversation()
+        conversation.append(.init(role: .user, text: "Who owes?"))
+        conversation.append(.init(role: .assistant, text: "Rahul"))
+        conversation.dropUnanswered("Who owes?")
+        #expect(conversation.entries.count == 2)
+        conversation.append(.init(role: .user, text: "And tomorrow?"))
+        conversation.dropUnanswered("And tomorrow?")
+        #expect(conversation.entries.map(\.text) == ["Who owes?", "Rahul"])
+    }
+}
+
 @Suite(.serialized) struct EncryptedCacheTests {
     private func makeCache() -> (EncryptedCache, URL, KeychainStore) {
         let file = FileManager.default.temporaryDirectory.appending(path: "clicksy-cache-\(UUID().uuidString).bin")

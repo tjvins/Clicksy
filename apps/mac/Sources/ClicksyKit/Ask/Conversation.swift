@@ -35,6 +35,11 @@ public struct Conversation: Codable, Sendable, Equatable {
 
     public mutating func clear() { entries = [] }
 
+    /// Removes a question that got no answer, so asking it again does not show it twice
+    public mutating func dropUnanswered(_ question: String) {
+        if let last = entries.last, last.role == .user, last.text == question { entries.removeLast() }
+    }
+
     public var turns: [AskTurn] {
         entries.suffix(Self.maxTurns).map {
             AskTurn(role: $0.role == .user ? .user : .assistant, text: String($0.text.prefix(Self.maxTurnLength)))

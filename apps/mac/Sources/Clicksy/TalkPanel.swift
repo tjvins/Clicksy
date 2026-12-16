@@ -10,7 +10,7 @@ final class TalkPanelController: NSObject, NSWindowDelegate {
     private let panel: KeyablePanel
     var onClose: (() -> Void)?
 
-    init(talk: TalkModel, app: AppModel, openSettings: @escaping () -> Void) {
+    init(talk: TalkModel, app: AppModel, voice: VoiceController, openSettings: @escaping () -> Void) {
         panel = KeyablePanel(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: Self.height),
                              styleMask: [.titled, .closable, .fullSizeContentView, .nonactivatingPanel], backing: .buffered, defer: true)
         super.init()
@@ -22,7 +22,7 @@ final class TalkPanelController: NSObject, NSWindowDelegate {
         panel.isReleasedWhenClosed = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.delegate = self
-        panel.contentView = NSHostingView(rootView: TalkView(talk: talk, app: app, close: { [weak self] in self?.close() }, openSettingsAction: openSettings))
+        panel.contentView = NSHostingView(rootView: TalkView(talk: talk, app: app, voice: voice, close: { [weak self] in self?.close() }, openSettingsAction: openSettings))
     }
 
     var isVisible: Bool { panel.isVisible }
@@ -44,7 +44,8 @@ final class TalkPanelController: NSObject, NSWindowDelegate {
 
     private func position() {
         guard let screen = NSScreen.main?.visibleFrame else { return }
-        panel.setFrameOrigin(NSPoint(x: screen.maxX - 24 - Self.width, y: screen.minY + 24))
+        let aboveWidget = screen.minY + FloatingWidget.margin + FloatingWidget.size + 12
+        panel.setFrameOrigin(NSPoint(x: screen.maxX - FloatingWidget.margin - Self.width, y: aboveWidget))
     }
 }
 

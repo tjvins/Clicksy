@@ -19,6 +19,11 @@ final class TalkModel {
     var status: Status = .idle
     var isOffline = false
     var cacheNotice: String?
+    /// A briefing refresh that failed while an older briefing is still shown; kept apart from the question status
+    var briefingError: String?
+    private var isRefreshingBriefing = false
+    /// Bumped by clearAll, so a reply arriving after a disconnect is dropped instead of cached
+    private var generation = 0
 
     private let app: AppModel
     private let cache: EncryptedCache?
@@ -38,10 +43,12 @@ final class TalkModel {
         let question = rawQuestion.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !question.isEmpty, !isBusy, let tools = app.tools else { return }
         let turns = conversation.turns
+        let started = generation
         conversation.append(.init(role: .user, text: String(question.prefix(1000))))
         status = .thinking
         do {
             let reply = try await tools.ask(question: String(question.prefix(1000)), turns: turns)
+            guard generation == started else { return }
             conversation.append(.init(role: .assistant, text: reply.answer, cards: reply.cards, syncedAt: reply.syncedAt))
             reply.cards.forEach { app.noteResult($0.result) }
             app.firstQuestionAsked = true
@@ -51,6 +58,7 @@ final class TalkModel {
             saveCache()
             onAnswer?(reply.answer)
         } catch {
+            guard generation == started else { return }
             if let error = error as? ToolsError {
                 app.noteError(error)
                 isOffline = error == .offline
@@ -60,25 +68,52 @@ final class TalkModel {
     }
 
     func retry() async {
-        guard case .failed(_, let question?) = status else { return }
-        // The failed question is already in the transcript; asking again adds it once more, as the owner would see it
+        guard case .failed(_, let question?) = status, app.tools != nil, app.isConnected else { return }
+        conversation.dropUnanswered(String(question.prefix(1000)))
+        status = .idle
         await ask(question)
     }
 
-    /// An ambiguity button: the choice is sent as the owner's next words
+    /// An ambiguity button: the choice is sent as the owner's next words. It is sheet text the owner clicked, so it is
+    /// capped to a name's length and cannot carry a long instruction into the conversation
     func choose(_ choice: String) async {
-        await ask("I mean \(choice)")
+        await ask("I mean \(choice.prefix(120))")
     }
 
-    func setBriefing(_ response: ToolResponse) {
-        briefing = response
-        isOffline = false
-        saveCache()
+    /// Fetches today's briefing; offline, the cached one stays with its time and the Offline pill
+    /// One refresh at a time: each call appends an activity row, and replies must not land out of order
+    @discardableResult
+    func refreshBriefing() async -> ToolResponse? {
+        guard let tools = app.tools, app.isConnected, !isRefreshingBriefing else { return nil }
+        isRefreshingBriefing = true
+        defer { isRefreshingBriefing = false }
+        let started = generation
+        do {
+            let response = try await tools.runTool("getDailyBriefing")
+            guard generation == started else { return nil }
+            app.noteResult(response.result)
+            briefing = response
+            isOffline = false
+            briefingError = nil
+            saveCache()
+            return response
+        } catch {
+            guard generation == started else { return nil }
+            if let error = error as? ToolsError {
+                app.noteError(error)
+                isOffline = error == .offline
+            }
+            briefingError = isOffline ? nil : ErrorCopy(error).message
+            return nil
+        }
     }
 
     func clearAll() {
+        generation += 1
         conversation.clear()
         briefing = nil
+        briefingError = nil
+        isOffline = false
         status = .idle
         do { try cache?.wipe() } catch { cacheNotice = "Clicksy couldn't remove its saved answers from this Mac: \(error)" }
     }

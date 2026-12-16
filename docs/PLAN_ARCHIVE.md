@@ -180,3 +180,65 @@ Recorded, not fixed: ad hoc signatures change every build, so Keychain items wri
 Exit criteria proven locally: Disconnect removes the Keychain token and the account reads "not connected" (tests, including the revoke-failure and refresh-during-disconnect cases). The Integrations card follows `connection` back to the not-connected guide. `pnpm check` passes: 188 studio-core, 140 Worker and 35 Swift tests. Code review: 9 findings, all fixed. The fixes cover a failed settings read that let "Add files" overwrite the saved list, picking more than the 10 sheets the Worker maps, a second Picker window sharing one completion, the Picker origin including a path, stale errors after disconnect, a refresh restoring tokens after disconnect (regression test), a confirm reported as saved when the settings write failed, duplicate header names in the column picker, and confirmation reset when no new file was added. Security review: the skill could not run (no git remote for its diff base), so it was done by hand on the diff. Fixed: the Picker web view could navigate to any site while holding the access token; it is now limited to Google hosts. Accepted: the Picker page loads Google's `api.js` without an SRI hash, because Google does not publish a pinned version.
 
 **Moved to S1** (needs the Google Cloud project, Apple certificate or pilot sheets): create an Apple Development certificate and build with `CLICKSY_SIGN_IDENTITY` (this Mac has only Apple Distribution certificates); prove the Picker web view returns ids with the Picker API key and app id; time a fresh install to confirmed mapping of 3 pilot sheets (under 10 minutes); show that a known file id that was not picked returns forbidden; run Disconnect against real Google.
+
+---
+
+## M3 - Ask by text
+
+**Goal:** the owner types a question and gets a grounded answer with cards
+**Depends on:** M2, T6
+
+**Tasks**
+- [x] Talk panel with typed input, transcript, answer cards, source and synced time
+- [x] Ambiguity choices as buttons
+- [x] Encrypted local cache of last answers and briefing; offline display with time
+- [x] Error states per DESIGN section 5
+
+**Exit criteria**
+- The 10 blueprint acceptance questions (section 18.4) answered correctly against the pilot sheets
+- With the network off, the last briefing shows with its time and an Offline pill
+
+**Result (2026-12-16):** DONE. The talk panel is a floating, non-activating panel, 340 pt wide, at the bottom right. Talk in the menu opens and closes it (enabled when connected) and Esc closes it. It has a typed question field, a transcript (owner bubbles and Clicksy's plain-text replies), answer cards, a mode pill, an Offline pill, "Checking your sheets…" while waiting, and per-error banners with Retry, Review mapping and the correlation id. ClicksyKit adds:
+- `CardPresenter`: title, ₹ figures, one line per record (at most 6, plus "and N more"), "No records found in your Payments sheet" for missing data (never zero), ambiguity choices told apart by phone or ref, drafts with Copy, remap prompts, warnings, and "From your X sheet, synced …"
+- `Rupees` (Indian grouping, display only)
+- `Conversation` (at most 10 turns of 4,000 characters sent to `/v1/ask`)
+- `EncryptedCache` (AES-GCM, key in the Keychain; a tampered file is removed and reported; disconnect wipes the file and the key)
+- `ErrorCopy` (DESIGN section 5)
+- `BriefingPresenter`: a section with no records reads "No enquiries sheet mapped", while one with nothing due reads "No deliveries at risk"
+
+The briefing card refreshes when the panel opens and after Reload Google Data. Offline, the cached briefing stays with its synced time and the Offline pill. A failed refresh shows "Not refreshed" rather than passing old figures off as current.
+
+Exit criteria proven locally: with the network down, `ToolsClient` reports `offline`, the panel keeps the cached briefing (round-tripped through the encrypted cache in tests) and shows the Offline pill. `pnpm check` passes with 55 Swift tests. Code review: 9 findings. Eight were fixed: a reply arriving after disconnect wrote the old studio's data back into the cache; a briefing error overwrote an in-flight question's status and its Retry; Reload did not refresh the briefing; a failed refresh showed old figures as current; parallel briefing refreshes appended extra activity rows; Retry could drop the question silently; duplicate warnings or items broke list identity. The ninth, ⌥Space working only inside the open menu, is the global Carbon hotkey task in M4. Security review: the skill could not run (no git remote), so it was done by hand on the diff. Fixed: an ambiguity button sends sheet-derived text as the owner's words, so it is now capped at 120 characters. Answers render verbatim (no Markdown or HTML), drafts are copied only on the owner's click, and the cache never holds plain text.
+
+**Moved to S1** (needs the Gemini key and pilot sheets): the 10 blueprint acceptance questions (section 18.4) answered correctly in the talk panel; seeing the panel and cards on screen in light and dark (this session has no screen access).
+
+---
+
+## M4 - Hybrid voice, shortcut and floating widget
+
+**Goal:** the owner talks to Clicksy and hears and reads the answer
+**Depends on:** M3
+
+**Tasks**
+- [x] Voice provider interface and Hybrid adapter (on-device speech, `/v1/ask`, Mac voice)
+- [x] ⌥Space shortcut, menu Talk, widget click; microphone permission at first Talk
+- [x] Floating widget states; listening indicator; interrupt stops speech
+- [x] Spoken ₹ amounts in lakh and thousand; spoken replies toggle
+
+**Exit criteria**
+- End of speech to first spoken word p95 under 3 s on the 30 S1 questions
+- Speaking while Clicksy talks stops playback within 300 ms
+- Microphone is inactive (no indicator) whenever the talk panel is closed
+
+**Result (2026-12-16):** DONE. ClicksyKit adds the `VoiceProvider` interface from ARCHITECTURE 4.2 (events for the owner's words, Clicksy's words, listening, speaking and failure). It also adds `SpokenRupees` (₹3,45,000 as "three lakh forty-five thousand rupees", crore, paise and negatives), `SpeechText` (every ₹ amount in an answer becomes words before speaking), `EndOfSpeechDetector` (1.2 s of silence after words, 8 s with none) and `BargeInDetector`. The app target adds:
+- `HybridVoiceProvider`: on-device `SFSpeechRecognizer` (en-IN, studio words as context), `/v1/ask` through the talk model, and `AVSpeechSynthesizer`. An echo-cancelled input while speaking stops playback when the owner talks over Clicksy
+- `VoiceController`: the live transcript shows in the panel; answers are spoken only for spoken questions and only with Speak replies on
+- ⌥Space as a global Carbon hotkey, plus menu Talk and the widget. Pressed while Clicksy speaks, it stops speech and listens
+- Microphone and speech permission asked at the first Talk
+- The floating widget (112 pt, bottom right, 24 pt margins; idle, listening, thinking, speaking and error rings; Hide widget in its menu); the talk panel now sits above it
+- The Voice tab: mode cards with Hybrid selected and Gemini Live and Full Jarvis marked "Coming soon", a Speak replies switch and a Show floating widget switch
+- `NSSpeechRecognitionUsageDescription`
+
+Exit criteria proven locally: the microphone opens only through `VoiceController` while the panel is open. Closing the panel shuts the provider down, and a session token turns any late callback, answer or barge-in into a no-op (code-review fix). Barge-in stops speech with `stopSpeaking(at: .immediate)` after 3 buffers of about 21 ms, about 64 ms in all, within the 300 ms budget. The sandboxed bundle launches with the widget at 0.0% idle CPU and 82 MB. `pnpm check` passes with 62 Swift tests. Code review: 8 findings, all fixed: the microphone could open after the panel closed (a late answer or a permission prompt); closures in a `@MainActor` class were called on audio and XPC threads, a Swift 6 isolation trap; a silent owner left the microphone open; a failed spoken question made the next typed answer speak; the hotkey handler was freed twice when ⌥Space was taken; a late result from an earlier recognition session ended a new one; a failed restart after barge-in was swallowed; a failed engine start left the provider half open. The idle widget animation now stops. Security review: the skill could not run (no git remote), so it was done by hand on the diff with no further findings. No audio is written anywhere, recognition requires on-device, and the hotkey needs no Accessibility permission.
+
+**Moved to S1** (needs a microphone session, recordings and the Gemini key): end of speech to first spoken word p95 under 3 s on the 30 S1 questions; measure the barge-in stop under 300 ms with real speech and tune the -32 dB threshold; check that no microphone indicator shows with the panel closed; check the widget and Voice tab on screen in light and dark.
