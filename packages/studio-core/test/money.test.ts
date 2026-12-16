@@ -1,0 +1,38 @@
+import { describe, expect, it } from "vitest";
+import { parseAmountToPaise } from "../src/money";
+
+describe("parseAmountToPaise", () => {
+  it.each([
+    ["₹3,45,000", 34_500_000],
+    ["Rs. 20,000/-", 2_000_000],
+    ["INR 1500", 150_000],
+    ["20000", 2_000_000],
+    ["1,250.50", 125_050],
+    ["₹ 99.99", 9_999],
+    ["3.5 lakh", 35_000_000],
+    ["3.45L", 34_500_000],
+    ["2 lakhs", 20_000_000],
+    ["50k", 5_000_000],
+    ["1.2 cr", 1_200_000_000],
+    ["(5,000)", -500_000],
+    ["-₹2,000", -200_000],
+    ["0", 0],
+  ])("reads %s as %i paise", (text, paise) => {
+    expect(parseAmountToPaise(text)).toEqual({ ok: true, value: paise });
+  });
+
+  it("reads a Sheets number as rupees without float drift", () => {
+    expect(parseAmountToPaise(0.1 + 0.2)).toEqual({ ok: true, value: 30 });
+    expect(parseAmountToPaise(345000)).toEqual({ ok: true, value: 34_500_000 });
+  });
+
+  it.each(["abc", "12,34,5x", "₹", "1.234", "5 lakh rupees maybe"])("rejects %s with a reason", (text) => {
+    const result = parseAmountToPaise(text);
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.reason).toContain(text.slice(0, 5));
+  });
+
+  it("rejects a boolean cell", () => {
+    expect(parseAmountToPaise(true).ok).toBe(false);
+  });
+});

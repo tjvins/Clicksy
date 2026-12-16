@@ -1,0 +1,5 @@
+[extend]
+useDefault = true
+
+[allowlist]
+paths = ['''node_modules/''', '''dist/''', '''\.wrangler/''', '''pnpm-lock\.yaml''']

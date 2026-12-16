@@ -1,0 +1,70 @@
+import { createMiddleware } from "hono/factory";
+import { errors, jwtVerify, type JWTVerifyGetKey } from "jose";
+import { parseList, type AppEnv } from "./env";
+import { buildErrorBody } from "./errors";
+import { writeLog } from "./log";
+
+const GOOGLE_ISSUERS = ["https://accounts.google.com", "accounts.google.com"];
+
+// Studio identity comes only from the verified token's `sub`; no route reads it from the request
+export function requireGoogleUser(getGoogleKey: JWTVerifyGetKey) {
+  return createMiddleware<AppEnv>(async (c, next) => {
+    const correlationId = c.get("correlationId");
+    const audiences = parseList(c.env.GOOGLE_CLIENT_IDS);
+    if (audiences.length === 0) throw new Error("GOOGLE_CLIENT_IDS is empty; cannot verify ID tokens");
+
+    const token = c.req.header("Authorization")?.match(/^Bearer\s+(\S+)$/i)?.[1];
+    if (!token) return c.json(buildErrorBody("UNAUTHENTICATED", "Sign in with Google to continue", correlationId), 401);
+
+    const sub = await verifySub(token, getGoogleKey, audiences, correlationId);
+    if (!sub) return c.json(buildErrorBody("UNAUTHENTICATED", "Your sign-in is not valid. Sign in again", correlationId), 401);
+
+    if (parseList(c.env.DENYLISTED_ACCOUNTS).includes(sub)) {
+      writeLog("warn", "denylisted account refused", { correlationId, studioId: sub });
+      return c.json(buildErrorBody("ACCOUNT_SUSPENDED", "This account is suspended", correlationId), 403);
+    }
+    c.set("studioId", sub);
+    await next();
+  });
+}
+
+async function verifySub(token: string, getGoogleKey: JWTVerifyGetKey, audiences: string[], correlationId: string) {
+  try {
+    const { payload } = await jwtVerify(token, getGoogleKey, {
+      issuer: GOOGLE_ISSUERS,
+      audience: audiences,
+      algorithms: ["RS256"],
+      requiredClaims: ["sub", "exp"],
+    });
+    return payload.sub ?? null;
+  } catch (err) {
+    // Only problems with the token itself become 401; a Google key endpoint outage stays a 500 so it alerts
+    if (!isTokenProblem(err)) throw err;
+    writeLog("info", "id token rejected", { correlationId, reason: err.code });
+    return null;
+  }
+}
+
+const TOKEN_PROBLEMS = [
+  errors.JWTExpired,
+  errors.JWTClaimValidationFailed,
+  errors.JWTInvalid,
+  errors.JWSInvalid,
+  errors.JWSSignatureVerificationFailed,
+  errors.JOSEAlgNotAllowed,
+  errors.JWKSNoMatchingKey,
+];
+
+function isTokenProblem(err: unknown): err is errors.JOSEError {
+  return TOKEN_PROBLEMS.some((problem) => err instanceof problem);
+}
+
+export function limitPerStudio(limiter: "ASK_RATE_LIMITER" | "LIVE_TOKEN_RATE_LIMITER") {
+  return createMiddleware<AppEnv>(async (c, next) => {
+    const { success } = await c.env[limiter].limit({ key: c.get("studioId") });
+    if (!success) {
+      return c.json(buildErrorBody("RATE_LIMITED", "Too many requests. Try again in a minute", c.get("correlationId")), 429);
+    }
+    await next();
+  });
+}

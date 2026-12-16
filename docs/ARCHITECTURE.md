@@ -1,0 +1,185 @@
+# Clicksy - Architecture
+
+Technology only. Product scope lives in [PRD.md](PRD.md), UI in [DESIGN.md](DESIGN.md), build order in [PLAN.md](PLAN.md)
+
+The original blueprint in [ref/](../ref/Panda-Studio-AI-Engineering-Development-Blueprint.md) proposed PostgreSQL, Drizzle, Fastify, Excel uploads and a VPS. Those are **superseded**. Its business rules, tool contracts, safeguards and test lists still apply where not contradicted here
+
+## 1. Stack
+
+| Layer | Choice | Why |
+|---|---|---|
+| Mac app | Swift, SwiftUI + AppKit, sandboxed | Native menu bar app; TestFlight and App Store ready |
+| Menu bar / widget | `NSStatusItem` + `NSMenu`; `NSPanel` floating widget | Native behaviour, template icon |
+| Talk shortcut | Carbon `RegisterEventHotKey` | Works inside the sandbox, no Accessibility permission |
+| Speech to text (Hybrid, Full Jarvis) | Apple Speech framework, on-device, en-IN | No cost, no audio leaves the Mac |
+| Text to speech (Hybrid, Full Jarvis) | `AVSpeechSynthesizer` | No cost; cloud voice can be added later |
+| Local AI (Full Jarvis) | On-device model through MLX Swift or llama.cpp; model chosen in phase S1 | Zero cloud AI cost |
+| Cloud AI | Gemini Flash (text, tool calling) for Hybrid; Gemini Live for Live mode; exact model ids validated in S1 | Decided in blueprint and conversation |
+| Google sign-in | Google OAuth with PKCE through `ASWebAuthenticationSession` | Browser sign-in, no password in Clicksy |
+| File picking | Google Picker (`drive.file` access) | Clicksy can open only files the owner picks |
+| Local secrets | macOS Keychain | Google refresh token never leaves the Keychain except to mint access tokens |
+| Local cache | Encrypted file in the app container (CryptoKit, key in Keychain) | Last answers and briefing for fast and offline display |
+| Clicksy Tools service | TypeScript on Cloudflare Workers, Hono, Zod | Stateless, nothing to patch, global (decided 2026-12-15) |
+| Business logic | `packages/studio-core`: pure TypeScript, Vitest | One implementation for the Mac app, Claude and ChatGPT |
+| MCP | MCP TypeScript SDK, streamable HTTP, on the Worker; Cloudflare `workers-oauth-provider` for OAuth | Remote connector for Claude and ChatGPT |
+| Rate limiting | Workers Rate Limiting binding, keyed by Google account id | No storage needed |
+| Error tracking | Structured JSON logs with redaction and correlation id (Cloudflare Workers logs); Sentry deferred to Q99 | Errors traceable by correlation id without a third-party account |
+| Billing | App Store (StoreKit 2); model OPEN | Pricing undecided |
+| Quality checks | `scripts/check.sh` run by hand | No CI or automatic pipelines |
+
+## 2. Repo Layout
+
+```
+apps/mac/              Xcode project: Clicksy menu bar app
+services/tools/        Cloudflare Worker: /v1 API, /mcp, OAuth, Gemini relay
+packages/studio-core/  Sheet mapping, normalisation, business rules, tool registry (pure TS)
+scripts/check.sh       typecheck, lint, test, build, audit, secrets scan (run by hand)
+docs/                  PRD, ARCHITECTURE, DESIGN, PLAN, PLAN_ARCHIVE
+ref/                   Original blueprint (read-only, never edited)
+assets/                Brand artwork (widget.png)
+```
+
+## 3. Data Model
+
+**No self-managed database** (decided 2026-12-15). Google Sheets is the master copy. Clicksy derives entities from the sheets on each request and stores none of them
+
+### 3.1 Where each thing lives
+| Data | Location |
+|---|---|
+| Studio records | The owner's Google Sheets and Docs |
+| Mapping profile and settings | JSON file in the owner's Drive app data folder (`drive.appdata`) |
+| Activity log | "Clicksy Activity" sheet created by Clicksy in the owner's Drive, appended only by Clicksy |
+| Google refresh token (Mac) | Keychain |
+| Google refresh token (MCP connector) | Inside the OAuth grant in Workers KV, encrypted with a key derived from the connector's own token, so the service cannot read it without that token |
+| Conversation history | Mac only, encrypted, retention set by the owner |
+| Audio | Never stored |
+| Studio identity | The owner's Google account id (`sub`) |
+
+### 3.2 Derived entities (from the mapping)
+| Entity | Key fields | Relations |
+|---|---|---|
+| Client | name, phone, email, external ref | has Bookings |
+| Booking | booking ref, package value, status | Client; has Events, Payments, Milestones, Project |
+| Event | type, date, start, end, venue | Booking; has CrewAssignments |
+| CrewAssignment | crew name, role (photo, video, drone, candid), call time | Event |
+| Payment | amount, date, method, reference, status | Booking |
+| PaymentMilestone | name (advance, event day, delivery), amount, due date | Booking |
+| Project | stage per step: backup, selection, editing, album design, approval, printing, delivery; promised and actual dates | Booking |
+| Enquiry | name, phone, date asked, event date, status, quote amount, follow-up date | may become a Booking |
+| Task | title, due date, status | Client or Project |
+
+### 3.3 Mapping profile
+```json
+{ "version": 1, "sheets": [ { "spreadsheetId": "...", "tab": "Payments", "entity": "Payment",
+  "headerRow": 1, "columns": { "amount": "Amount Paid", "date": "Date" },
+  "dateFormat": "DD/MM/YYYY", "currency": "INR", "structureHash": "..." } ], "timezone": "Asia/Kolkata" }
+```
+`structureHash` changes when headers change; a mismatch stops answers from that tab and prompts a remap
+
+### 3.4 Money and dates
+- Money is integer paise in `studio-core`; never floating point
+- Business rules from blueprint section 11 apply exactly (balance, overdue, upcoming, monthly collections)
+- Dates are evaluated in the studio's time zone
+
+## 4. Modules
+
+| Module | Owns | Called by |
+|---|---|---|
+| `studio-core/mapping` | Header detection, mapping suggestions, structure hash | Worker |
+| `studio-core/normalise` | Sheet rows to entities; dates, ₹ amounts, duplicates, missing fields | Worker |
+| `studio-core/rules` | Balances, overdue, availability, clashes, pipeline risk, enquiries | Tools |
+| `studio-core/tools` | Tool registry: names, Zod input schemas, typed results | Worker API and MCP |
+| `services/tools/api` | `/v1` endpoints for the Mac app | Mac app |
+| `services/tools/ask` | Gemini tool-calling loop for Hybrid and typed questions | `/v1/ask` |
+| `services/tools/mcp` | MCP server exposing read-only tools | Claude, ChatGPT |
+| `services/tools/auth` | Google ID token verification, OAuth provider for MCP, rate limits | All routes |
+| `services/tools/activity` | Appends to the owner's activity sheet | All tool calls |
+| `apps/mac/Voice` | Provider interface plus Hybrid, Full Jarvis and Gemini Live adapters | UI |
+| `apps/mac/Sync` | Google auth, Picker flow, cache, reminder scheduling | UI |
+
+### 4.1 Tool registry (MVP, all read-only)
+getTodaySchedule, getUpcomingBookings, getBookingDetails, checkAvailability, getCrewSchedule, getClashes, searchClient (name or phone), getClientDetails, getPendingPayments, getOverduePayments, getMilestonesDue, getMonthlyCollections, getDeliveryPipeline, getPendingDeliveries, getEnquiries, getQuoteFollowups, getDailyBriefing, draftMessage, getDataQualityReport, getStudioSummary
+
+Every result carries `source` (spreadsheet and tab), `syncedAt`, and `warnings` for incomplete data. The AI may summarise a result but never recalculates totals
+
+### 4.2 Voice provider interface
+One interface (connect, sendAudio, sendText, sendToolResult, onTranscript, onAudio, onToolCall, interrupt, disconnect) with three adapters:
+- **Hybrid:** on-device speech to text, then `/v1/ask`, then `AVSpeechSynthesizer`
+- **Full Jarvis:** on-device speech to text, local model runs the tool loop calling `/v1/tools/:name`, then `AVSpeechSynthesizer`
+- **Gemini Live:** Mac connects to Gemini Live with a short-lived token from `/v1/live/token`; tool calls go to `/v1/tools/:name`; input and output transcription turned on
+Every adapter emits user and assistant transcript events
+
+### 4.3 Write actions (phase after launch)
+Write tools (record payment, update stage) return a proposed change; the owner confirms in the Mac app; the Worker writes the row with the owner's token, re-reads it to confirm, and logs it. Write tools are not exposed over MCP until separately decided
+
+## 5. APIs
+
+| Route | Purpose | Auth |
+|---|---|---|
+| `POST /v1/ask` | Text question plus recent turns, returns answer, cards, sources | Google ID token + access token |
+| `POST /v1/tools/:name` | Run one tool | Same |
+| `POST /v1/mapping/suggest` | Suggest mapping for picked sheets | Same |
+| `POST /v1/live/token` | Short-lived Gemini Live token | Same |
+| `/mcp` | MCP endpoint (streamable HTTP) | Clicksy OAuth access token |
+| `/authorize`, `/token`, `/register` | OAuth for MCP clients, sign-in delegated to Google | Public, rate limited |
+| `GET /health`, `GET /ready` | Liveness; readiness checks Google and Gemini reachability | Public |
+
+- Contracts: Zod schemas in `studio-core/tools`, shared by API and MCP
+- Error shape: `{ "error": { "code": "SHEET_STRUCTURE_CHANGED", "message": "...", "correlationId": "..." } }`; no stack traces or internal paths
+- Every request gets a correlation id, returned in a header and logged
+- Studio identity comes only from the verified Google token, never from a request field or the AI
+
+## 6. Security
+
+- **Sign-in:** Google only. Worker verifies ID token signature, issuer, audience and expiry on every request
+- **Google scopes:** `openid`, `email`, `drive.file`, `drive.appdata`. Never full `drive` or `spreadsheets` (avoids restricted-scope review); scope classification and Google verification started in phase T2
+- **Secrets:** Gemini key and OAuth client secret only in Worker secrets; never in the app bundle, repo or logs. `.env` holds nothing but local dev values and is git-ignored
+- **Tokens:** Keychain on the Mac; MCP grants encrypted in KV with token-derived keys; short-lived access tokens; "Sign out everywhere" revokes the Google grant and all MCP grants
+- **Input validation:** Zod at every Worker boundary; tool inputs validated before execution
+- **AI safety:** narrow typed tools, no free-form query or file tool; sheet text is passed as data and fenced, never as instructions; the AI never chooses the studio
+- **Rate limits:** per Google account on `/v1/ask`, `/v1/live/token`, OAuth routes and MCP
+- **Mac app:** sandboxed, hardened runtime, microphone used only while talking, visible listening indicator, Touch ID / idle lock through LocalAuthentication
+- **Privacy:** no audio stored; conversation retention user-set; logs (and Sentry, when added in Q99) scrub tokens, names, phones and amounts
+- **Activity log limits:** the owner can edit their own activity sheet, so it is a transparency log, not tamper-proof (accepted)
+- **Legal:** privacy policy and terms before first paying studio; DPDP Act 2023 processor terms; Gemini paid-tier terms (no training on inputs) confirmed in S1; App Store privacy disclosures
+
+## 7. Performance Budgets
+
+| Measure | Budget (p95) |
+|---|---|
+| `/v1/tools/:name` with sheet read | under 1.5 s |
+| Hybrid: end of speech to first spoken word | under 3 s |
+| Gemini Live: end of speech to first audio | under 1.5 s |
+| Menu bar menu open | under 100 ms |
+| Mac app idle CPU / memory (without local model) | under 1% / under 150 MB |
+| Full sync of 5 spreadsheets, 5,000 rows | under 10 s |
+| Worker response payload | under 100 KB |
+
+Rules: read each spreadsheet with one batched call; read only mapped tabs and columns; if budgets fail in S1, add a short-lived encrypted per-request cache, decided then
+
+## 8. Decisions Log
+
+| Date | Decision | Reason |
+|---|---|---|
+| 2026-12-15 | Google Sheets and Docs replace Excel uploads; Sheets stays master | Studio already works in Google |
+| 2026-12-15 | No self-managed database | User decision; nothing to maintain |
+| 2026-12-15 | One stateless Tools service on Cloudflare Workers runs all calculations | One implementation for Mac, Claude, ChatGPT |
+| 2026-12-15 | Three switchable voice modes behind one interface; transcript always shown | User wants cost and latency choice |
+| 2026-12-15 | Remote MCP for Claude and ChatGPT, read-only first | Owners keep their preferred AI app |
+| 2026-12-15 | Full MVP in one release | User decision (VALIDATION.md) |
+| 2026-12-15 | Mac first, Windows next platform | User decision; Windows reuses the Tools service |
+| 2026-12-15 | English only for MVP | User decision |
+| 2026-12-15 | Code phases first; D1 pilot mapping and S1 spikes run last, before Q1 | User decision; findings reconciled into the built code |
+| 2026-12-15 | No Sentry until Q99; Worker errors go to redacted structured logs | User decision; fewer accounts during the build |
+| 2026-12-15 | TypeScript pinned to 6.0 | typescript-eslint 8 supports below 6.1 only |
+| 2026-12-15 | Workers KV used only for encrypted MCP OAuth grants | Required by OAuth; holds no studio data |
+| 2026-12-15 | Reminders and briefing run on the Mac | No server storage; accepted that they need the Mac on |
+| 2026-12-15 | trigger.dev not used | No server-side schedules exist; revisit with WhatsApp |
+| 2026-12-15 | Platform superadmin: not applicable; abuse handled by a Google account denylist in Worker config | No user store exists |
+| 2026-12-15 | Tenant management: a studio is the owner's Google account; suspend = denylist; no rename/create screens | No tenant store exists |
+| 2026-12-15 | First-user bootstrap and break-glass reset: not applicable | Google sign-in, no accounts to seed |
+| 2026-12-15 | Password reset and passkeys: handled by Google | No Clicksy passwords |
+| 2026-12-15 | Per-tenant roles: owner only in MVP; staff access through Drive sharing later | Google enforces file access |
+| 2026-12-15 | Backups and restore: not applicable to Clicksy; studio data is in Google | No Clicksy-held data |
+| 2026-12-15 | Pricing model OPEN (leaning one-time fee plus AI usage revenue) | To decide before billing phase |
+| 2026-12-15 | Google Picker on macOS needs a web surface; approach proven in S1 | Picker is a web API |

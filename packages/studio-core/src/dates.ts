@@ -1,0 +1,68 @@
+import { describeCell, failed, parsed, type Cell, type ParseResult } from "./sheet";
+
+export const DATE_FORMATS = ["DD/MM/YYYY", "MM/DD/YYYY", "YYYY-MM-DD"] as const;
+export type DateFormat = (typeof DATE_FORMATS)[number];
+
+/** Calendar date as `YYYY-MM-DD`, with no time zone: the studio's local date */
+export type CalendarDate = string;
+
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const SHEETS_EPOCH_UTC = Date.UTC(1899, 11, 30);
+const DAY_MS = 86_400_000;
+
+// Numeric dates follow the tab's declared format; month-name dates ("5 Jan 2026", "05-Jan-26") are read in any tab
+export function parseStudioDate(cell: Cell, format: DateFormat): ParseResult<CalendarDate> {
+  if (typeof cell === "number") return dateFromSerial(cell);
+  if (typeof cell !== "string") return failed(`${describeCell(cell)} is not a date`);
+  const text = cell.trim().toLowerCase();
+
+  const named = /^(\d{1,2})[\s\-/.]+([a-z]{3,9})[\s\-/.,]+(\d{2}|\d{4})$/.exec(text);
+  if (named) {
+    const [, day, monthName = "", year] = named;
+    return buildDate(Number(year), MONTHS.indexOf(monthName.slice(0, 3)) + 1, Number(day), cell);
+  }
+
+  const parts = /^(\d{1,4})[/\-.](\d{1,2})[/\-.](\d{1,4})$/.exec(text);
+  if (!parts) return failed(`${describeCell(cell)} is not a date in ${format}`);
+  const [a, b, c] = [Number(parts[1]), Number(parts[2]), Number(parts[3])];
+  if (format === "YYYY-MM-DD") return buildDate(a, b, c, cell);
+  if (format === "MM/DD/YYYY") return buildDate(c, a, b, cell);
+  return buildDate(c, b, a, cell);
+}
+
+function dateFromSerial(serial: number): ParseResult<CalendarDate> {
+  if (!Number.isFinite(serial) || serial < 1) return failed(`${serial} is not a date`);
+  return parsed(new Date(SHEETS_EPOCH_UTC + Math.floor(serial) * DAY_MS).toISOString().slice(0, 10));
+}
+
+function buildDate(rawYear: number, month: number, day: number, cell: Cell): ParseResult<CalendarDate> {
+  const year = rawYear < 100 ? 2000 + rawYear : rawYear;
+  const date = new Date(Date.UTC(year, month - 1, day));
+  const isRealDate = month >= 1 && date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+  if (!isRealDate || year < 1900) return failed(`${describeCell(cell)} is not a real calendar date`);
+  return parsed(date.toISOString().slice(0, 10));
+}
+
+/** Time of day as `HH:MM` (24 hour) */
+export function parseTimeOfDay(cell: Cell): ParseResult<string> {
+  if (typeof cell === "number" && cell >= 0 && cell < 1) {
+    const minutes = Math.round(cell * 24 * 60);
+    return parsed(formatTime(Math.floor(minutes / 60), minutes % 60));
+  }
+  if (typeof cell !== "string") return failed(`${describeCell(cell)} is not a time`);
+  const match = /^(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)?$/.exec(cell.trim().toLowerCase());
+  if (!match) return failed(`${describeCell(cell)} is not a time`);
+  const [, rawHour, rawMinute = "0", meridiem] = match;
+  let hour = Number(rawHour);
+  const minute = Number(rawMinute);
+  if (meridiem && (hour < 1 || hour > 12)) return failed(`${describeCell(cell)} is not a time`);
+  if (meridiem === "pm" && hour !== 12) hour += 12;
+  if (meridiem === "am" && hour === 12) hour = 0;
+  if (!meridiem && match[2] === undefined) return failed(`${describeCell(cell)} needs minutes or am/pm`);
+  if (hour > 23 || minute > 59) return failed(`${describeCell(cell)} is not a time`);
+  return parsed(formatTime(hour, minute));
+}
+
+function formatTime(hour: number, minute: number): string {
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+}

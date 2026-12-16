@@ -1,0 +1,73 @@
+# Clicksy - Design
+
+UI only. Reference mockup (clickable): https://claude.ai/artifact/3mUSoGUgPAu3CrG6npQzQy
+
+Clicksy is a native SwiftUI app, so it follows macOS conventions (system font, system controls, light and dark appearance). Tailwind does not apply to native Swift UI; any future web surface (Picker page, privacy pages) uses Tailwind
+
+## 1. Tokens
+
+| Token | Light | Use |
+|---|---|---|
+| `accent` | #4F46E5 | Primary buttons, selected tab, switches on, user bubble |
+| `accentSoft` | #EEF0FF (text #3730A3) | Info pills, selected card tint |
+| `text` | #1D1D1F | Body text |
+| `textMuted` | #5F6368 | Descriptions, labels (passes 4.5:1 on white) |
+| `border` | #E3E3E8 | Cards, inputs |
+| `divider` | #EFEFF2 | Rows inside cards |
+| `headerTint` | #FAFAFB | Card header rows and footers |
+| `success` | #ECFDF5 / #047857 | Connected pill |
+| `warning` | #FFFBEB / #92400E | Waiting, at risk |
+| `danger` | #B91C1C, border #FCA5A5 | Disconnect, clear, remove |
+| `neutralPill` | #F2F2F5 / #48484A | Not connected, coming soon |
+
+- Dark appearance uses macOS semantic colours with the same accent; every pairing checked at 4.5:1
+- Type: system font (SF Pro). Window title 13 semibold, page title 17 semibold, card title 13 semibold, body 13, captions 12, pills 11 semibold
+- Radii: cards 10-12, buttons and inputs 6-7, pills fully round, widget circular
+- Spacing: card rows 10 x 16, card gaps 14, settings content padding 18-24
+
+**Artwork:** [assets/widget.png](../assets/widget.png) is for the app icon, floating widget and Account header only. The menu bar uses a monochrome template icon (lens outline with mic) drawn at 18 px
+
+## 2. Components
+
+| Component | States |
+|---|---|
+| Menu bar icon | Idle, listening (filled), syncing, attention dot |
+| Menu bar menu | Header (logo, Clicksy, sync status dot and text), Talk ⌥Space, Reload (sync Google data), Launch at Login check, Settings… ⌘,, Quit ⌘Q |
+| Floating widget | Idle, listening (glowing ring), thinking, speaking, error; hideable |
+| Talk panel | Listening, thinking, answering with cards, error with retry; mode pill; Stop; transcript always visible |
+| Answer card | Title, figures, source sheet and synced time, warnings for incomplete data |
+| Settings window | Toolbar tabs: General, Voice, Integrations, Privacy & Security, Account |
+| Settings card | Tinted header row, switch rows, select rows, button rows |
+| Switch | On, off, disabled, focus ring |
+| Voice mode card | Selected (2 px accent border, tint), unselected, focus |
+| Integration card | Not connected (3-step guide), waiting for sign-in, connected (account, access, last sync, file list, Add files, Sync now, Disconnect), error |
+| AI app connector card | Connector URL with Copy; Claude and ChatGPT rows: connected / not connected |
+| Setup checklist | Each step pending, done, failed |
+| Mapping review | Suggested column per field, confirm, change, unmapped warning |
+| Reminder card | macOS notification with action button |
+
+## 3. Layout and Navigation
+
+- Menu bar dropdown 300 px wide under the icon
+- Floating widget 112 px, bottom-right, 24 px from edges; talk panel 340 px above it
+- Settings window about 920 x 660, toolbar tabs centred; two-column card grids where rows are short
+- First run: welcome, then Connect Google Drive, pick sheets, review mapping, first question; microphone permission is asked at the first Talk, not during setup
+
+## 4. Copy Rules
+
+- Plain, short, studio words from [PRD.md section 5](PRD.md#5-terminology): booking, event, crew, selection, album, milestone
+- Amounts in Indian format: ₹3,45,000; spoken as lakh and thousand
+- Never call package value "received"; say "booked" and "received" distinctly
+- Missing data: "No payment records found in your Payments sheet", never "₹0 pending"
+- Always name the source: "From your Bookings sheet, synced 2 min ago"
+- Ambiguity: ask ("Do you mean Arun Kumar or Arun Raj?")
+- Errors say what happened and what to do: "Your Payments sheet's columns changed. Review mapping"
+- No em dashes; sentence case labels
+
+## 5. Loading and Errors
+
+- Talk panel shows "Listening…" then "Checking your Bookings sheet…" with the sheet name, never a bare spinner
+- Settings sections load with skeleton rows matching the final layout
+- Each integration and section fails on its own with a retry; one failing sheet never blanks the others
+- Offline: show the last cached answer or briefing with its time and an "Offline" pill
+- Service or AI unavailable: "Clicksy can't reach its service right now. Your data is safe in Google Sheets. Retry"

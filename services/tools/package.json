@@ -1,0 +1,21 @@
+{
+  "name": "@clicksy/tools",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "typecheck": "tsc -p .",
+    "test": "vitest run",
+    "build": "WRANGLER_HIDE_BANNER=true wrangler deploy --dry-run --outdir dist --env staging",
+    "deploy:staging": "wrangler deploy --env staging",
+    "deploy:prod": "wrangler deploy --env production"
+  },
+  "dependencies": {
+    "hono": "^5.0.3",
+    "jose": "^6.3.1"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261211.1",
+    "wrangler": "^4.173.1"
+  }
+}
