@@ -59,6 +59,32 @@ import Testing
     }
 }
 
+@Suite struct ChosenReadingVoiceTests {
+    typealias Candidate = SpeakingVoice.Candidate
+    let tara = Candidate(identifier: "com.apple.voice.Tara.premium", name: "Tara", language: "en-IN", isFemale: true, quality: 3)
+    let rishi = Candidate(identifier: "com.apple.voice.compact.en-IN.Rishi", name: "Rishi", language: "en-IN", isFemale: false, quality: 1)
+    let martha = Candidate(identifier: "com.apple.ttsbundle.gryphon_Martha_en-GB_premium", name: "Voice 1", language: "en-GB", isFemale: true, quality: 3)
+    let zarvox = Candidate(identifier: "com.apple.speech.synthesis.voice.Zarvox", name: "Zarvox", language: "en-US", isFemale: false, quality: 1)
+    let siri = Candidate(identifier: "com.apple.siri.natural.Riya", name: "Voice 1", language: "en-IN", isFemale: true, quality: 3)
+
+    @Test func usesTheOwnersVoiceEvenWhenMale() {
+        #expect(SpeakingVoice.choose(from: [tara, rishi], preferred: rishi.identifier) == rishi)
+    }
+
+    @Test func fallsBackToAutomaticWhenTheChosenVoiceIsRemoved() {
+        #expect(SpeakingVoice.choose(from: [tara, rishi], preferred: "com.apple.voice.premium.en-IN.Gone") == tara)
+    }
+
+    @Test func neverOffersSilentSiriOrNoveltyVoices() {
+        #expect(SpeakingVoice.selectable(from: [zarvox, siri, martha, rishi, tara]) == [tara, rishi, martha])
+    }
+
+    @Test func namesPremiumVoicesAppleCallsVoice1() {
+        #expect(martha.title == "Martha, female, Premium")
+        #expect(rishi.title == "Rishi, male")
+    }
+}
+
 @Suite struct EndOfSpeechDetectorTests {
     let start = Date(timeIntervalSince1970: 0)
 
@@ -90,5 +116,29 @@ import Testing
         let samples: [Float] = Array(repeating: 0.1, count: 100)
         let level = samples.withUnsafeBufferPointer(BargeInDetector.decibels)
         #expect(abs(level - -20) < 0.01)
+    }
+}
+
+@Suite struct SmallTalkTests {
+    @Test(arguments: [
+        ("Thank you", SmallTalk.thanks), ("thanks Clicksy", .thanks), ("Thank you so much.", .thanks),
+        ("Hi", .greeting), ("Hello Clicksy", .greeting), ("Good morning", .greeting), ("hey", .greeting),
+        ("Bye", .goodbye), ("Okay, that's all", .goodbye), ("ok got it", .goodbye), ("bye-bye", .goodbye),
+        ("that\u{2019}s all for now, thanks", .thanks),
+        ("Hi and how are you", .greeting), ("Hey Clicksy, how are you doing today?", .greeting),
+        ("Hello, how's it going", .greeting), ("what's up", .greeting), ("I'm good, thank you", .thanks),
+        ("Nice to meet you", .greeting), ("see you later", .goodbye), ("no thanks, that's it", .thanks),
+    ])
+    func recognisesSmallTalkWithNothingElse(text: String, expected: SmallTalk) {
+        #expect(SmallTalk.classify(text) == expected)
+    }
+
+    @Test(arguments: [
+        "Hi, what's due today", "Thanks, and who paid this week", "hello which albums are pending",
+        "Okay show me overdue payments", "", "you", "good", "no",
+        "how much", "How are payments looking", "how are you doing on deliveries", "What's up with the Sharma album",
+    ])
+    func leavesRealQuestionsForTheSheets(text: String) {
+        #expect(SmallTalk.classify(text) == nil)
     }
 }

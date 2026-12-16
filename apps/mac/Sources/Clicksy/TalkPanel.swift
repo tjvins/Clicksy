@@ -16,6 +16,8 @@ final class TalkPanelController: NSObject, NSWindowDelegate {
         super.init()
         panel.titleVisibility = .hidden
         panel.titlebarAppearsTransparent = true
+        // The header carries its own close button, so the traffic lights would only push the header down
+        for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] { panel.standardWindowButton(button)?.isHidden = true }
         panel.isMovableByWindowBackground = true
         panel.level = .floating
         panel.hidesOnDeactivate = false

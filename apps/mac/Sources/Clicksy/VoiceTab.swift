@@ -34,6 +34,7 @@ struct VoiceTab: View {
                 .padding(12)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+            ReadingVoiceCard().frame(maxWidth: .infinity, alignment: .leading)
             jarvisCard.frame(maxWidth: .infinity, alignment: .leading)
             HStack(alignment: .top, spacing: 14) {
                 SettingsCard(title: "Replies", description: "What Clicksy does with an answer to a spoken question") {

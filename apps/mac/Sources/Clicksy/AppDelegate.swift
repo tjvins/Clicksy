@@ -39,6 +39,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self, let briefing = await talk.refreshBriefing() else { return }
             await routine.checkReminders(briefing: briefing)
         }
+        Task { await model.syncAfterLaunch() }
         routine.start()
         lock.onLock = { [weak self] in
             guard let self else { return }

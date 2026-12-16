@@ -14,8 +14,8 @@ const MAX_CELL_LENGTH = 60;
 // What each kind of record and status means, in studio words, so the model can match any owner's own wording
 const ENTITY_MEANINGS: Record<EntityName, string> = {
   Client: "client or customer master list (one row per person)",
-  Booking: "booked jobs or orders (one row per booking: client, event date, package or total amount, advance, balance, booking status)",
-  Event: "a schedule of individual shoots or functions (one row per shoot date, often several per booking)",
+  Booking: "booked jobs or orders (one row per booking: client, event date, package or total amount, advance, balance, booking status, often who shoots it)",
+  Event: "a schedule of individual shoots or functions (one row per shoot date, often several per booking, sometimes with who shoots it)",
   CrewAssignment: "crew or staff assignments per shoot date (who works which shoot)",
   Payment: "money received from clients (one row per payment received)",
   PaymentMilestone: "planned instalments with due dates (advance, second instalment, final payment)",

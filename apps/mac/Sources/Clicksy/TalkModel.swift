@@ -44,6 +44,7 @@ final class TalkModel {
     func ask(_ rawQuestion: String) async {
         let question = rawQuestion.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !question.isEmpty, !isBusy, let tools = app.tools else { return }
+        if let smallTalk = SmallTalk.classify(question) { return answerLocally(question, with: smallTalk.reply) }
         let turns = conversation.turns
         let started = generation
         conversation.append(.init(role: .user, text: String(question.prefix(1000))))
@@ -67,6 +68,14 @@ final class TalkModel {
             }
             status = .failed(ErrorCopy(error), retry: question)
         }
+    }
+
+    /// "Hi" or "thank you" needs no sheet, so no tool runs and nothing reaches the AI
+    private func answerLocally(_ question: String, with reply: String) {
+        conversation.append(.init(role: .user, text: question))
+        conversation.append(.init(role: .assistant, text: reply))
+        status = .idle
+        onAnswer?(reply)
     }
 
     /// Full Jarvis never falls back to `/v1/ask`: the owner chose no cloud AI, so a Mac that can't run it gets an error

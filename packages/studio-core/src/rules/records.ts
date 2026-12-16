@@ -4,6 +4,9 @@ import type { STATUS_SETS } from "../statuses";
 
 type StatusOf<S extends keyof typeof STATUS_SETS> = keyof (typeof STATUS_SETS)[S];
 
+/** Crew named on a booking or shoot row. Optional so rows built in code need not list them; read from a sheet they are always present */
+export type CrewCells = { photographer?: string | null; videographer?: string | null; crewNames?: string | null };
+
 // Typed views of normalised rows. Amounts are paise; null means the cell was empty, never zero
 export type BookingRecord = {
   bookingRef: string | null;
@@ -19,7 +22,7 @@ export type BookingRecord = {
   start: string | null;
   end: string | null;
   venue: string | null;
-};
+} & CrewCells;
 export type PaymentRecord = {
   clientName: string;
   bookingRef: string | null;
@@ -36,7 +39,7 @@ export type EventRecord = {
   start: string | null;
   end: string | null;
   venue: string | null;
-};
+} & CrewCells;
 export type CrewRecord = { eventDate: CalendarDate; clientName: string | null; crewName: string; role: string | null; callTime: string | null };
 export type StageStatus = StatusOf<"stage">;
 export type ProjectRecord = {

@@ -42,6 +42,7 @@ Clicksy is a native SwiftUI app, so it follows macOS conventions (system font, s
 | Settings card | Tinted header row, switch rows, select rows, button rows |
 | Switch | On, off, disabled, focus ring |
 | Voice mode card | Selected (2 px accent border, tint), unselected, focus, unavailable (badge "Preparing" or "Not available") |
+| Reading voice card | Voice tab, under Voice mode: Voice select (Automatic, then voices grouped by Indian, British, American English; detail names the Automatic voice) with Play sample, Speed segmented control (Relaxed, Normal, Quick), tinted footer pointing to Premium voices with Open System Settings; changing the voice plays the sample |
 | Integration card | Not connected (3-step guide), waiting for sign-in, connected (account, access, last sync, file list, Add files, Sync now, Disconnect), error |
 | AI app connector card | Connector URL with Copy; Claude and ChatGPT rows: connected / not connected |
 | Setup checklist | Each step pending, done, failed |

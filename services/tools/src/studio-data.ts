@@ -1,5 +1,6 @@
 import {
   addNormalisedTab,
+  addUnmappedCrewColumns,
   addRemapNeeded,
   checkStructure,
   createStudioData,
@@ -58,5 +59,5 @@ async function addTab(data: StudioData, tab: TabMapping, name: string, rows: Par
     addRemapNeeded(data, tab, name, structure.missingHeaders, structure.duplicateHeaders);
     return;
   }
-  addNormalisedTab(data, tab, name, normaliseTab(rows, tab));
+  addNormalisedTab(data, tab, name, normaliseTab(rows, addUnmappedCrewColumns(tab, rows[tab.headerRow - 1] ?? [])));
 }

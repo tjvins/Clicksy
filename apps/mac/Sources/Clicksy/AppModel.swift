@@ -35,6 +35,8 @@ final class AppModel {
     var aiApps: [AIAppRow]?
     var aiAppsError: String?
     var disconnectingApp: AIAppKind?
+    /// Sign-in restore started at init; the launch sync waits for it
+    @ObservationIgnored private var restoring: Task<Void, Never>?
     var firstQuestionAsked = UserDefaults.standard.bool(forKey: "firstQuestionAsked") {
         didSet { UserDefaults.standard.set(firstQuestionAsked, forKey: "firstQuestionAsked") }
     }
@@ -52,7 +54,7 @@ final class AppModel {
         self.account = account
         drive = DriveAppData(account: account)
         tools = ToolsClient(baseURL: config.toolsURL, account: account)
-        Task { await restore() }
+        restoring = Task { await restore() }
     }
 
     var isConnected: Bool { if case .connected = connection { true } else { false } }
@@ -308,6 +310,13 @@ final class AppModel {
             problems.record(error, area: "sync")
             syncError = String(describing: error)
         }
+    }
+
+    /// Every launch reloads Google data once the saved sign-in is back; skipped until sheets are picked and their mapping confirmed
+    func syncAfterLaunch() async {
+        await restoring?.value
+        guard let settings, !settings.pickedFiles.isEmpty, settings.mappingConfirmedAt != nil else { return }
+        await syncNow()
     }
 
     /// Runs after a successful sync (briefing and reminders refresh)

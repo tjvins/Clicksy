@@ -28,6 +28,7 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 | M8 | Privacy & Security and Account tabs | DONE ([archive](PLAN_ARCHIVE.md#m8---privacy--security-and-account-tabs)) |
 | T7 | MCP server for Claude and ChatGPT | DONE ([archive](PLAN_ARCHIVE.md#t7---mcp-server)) |
 | M9 | AI apps card in Integrations | DONE ([archive](PLAN_ARCHIVE.md#m9---ai-apps-card-in-integrations)) |
+| M10 | Fast answers: local studio copy, answers in 2 s on slow internet | TODO |
 | D1 | Pilot sheets inspection and mapping specification | PARKED |
 | S1 | Technical spikes: Picker, latency, models, speech, Live token | IN PROGRESS |
 | Q1 | Pilot release: notarized DMG, legal pages, reconciliation | TODO |
@@ -43,6 +44,40 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 
 
 
+
+## M10 - Fast answers
+
+**Goal:** an answer appears within 2 s of asking, even on slow or no internet (user decision, 2026-12-16: today answers take 6-10 s and Indian studio internet is often slow)
+**Depends on:** M7 (Full Jarvis), M8 (Privacy & Security tab)
+
+**Why this design:** on a slow connection every trip over the owner's internet costs 1-3 s, so 2 s is only reachable with no trip at all. Full Jarvis already runs the AI on the Mac; this phase moves its data and calculations there too. Gemini modes still need the internet and are sped up by a server copy, but are not held to 2 s on slow internet
+
+**Tasks**
+- [ ] Measure first, on the real connected account: log per step (token check, mapping read, sheet read, each model turn, card shown, first spoken word) with the correlation id, for Typed, Hybrid, Live and Full Jarvis; record the baseline in this section
+- [ ] Bundle `packages/studio-core` plus the tool runner and the fenced `modelResult` builder (moved from `services/tools` into studio-core so both share it) into one JS file with esbuild; run it on the Mac in JavaScriptCore. No calculation is rewritten in Swift
+- [ ] Parity test: every tool over the T5/T6 fixtures gives byte-identical `result` and `modelResult` from the Worker and from the Mac bundle; `pnpm check` runs it
+- [ ] Local studio copy: on connect, Reload and every 15 min while online, the Mac reads the mapped tabs straight from Google (one `batchGet` per spreadsheet, same `drive.file` token) and stores the rows in an encrypted file in the app container (`EncryptedCache`, AES-GCM, key in the Keychain). Before re-reading, one Drive `modifiedTime` check per spreadsheet skips unchanged ones. Mapping profile cached the same way
+- [ ] Full Jarvis tool calls run against the local copy through the bundle, never `/v1/tools`, when the copy exists; with no copy it falls back to `/v1/tools` as today
+- [ ] Single-pass answers: prewarm the Foundation Models session when the talk panel opens; the model picks one tool and its arguments in one guided-generation call; the card and spoken sentence come from the existing presenters, so a second model turn is needed only for questions that need two or more tools
+- [ ] Freshness: every answer from the local copy shows "From your sheets, updated 10:42"; a copy older than 24 h shows an amber "Data may be out of date - Reload" line; Reload shows progress and the last update time
+- [ ] Activity log offline: local tool calls queue their activity rows (encrypted, with correlation ids) and flush in order when online through a new `POST /v1/activity` (Zod-validated, at most 100 rows a call, same auth as `/v1/tools`)
+- [ ] Consent: setup checklist step and a Privacy & Security switch "Keep an encrypted copy of my studio data on this Mac for fast and offline answers" (on after the owner accepts in setup). Off deletes the copy and the queue. Disconnect and "Remove all Clicksy data" wipe both. Location is fixed to the app container (a user-chosen folder could not be encrypted and locked the same way)
+- [ ] Server copy for Gemini modes and Claude/ChatGPT: per-isolate memory cache of the Google token check (until token expiry), mapping profile and sheet rows (60 s, keyed by SHA-256 of token and spreadsheet id, revalidated by Drive `modifiedTime`); no studio data written to KV or disk
+- [ ] Update ARCHITECTURE (module map, data locations, budgets, decisions), DESIGN (freshness line, consent copy) and PRD if a feature description changes
+
+**Exit criteria**
+- Full Jarvis, on the real connected account, 20 of the T6 questions: answer card on screen p95 under 2 s from Enter or end of speech, measured three ways: normal Wi-Fi, macOS Network Link Conditioner "Very Bad Network", and Wi-Fi off
+- Parity test green: Mac bundle and Worker give identical results for every tool
+- A sheet edited at Google shows in the next answer within 15 min while online, or at once after Reload; a stale copy shows the warning
+- Activity rows made offline appear in the Activity sheet, in order, after reconnecting
+- Switching the copy off, disconnecting and "Remove all Clicksy data" each leave no copy file or queue on disk (checked by listing the container)
+- Gemini modes: second and later tool calls in one question skip the Google sheet read (seen in the timing log); baseline versus after recorded
+
+**Six hats:** product owner: the 2 s promise is made for Full Jarvis, and Gemini modes are honestly "faster", not 2 s; end user: the owner keeps working in their sheets and sees when an answer is from an older copy; architect: one studio-core in two runtimes, guarded by the parity test, no second implementation; developer: reuse `EncryptedCache`, presenters and the tool registry, add one endpoint; designer: one freshness line, one consent switch, no new screen; QA: measured on the real account under throttled and offline networks, never only on fixtures
+
+**Result:** (filled in when DONE)
+
+---
 
 ## D1 - Pilot sheets inspection and mapping specification
 

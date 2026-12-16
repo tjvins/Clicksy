@@ -1,4 +1,5 @@
 import { getFieldSpecs, type EntityName } from "./entities";
+import type { TabMapping } from "./mapping-profile";
 import { isBlank, type Cell } from "./sheet";
 
 const HEADER_SCAN_ROWS = 10;
@@ -58,4 +59,25 @@ function scoreHeader(normalised: string, field: string, synonyms: readonly strin
 
 function longestMatch(normalised: string, synonyms: readonly string[]): number {
   return Math.max(0, ...synonyms.filter((s) => normalised.includes(s)).map((s) => s.length));
+}
+
+const CREW_FIELDS = ["photographer", "videographer", "crewNames"];
+
+/**
+ * A mapping saved before bookings and shoots had crew fields lists none of them, so the owner's "Photographer" column
+ * would never be read. Adds each crew field the mapping leaves out when one unmapped header names it exactly
+ */
+export function addUnmappedCrewColumns(tab: TabMapping, headers: readonly Cell[]): TabMapping {
+  if (tab.entity !== "Booking" && tab.entity !== "Event") return tab;
+  const mappedHeaders = new Set(Object.values(tab.columns).map(normaliseHeader));
+  const normalised = headers.map(normaliseHeader);
+  const unmapped = headers.filter((header) => {
+    const name = normaliseHeader(header);
+    return name !== "" && !mappedHeaders.has(name) && normalised.filter((other) => other === name).length === 1;
+  });
+  const added = suggestMapping(tab.entity, unmapped).suggestions.filter(
+    (suggestion) => CREW_FIELDS.includes(suggestion.field) && suggestion.confidence === "high" && !Object.hasOwn(tab.columns, suggestion.field),
+  );
+  if (added.length === 0) return tab;
+  return { ...tab, columns: { ...tab.columns, ...Object.fromEntries(added.map((suggestion) => [suggestion.field, suggestion.header])) } };
 }

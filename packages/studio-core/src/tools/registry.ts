@@ -5,7 +5,7 @@ import { findEnquiriesWithoutQuote, findQuoteFollowUps } from "../rules/enquirie
 import { calculateBalances, calculateMonthlyCollections, findMilestonesDue, type BalancesResult, type BookingBalance } from "../rules/payments";
 import { countByStage, findApprovalWaits, findDeliveriesAtRisk, findSelectionPending, listOpenProjects, listTrackedStages } from "../rules/pipeline";
 import { linkToBooking, nameKey, noRecords, type BookingRecord, type RuleResult } from "../rules/records";
-import { checkDateAvailability, findClashes, listActiveCrew, listScheduledEvents, listUpcomingEvents } from "../rules/schedule";
+import { checkDateAvailability, findClashes, listActiveCrew, listCrew, listScheduledEvents, listUpcomingEvents } from "../rules/schedule";
 import { STATUS_SETS } from "../statuses";
 import { buildDailyBriefing } from "./briefing";
 import { searchClients } from "./clients";
@@ -140,7 +140,7 @@ const checkAvailability = defineTool({
 
 const getCrewSchedule = defineTool({
   name: "getCrewSchedule",
-  description: "Crew assignments for N days (default 7) from a date (default today), optionally for one crew member",
+  description: "Who works which shoot (photographer, videographer, other crew) for N days (default 7) from a date (default today), optionally for one crew member",
   input: z.strictObject({
     crewName: z.string().trim().min(1).max(100).optional(),
     from: calendarDate.optional(),
@@ -148,7 +148,7 @@ const getCrewSchedule = defineTool({
   }),
   entities: SCHEDULE,
   run: (data, input, { today }) => {
-    if (data.crew.length === 0) return ok(noRecords("no crew records"));
+    if (listCrew(scheduleOf(data)).length === 0) return ok(noRecords("no crew records"));
     const from = input.from ?? today;
     const to = addDays(from, input.days - 1);
     const key = input.crewName ? nameKey(input.crewName) : null;

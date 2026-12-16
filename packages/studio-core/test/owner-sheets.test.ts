@@ -6,7 +6,9 @@ import { viewRecords, type BookingRecord, type PaymentRecord, type ProjectRecord
 import { calculateBalances } from "../src/rules/payments";
 import { listScheduledEvents, listUpcomingEvents } from "../src/rules/schedule";
 import { buildDailyBriefing } from "../src/tools/briefing";
-import { createStudioData } from "../src/tools/data";
+import { addNormalisedTab, createStudioData } from "../src/tools/data";
+import { findTool, runTool } from "../src/tools/registry";
+import { addUnmappedCrewColumns } from "../src/headers";
 
 // Rows shaped like a real studio's registers (S1, 2026-12-16): its own column names and its own status words
 const HASH = "0".repeat(64);
@@ -184,5 +186,48 @@ describe("rows the owner types in later", () => {
     data.bookings.push(...viewRecords<BookingRecord>(normaliseTab(typedRows, bookingsTab).records, [...BOOKING_FIELDS]));
     const { result } = buildDailyBriefing(data, "2026-12-16");
     expect(result.upcomingShoots?.map((shoot) => `${shoot.date} ${shoot.clientName}`)).toEqual(["2026-12-17 Nikhil Reddy", "2026-12-18 Anil Kumar"]);
+  });
+});
+
+// The owner's Booking Register names the photographer and videographer on each booking and keeps no crew sheet (2026-12-16)
+describe("crew named on the booking register", () => {
+  const headers = ["Booking ID", "Booking Date", "Customer ID", "Customer Name", "Package Name", "Event Type", "Event Date", "Start Time", "End Time", "Venue", "Photographer", "Videographer"];
+  const rows = [
+    headers,
+    ["BK-1006", "2026-12-17", "CUST-044", "Nikhil Reddy", "Royal Wedding Gold", "Wedding", "2026-12-17", "09:00 AM", "09:30 PM", "Falaknuma Palace, Hyderabad", "Siddharth Rao", "Karthik Nair"],
+    ["BK-1007", "2026-12-16", "CUST-043", "Priya Deshmukh", "Royal Wedding Gold", "Engagement", "2026-12-16", "05:30 PM", "09:30 PM", "ITC Grand Chola, Chennai", "Siddharth Rao", "Karthik Nair"],
+  ];
+  // Saved before bookings had crew fields: the photographer and videographer columns are not in it
+  const savedTab: TabMapping = {
+    spreadsheetId: "s-register", spreadsheetTitle: "Booking Register", tab: "Sheet1", entity: "Booking", headerRow: 1,
+    columns: { bookingRef: "Booking ID", clientName: "Customer Name", eventType: "Event Type", eventDate: "Event Date", start: "Start Time", end: "End Time", venue: "Venue" },
+    dateFormat: "YYYY-MM-DD", currency: "INR", structureHash: HASH,
+  };
+  const studioFrom = (tab: TabMapping) => {
+    const data = createStudioData();
+    addNormalisedTab(data, tab, "Booking Register", normaliseTab(rows, tab));
+    return data;
+  };
+  const run = (name: string, data: ReturnType<typeof createStudioData>) => {
+    const tool = findTool(name);
+    if (!tool) throw new Error(`no tool ${name}`);
+    return runTool(tool, data, tool.input.parse({}), { today: "2026-12-16" });
+  };
+
+  it("finds the photographer and videographer columns a saved mapping does not list", () => {
+    expect(addUnmappedCrewColumns(savedTab, headers).columns).toMatchObject({ photographer: "Photographer", videographer: "Videographer" });
+  });
+
+  it("answers who shoots today from the booking row, with no crew sheet", () => {
+    const data = studioFrom(addUnmappedCrewColumns(savedTab, headers));
+    expect(run("getTodaySchedule", data).result).toMatchObject({
+      events: [{ clientName: "Priya Deshmukh", crew: [{ crewName: "Siddharth Rao", role: "photographer" }, { crewName: "Karthik Nair", role: "videographer" }] }],
+    });
+    expect(run("getCrewSchedule", data).result).toMatchObject({ kind: "ok", assignments: expect.arrayContaining([expect.objectContaining({ eventDate: "2026-12-17", crewName: "Karthik Nair" })]) });
+  });
+
+  it("does not flag a staffed booking as a shoot with no crew", () => {
+    const { result } = run("getClashes", studioFrom(addUnmappedCrewColumns(savedTab, headers)));
+    expect(result).toMatchObject({ clashes: [] });
   });
 });

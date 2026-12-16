@@ -25,6 +25,7 @@ struct TalkView: View {
         }
         .frame(width: TalkPanelController.width, height: TalkPanelController.height)
         .background(Theme.card)
+        .ignoresSafeArea(.container, edges: .top)
         .onAppear { isFieldFocused = true }
     }
 
@@ -41,7 +42,7 @@ struct TalkView: View {
             Button(action: close) { Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)) }
                 .buttonStyle(.borderless).help("Close (Esc)")
         }
-        .padding(.leading, 14).padding(.trailing, 10).padding(.top, 30).padding(.bottom, 8)
+        .padding(.leading, 14).padding(.trailing, 10).padding(.vertical, 10)
     }
 
     private var transcript: some View {

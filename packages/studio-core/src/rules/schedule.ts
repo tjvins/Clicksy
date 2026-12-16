@@ -1,5 +1,5 @@
 import type { CalendarDate } from "../dates";
-import { linkToBooking, nameKey, type BookingRecord, type CrewRecord, type EventRecord, type ProjectRecord } from "./records";
+import { linkToBooking, nameKey, type BookingRecord, type CrewCells, type CrewRecord, type EventRecord, type ProjectRecord } from "./records";
 
 export type ScheduleData = { bookings: readonly BookingRecord[]; events: readonly EventRecord[]; crew: readonly CrewRecord[]; projects: readonly ProjectRecord[] };
 
@@ -55,9 +55,47 @@ function jobShoots(projects: readonly ProjectRecord[], scheduled: readonly { eve
   });
 }
 
-/** Crew rows, minus those for a client whose only booking is cancelled */
+/**
+ * Every crew assignment: crew sheet rows, plus the people named in a booking or shoot row's photographer, videographer
+ * or crew column, so a studio that keeps no separate crew sheet still has crew. A person already on the crew sheet for
+ * that shoot is not listed twice, and a cancelled booking names no crew
+ */
+export function listCrew(data: ScheduleData): CrewRecord[] {
+  const fromRows = [
+    ...data.bookings.flatMap((booking) => (booking.eventDate !== null && booking.status !== "cancelled" ? crewFromCells(booking, booking.eventDate, booking.clientName) : [])),
+    ...data.events.flatMap((event) => crewFromCells(event, event.date, event.clientName)),
+  ];
+  const seen = new Set(data.crew.map(crewKey));
+  return [
+    ...data.crew,
+    ...fromRows.filter((row) => {
+      if (seen.has(crewKey(row))) return false;
+      seen.add(crewKey(row));
+      return true;
+    }),
+  ];
+}
+
+const CREW_ROLES = [["photographer", "photographer"], ["videographer", "videographer"], ["crewNames", null]] as const;
+
+// "Rohan, Karthik", "Rohan / Karthik" and "Rohan & Karthik" each name two people
+function crewFromCells(cells: CrewCells, eventDate: CalendarDate, clientName: string): CrewRecord[] {
+  return CREW_ROLES.flatMap(([field, role]) =>
+    (cells[field] ?? "")
+      .split(/\s*(?:[,;/+&\n]|\band\b)\s*/i)
+      .map((name) => name.trim())
+      .filter((name) => name !== "")
+      .map((crewName) => ({ eventDate, clientName, crewName, role, callTime: null })),
+  );
+}
+
+function crewKey(row: CrewRecord): string {
+  return `${row.eventDate}|${nameKey(row.clientName ?? "")}|${nameKey(row.crewName)}`;
+}
+
+/** Crew assignments, minus those for a client whose only booking is cancelled */
 export function listActiveCrew(data: ScheduleData): CrewRecord[] {
-  return data.crew.filter((row) => {
+  return listCrew(data).filter((row) => {
     if (!row.clientName) return true;
     const link = linkToBooking({ bookingRef: null, clientName: row.clientName }, data.bookings);
     return !(link.kind === "linked" && link.booking.status === "cancelled");

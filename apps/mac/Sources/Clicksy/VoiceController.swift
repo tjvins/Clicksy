@@ -137,8 +137,8 @@ final class VoiceController {
         case .userTranscript(let text, let isFinal):
             liveTranscript = isFinal ? "" : text
             guard isFinal else { return }
-            // Nothing heard before the no-speech timeout: the owner has gone quiet, so the conversation ends here
-            isInConversation = !text.isEmpty
+            // Nothing heard before the no-speech timeout, or only "thank you" or "bye": the conversation ends here
+            isInConversation = !text.isEmpty && SmallTalk.classify(text) == nil
             guard !text.isEmpty else { return }
             lastQuestionWasSpoken = true
             Task {

@@ -168,7 +168,8 @@ func entityLabel(_ entity: String) -> String {
 /// The left-hand labels in the owner's words, not Clicksy's field names
 func ownerFieldLabel(_ field: String, entity: String) -> String {
     let common = ["clientName": "Client's name", "bookingRef": "Booking number", "status": "Status", "phone": "Phone", "email": "Email",
-                  "venue": "Venue", "start": "Start time", "end": "End time", "eventType": "Event type", "eventDate": "Event date"]
+                  "venue": "Venue", "start": "Start time", "end": "End time", "eventType": "Event type", "eventDate": "Event date",
+                  "photographer": "Photographer", "videographer": "Videographer", "crewNames": "Other crew"]
     let byEntity: [String: [String: String]] = [
         "Booking": ["packageValue": "Total amount", "amountPaid": "Paid so far (advance)", "balanceDue": "Balance still due", "status": "Booking status"],
         "Payment": ["amount": "Amount received", "date": "Date received", "method": "Paid by (UPI, cash…)", "reference": "Transaction number", "status": "Payment status"],

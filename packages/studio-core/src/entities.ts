@@ -15,6 +15,12 @@ const email = (): FieldSpec => ({ type: "email", required: false, synonyms: ["em
 const clientName = (required: boolean) => text(required, "client", "client name", "customer", "customer name", "name", "couple", "party name");
 const bookingRef = () => text(false, "booking id", "booking ref", "booking no", "booking number", "ref", "reference id", "job id", "order id");
 const stage = (...synonyms: string[]) => status("stage", ...synonyms);
+// Who shoots it, named on the booking or shoot row itself; a cell may hold several names
+const crewColumns = () => ({
+  photographer: text(false, "photographer", "photographers", "lead photographer", "main photographer", "candid photographer"),
+  videographer: text(false, "videographer", "videographers", "cinematographer", "video crew"),
+  crewNames: text(false, "crew", "team", "staff", "assigned crew", "assigned to", "team members"),
+});
 
 // Entity fields from ARCHITECTURE section 3.2; synonyms are lowercase header words studios use
 export const ENTITY_FIELDS = {
@@ -38,6 +44,7 @@ export const ENTITY_FIELDS = {
     start: time("start", "start time", "from", "time"),
     end: time("end", "end time", "to"),
     venue: text(false, "venue", "location", "place", "hall"),
+    ...crewColumns(),
   },
   Event: {
     bookingRef: bookingRef(),
@@ -47,6 +54,7 @@ export const ENTITY_FIELDS = {
     start: time("start", "start time", "from", "time"),
     end: time("end", "end time", "to"),
     venue: text(false, "venue", "location", "place", "hall"),
+    ...crewColumns(),
   },
   CrewAssignment: {
     eventDate: date(true, "date", "event date", "shoot date"),
