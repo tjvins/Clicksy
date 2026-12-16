@@ -65,6 +65,13 @@ public struct ToolsClient: Sendable {
         try await post("v1/jarvis/session", body: [String: String]())
     }
 
+    /// Records the sign-out cutoff: ID tokens and MCP grants issued before now are refused from the next request
+    public func signOutEverywhere() async throws {
+        struct Reply: Decodable { let signedOut: Bool }
+        let reply: Reply = try await post("v1/account/sign-out-everywhere", body: [String: String]())
+        guard reply.signedOut else { throw ToolsError.malformedResponse("sign-out was not recorded") }
+    }
+
     private func post<Body: Encodable, Reply: Decodable>(_ path: String, body: Body, headers: [String: String] = [:]) async throws -> Reply {
         let tokens = try await account.currentTokens()
         var request = URLRequest(url: baseURL.appending(path: path))

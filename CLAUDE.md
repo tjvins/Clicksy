@@ -40,7 +40,7 @@ Status lives only in `docs/PLAN.md` (never log phases here)
 ## Hard Rules
 
 - **Never edit, move or rename `ref/Panda-Studio-AI-Engineering-Development-Blueprint.md`.** Read "Panda" in it as Clicksy; where it conflicts with `docs/`, `docs/` wins
-- No self-managed database: no PostgreSQL, ORM or user table. Studio data stays in the owner's Google Sheets; Workers KV holds only encrypted MCP OAuth grants
+- No self-managed database: no PostgreSQL, ORM or user table. Studio data stays in the owner's Google Sheets; Workers KV holds only encrypted MCP OAuth grants and per-account sign-out cutoffs (hashed `sub`, no studio data)
 - All business calculations live in `packages/studio-core` and run in the Tools service; the Mac app never reimplements them in Swift
 - Money is integer paise; never floating point. A payment with no due date is never overdue; missing data is never reported as zero
 - The AI never calculates totals or chooses the studio; studio identity comes only from the verified Google token

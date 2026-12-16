@@ -51,7 +51,7 @@ assets/                Brand artwork (widget.png)
 | Activity log | "Clicksy Activity" sheet created by Clicksy in the owner's Drive, appended only by Clicksy |
 | Google refresh token (Mac) | Keychain |
 | Google refresh token (MCP connector) | Inside the OAuth grant in Workers KV, encrypted with a key derived from the connector's own token, so the service cannot read it without that token |
-| Conversation history | Mac only, encrypted, retention set by the owner |
+| Conversation history | Mac only, encrypted, retention set by the owner (1 day, 7 days, 30 days by default, until cleared, or not kept); pruned on load and at every save |
 | Audio | Never stored |
 | Studio identity | The owner's Google account id (`sub`) |
 
@@ -160,6 +160,7 @@ Write tools (record payment, update stage) return a proposed change; the owner c
 | `POST /v1/mapping/suggest` | Suggest mapping for picked sheets (`{ spreadsheetIds }`, max 10; first 10 rows of up to 30 tabs each; returns header row, headers, structure hash and up to 3 entity candidates per tab, each with its suggested columns and every `fields` entry (name, required, type) for the review screen, plus `tabCount`) | Same |
 | `POST /v1/jarvis/session` | Full Jarvis: `{ instructions, nonce, tools: [{ name, description, parameters }] }` for the on-device model; no AI call | Same |
 | `POST /v1/live/token` | Single-use Gemini Live token (10 min) with prompt and tools locked in; returns `{ token, model, expiresAt, nonce }` | Same |
+| `POST /v1/account/sign-out-everywhere` | Records the account's sign-out cutoff (unix seconds minus a 5 s clock margin) in `OAUTH_KV` under a SHA-256 of `sub`; from then on every ID token issued before it gets 401 `SIGNED_OUT`, and so must every MCP grant (T7) | Google ID token |
 | `/mcp` | MCP endpoint (streamable HTTP) | Clicksy OAuth access token |
 | `/authorize`, `/token`, `/register` | OAuth for MCP clients, sign-in delegated to Google | Public, rate limited |
 | `GET /health`, `GET /ready` | Liveness; readiness checks Google and Gemini reachability | Public |
@@ -177,11 +178,11 @@ Write tools (record payment, update stage) return a proposed change; the owner c
 - **Sign-in:** Google only. Worker verifies ID token signature, issuer, audience and expiry on every request
 - **Google scopes:** `openid`, `email`, `drive.file`, `drive.appdata`. Never full `drive` or `spreadsheets` (avoids restricted-scope review); scope classification and Google verification started in phase T2
 - **Secrets:** Gemini key and OAuth client secret only in Worker secrets; never in the app bundle, repo or logs. `.env` holds nothing but local dev values and is git-ignored
-- **Tokens:** Keychain on the Mac; MCP grants encrypted in KV with token-derived keys; short-lived access tokens; "Sign out everywhere" revokes the Google grant and all MCP grants
+- **Tokens:** Keychain on the Mac; MCP grants encrypted in KV with token-derived keys; short-lived access tokens; "Sign out everywhere" records a cutoff on the Worker first (older ID tokens and MCP grants refused), then the Mac revokes the Google grant and clears itself; a Mac that gets `SIGNED_OUT` drops its own refresh token. KV is eventually consistent, so another Cloudflare location may accept an old token for up to about 60 s (accepted)
 - **Input validation:** Zod at every Worker boundary; tool inputs validated before execution
 - **AI safety:** narrow typed tools, no free-form query or file tool; sheet text is passed as data and fenced, never as instructions; the AI never chooses the studio
 - **Rate limits:** per Google account on `/v1/ask`, `/v1/live/token`, `/v1/tools`, `/v1/mapping` and `/v1/jarvis/session` (120 a minute), OAuth routes and MCP
-- **Mac app:** sandboxed, hardened runtime, microphone used only while talking, visible listening indicator, Touch ID / idle lock through LocalAuthentication
+- **Mac app:** sandboxed, hardened runtime, microphone used only while talking, visible listening indicator, Touch ID / idle lock through LocalAuthentication (`.deviceOwnerAuthentication`, so the Mac password also works; locks after the chosen system idle time, 1 min to 1 h, or when the screen locks or sleeps, but not while a voice turn is running; gates the talk panel, hotkey and Settings); "Remove all Clicksy data from this Mac" revokes Google, deletes the Application Support folder, every Keychain item of the service and the preferences domain, checks they are gone, then quits; "Report a problem" saves a text file with error codes and correlation ids only
 - **Privacy:** no audio stored; conversation retention user-set; logs (and Sentry, when added in Q99) scrub tokens, names, phones and amounts
 - **Activity log limits:** the owner can edit their own activity sheet, so it is a transparency log, not tamper-proof (accepted)
 - **Legal:** privacy policy and terms before first paying studio; DPDP Act 2023 processor terms; Gemini paid-tier terms (no training on inputs) confirmed in S1
@@ -230,3 +231,4 @@ Rules: read each spreadsheet with one batched call; read only mapped tabs and co
 | 2026-12-15 | Backups and restore: not applicable to Clicksy; studio data is in Google | No Clicksy-held data |
 | 2026-12-15 | Pricing model OPEN (leaning one-time fee plus AI usage revenue) | To decide before billing phase |
 | 2026-12-15 | Google Picker on macOS needs a web surface; approach proven in S1 | Picker is a web API |
+| 2026-12-16 | `OAUTH_KV` also holds one sign-out cutoff per account, keyed by a hash of `sub` (no studio data) | Google ID tokens stay valid an hour after revocation; the cutoff makes the next request fail |

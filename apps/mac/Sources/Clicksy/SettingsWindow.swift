@@ -4,11 +4,11 @@ import SwiftUI
 /// Settings window with toolbar tabs (DESIGN section 2 and 3: about 920 x 660, tabs centred)
 @MainActor
 final class SettingsWindowController: NSWindowController {
-    init(model: AppModel, voice: VoiceController, routine: RoutineSettings) {
+    init(model: AppModel, voice: VoiceController, routine: RoutineSettings, lock: AppLock, talk: TalkModel) {
         let tabs = NSTabViewController()
         tabs.tabStyle = .toolbar
         for tab in SettingsTab.allCases {
-            let item = NSTabViewItem(viewController: NSHostingController(rootView: tab.view(model, voice, routine)))
+            let item = NSTabViewItem(viewController: NSHostingController(rootView: tab.view(model, voice, routine, lock, talk)))
             item.label = tab.title
             item.image = NSImage(systemSymbolName: tab.symbol, accessibilityDescription: tab.title)
             tabs.addTabViewItem(item)
@@ -52,19 +52,13 @@ enum SettingsTab: CaseIterable {
     }
 
     @MainActor @ViewBuilder
-    func view(_ model: AppModel, _ voice: VoiceController, _ routine: RoutineSettings) -> some View {
+    func view(_ model: AppModel, _ voice: VoiceController, _ routine: RoutineSettings, _ lock: AppLock, _ talk: TalkModel) -> some View {
         switch self {
         case .general: GeneralTab(routine: routine)
         case .voice: VoiceTab(voice: voice)
         case .integrations: IntegrationsTab(model: model)
-        case .privacy:
-            EmptyTab(title: "Privacy & Security", symbol: "lock.shield",
-                     headline: "Your studio data stays in Google Sheets",
-                     detail: "Touch ID, history and sign-out controls appear here once Google Drive is connected.")
-        case .account:
-            EmptyTab(title: "Account", symbol: "person.crop.circle",
-                     headline: "Not signed in",
-                     detail: "Your Google account shows here after you connect Google Drive in Integrations.")
+        case .privacy: PrivacyTab(model: model, lock: lock, talk: talk)
+        case .account: AccountTab(model: model)
         }
     }
 }

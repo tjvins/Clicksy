@@ -60,6 +60,7 @@ final class TalkModel {
             onAnswer?(reply.answer)
         } catch {
             guard generation == started else { return }
+            app.problems.record(error, area: "ask")
             if let error = error as? ToolsError {
                 app.noteError(error)
                 isOffline = error == .offline
@@ -127,6 +128,7 @@ final class TalkModel {
             return response
         } catch {
             guard generation == started else { return nil }
+            app.problems.record(error, area: "briefing")
             if let error = error as? ToolsError {
                 app.noteError(error)
                 isOffline = error == .offline
@@ -146,10 +148,25 @@ final class TalkModel {
         do { try cache?.wipe() } catch { cacheNotice = "Clicksy couldn't remove its saved answers from this Mac: \(error)" }
     }
 
+    /// Clears the transcript only; today's briefing stays for offline use
+    func clearHistory() {
+        generation += 1
+        conversation.clear()
+        if case .failed = status { status = .idle }
+        saveCache()
+    }
+
+    /// Applies the owner's retention choice to what is on screen and on disk
+    func applyRetention() {
+        conversation.prune(keeping: HistoryRetention.current())
+        saveCache()
+    }
+
     private func loadCache() {
         do {
             if let state = try cache?.load() {
                 conversation = state.conversation
+                conversation.prune(keeping: HistoryRetention.current())
                 briefing = state.briefing
             }
         } catch {
@@ -159,7 +176,11 @@ final class TalkModel {
 
     private func saveCache() {
         do {
-            try cache?.save(CachedState(conversation: conversation, briefing: briefing))
+            // Pruned again at each save, so a long-running app never writes turns past retention; "Don't keep history"
+            // still shows this session's turns but writes none to disk
+            var kept = conversation
+            kept.prune(keeping: HistoryRetention.current())
+            try cache?.save(CachedState(conversation: kept, briefing: briefing))
             cacheNotice = nil
         } catch {
             cacheNotice = "Clicksy couldn't save answers for offline use: \(error)"

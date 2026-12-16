@@ -61,6 +61,15 @@ public actor GoogleAccount {
     /// Revokes the Google grant, then removes every local token. Local removal happens even when Google
     /// cannot be reached, and the revoke failure is rethrown so the owner can be told
     public func disconnect() async throws {
+        try await disconnect(revoking: true)
+    }
+
+    /// Local only: for when the service says the account signed out everywhere and the grant is already revoked
+    public func forget() async throws {
+        try await disconnect(revoking: false)
+    }
+
+    private func disconnect(revoking: Bool) async throws {
         let stored = try keychain.data(for: Self.refreshTokenAccount).map { String(decoding: $0, as: UTF8.self) }
         var revokeError: Error?
         generation += 1
@@ -70,7 +79,7 @@ public actor GoogleAccount {
         // Removed before the revoke call, so no refresh can start from it while Google answers
         try keychain.delete(Self.refreshTokenAccount)
         try keychain.delete(Self.emailAccount)
-        if let stored {
+        if revoking, let stored {
             do { try await client.revoke(stored) } catch { revokeError = error }
         }
         if let revokeError { throw DisconnectError.revokeFailed(String(describing: revokeError)) }

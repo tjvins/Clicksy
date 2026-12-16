@@ -1,0 +1,39 @@
+import { Hono } from "hono";
+import type { AppEnv, Env } from "./env";
+
+// Keyed by a hash of the Google `sub`, so KV never holds the account id itself
+async function signOutKey(studioId: string) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(studioId));
+  return `signout:${[...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+}
+
+/** Unix seconds of the account's last "Sign out everywhere", or null when it never signed out */
+export async function signedOutAt(env: Env, studioId: string): Promise<number | null> {
+  const value = await env.OAUTH_KV.get(await signOutKey(studioId));
+  return value === null ? null : Number(value);
+}
+
+/**
+ * A credential issued before the last sign-out is refused. Google ID tokens stay valid for an hour after the grant is
+ * revoked, so this is what makes the next request fail on every Mac and AI app. KV is eventually consistent: another
+ * Cloudflare location can keep accepting old tokens for up to about 60 seconds (accepted, ARCHITECTURE section 6)
+ */
+export async function isSignedOut(env: Env, studioId: string, issuedAt: number) {
+  const cutoff = await signedOutAt(env, studioId);
+  return cutoff !== null && issuedAt < cutoff;
+}
+
+// Google's clock can run a few seconds behind Cloudflare's; the margin keeps a sign-in made right after the sign-out working
+export const CLOCK_MARGIN_SECONDS = 5;
+
+export async function recordSignOut(env: Env, studioId: string, now = Date.now()) {
+  await env.OAUTH_KV.put(await signOutKey(studioId), String(Math.floor(now / 1000) - CLOCK_MARGIN_SECONDS));
+}
+
+export const signOutRoute = new Hono<AppEnv>();
+
+// The Mac revokes the Google grant itself; this records the cutoff that MCP grants and older ID tokens are checked against
+signOutRoute.post("/", async (c) => {
+  await recordSignOut(c.env, c.get("studioId"));
+  return c.json({ signedOut: true });
+});

@@ -8,6 +8,7 @@ import { writeLog } from "./log";
 import { jarvisRoute } from "./jarvis-route";
 import { liveRoute } from "./live-route";
 import { mappingRoute } from "./mapping-route";
+import { signOutRoute } from "./revocation";
 import { toolsRoute } from "./tools-route";
 
 export const CORRELATION_HEADER = "X-Correlation-Id";
@@ -48,6 +49,7 @@ export function buildApp(getGoogleKey: JWTVerifyGetKey) {
   app.use("/v1/tools/*", limitPerStudio("TOOLS_RATE_LIMITER"));
   app.use("/v1/mapping/*", limitPerStudio("TOOLS_RATE_LIMITER"));
   app.use("/v1/jarvis/session", limitPerStudio("TOOLS_RATE_LIMITER"));
+  app.use("/v1/account/sign-out-everywhere", limitPerStudio("TOOLS_RATE_LIMITER"));
   app.use("/v1/ask", requireGoogleAccess());
   app.use("/v1/live/token", requireGoogleAccess());
   app.use("/v1/tools/*", requireGoogleAccess());
@@ -58,6 +60,7 @@ export function buildApp(getGoogleKey: JWTVerifyGetKey) {
   app.route("/v1/tools", toolsRoute);
   app.route("/v1/mapping", mappingRoute);
   app.route("/v1/jarvis/session", jarvisRoute);
+  app.route("/v1/account/sign-out-everywhere", signOutRoute);
 
   app.notFound((c) => c.json(buildErrorBody("NOT_FOUND", "Route not found", c.get("correlationId")), 404));
 

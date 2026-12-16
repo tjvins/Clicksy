@@ -4,9 +4,10 @@ import ClicksyKit
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let model = AppModel()
+    private let lock = AppLock()
     private lazy var talk = TalkModel(app: model)
     private var statusMenu: StatusMenu?
-    private lazy var settingsWindow = SettingsWindowController(model: model, voice: voice, routine: routine.settings)
+    private lazy var settingsWindow = SettingsWindowController(model: model, voice: voice, routine: routine.settings, lock: lock, talk: talk)
     private lazy var routine = DailyRoutine(app: model, talk: talk, openPanel: { [weak self] speak in self?.showBriefing(speak: speak) })
     private lazy var voice = VoiceController(providers: [
         .hybrid: HybridVoiceProvider(),
@@ -36,17 +37,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             await routine.checkReminders(briefing: briefing)
         }
         routine.start()
+        lock.onLock = { [weak self] in
+            guard let self else { return }
+            voice.shutdown()
+            if talkPanel.isVisible { talkPanel.close() }
+            settingsWindow.close()
+        }
+        lock.isInUse = { [weak self] in
+            guard let self else { return false }
+            return talkPanel.isVisible && (voice.isListening || voice.isSpeaking)
+        }
+        lock.start()
         statusMenu = StatusMenu(model: model, openSettings: { [weak self] in self?.showSettings() },
                                 toggleTalk: { [weak self] in self?.toggleTalk() })
     }
 
     private func toggleTalk() {
         guard !talkPanel.isVisible else { return talkPanel.close() }
-        openTalk()
+        Task { if await lock.unlock(), !talkPanel.isVisible { openTalk() } }
     }
 
     /// The briefing card in the talk panel, already fetched by the routine; read aloud only when chosen in General
     private func showBriefing(speak: Bool) {
+        // Locked: the 9:00 briefing waits behind the lock instead of opening over it
+        guard !(lock.isRequired && lock.isLocked) else { return }
         if !talkPanel.isVisible {
             voice.panelOpened()
             talkPanel.show()
@@ -59,9 +73,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func talkByVoice() {
         if voice.isSpeaking { voice.stopSpeaking() }
         if voice.isListening { return voice.toggleListening() }
-        if !talkPanel.isVisible { openTalk() }
-        guard model.isConnected else { return }
-        voice.startListening()
+        Task {
+            guard await lock.unlock() else { return }
+            if !talkPanel.isVisible { openTalk() }
+            guard model.isConnected else { return }
+            voice.startListening()
+        }
     }
 
     private func openTalk() {
@@ -75,6 +92,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func showSettings() {
+        Task {
+            guard await lock.unlock() else { return }
+            presentSettings()
+        }
+    }
+
+    private func presentSettings() {
         NSApp.activate()
         settingsWindow.showWindow(nil)
         settingsWindow.window?.makeKeyAndOrderFront(nil)

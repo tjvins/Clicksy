@@ -4,6 +4,7 @@ import { parseList, type AppEnv } from "./env";
 import { buildErrorBody } from "./errors";
 import { verifyAccessToken } from "./google";
 import { writeLog } from "./log";
+import { isSignedOut } from "./revocation";
 
 const GOOGLE_ISSUERS = ["https://accounts.google.com", "accounts.google.com"];
 
@@ -17,12 +18,17 @@ export function requireGoogleUser(getGoogleKey: JWTVerifyGetKey) {
     const token = c.req.header("Authorization")?.match(/^Bearer\s+(\S+)$/i)?.[1];
     if (!token) return c.json(buildErrorBody("UNAUTHENTICATED", "Sign in with Google to continue", correlationId), 401);
 
-    const sub = await verifySub(token, getGoogleKey, audiences, correlationId);
+    const verified = await verifySub(token, getGoogleKey, audiences, correlationId);
+    const sub = verified?.sub;
     if (!sub) return c.json(buildErrorBody("UNAUTHENTICATED", "Your sign-in is not valid. Sign in again", correlationId), 401);
 
     if (parseList(c.env.DENYLISTED_ACCOUNTS).includes(sub)) {
       writeLog("warn", "denylisted account refused", { correlationId, studioId: sub });
       return c.json(buildErrorBody("ACCOUNT_SUSPENDED", "This account is suspended", correlationId), 403);
+    }
+    if (await isSignedOut(c.env, sub, verified.iat)) {
+      writeLog("info", "id token from before sign out everywhere refused", { correlationId, studioId: sub });
+      return c.json(buildErrorBody("SIGNED_OUT", "You signed out everywhere. Sign in again", correlationId), 401);
     }
     c.set("studioId", sub);
     await next();
@@ -35,9 +41,9 @@ async function verifySub(token: string, getGoogleKey: JWTVerifyGetKey, audiences
       issuer: GOOGLE_ISSUERS,
       audience: audiences,
       algorithms: ["RS256"],
-      requiredClaims: ["sub", "exp"],
+      requiredClaims: ["sub", "exp", "iat"],
     });
-    return payload.sub ?? null;
+    return payload.sub && payload.iat !== undefined ? { sub: payload.sub, iat: payload.iat } : null;
   } catch (err) {
     // Only problems with the token itself become 401; a Google key endpoint outage stays a 500 so it alerts
     if (!isTokenProblem(err)) throw err;

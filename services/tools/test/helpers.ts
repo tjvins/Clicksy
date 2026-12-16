@@ -14,6 +14,27 @@ export function allowAll(): RateLimit {
   return { limit: async () => ({ success: true }) };
 }
 
+/** In-memory stand-in for Workers KV with the calls the Worker and the OAuth provider make */
+export function createMemoryKV(): KVNamespace & { store: Map<string, string> } {
+  const store = new Map<string, string>();
+  const kv = {
+    store,
+    get: async (key: string, type?: unknown) => {
+      const value = store.get(key) ?? null;
+      const wanted = typeof type === "object" && type !== null ? (type as { type?: string }).type : type;
+      return value !== null && wanted === "json" ? JSON.parse(value) : value;
+    },
+    put: async (key: string, value: string) => void store.set(key, value),
+    delete: async (key: string) => void store.delete(key),
+    list: async ({ prefix = "" }: { prefix?: string } = {}) => ({
+      keys: [...store.keys()].filter((key) => key.startsWith(prefix)).map((name) => ({ name })),
+      list_complete: true,
+      cacheStatus: null,
+    }),
+  };
+  return kv as unknown as KVNamespace & { store: Map<string, string> };
+}
+
 export function buildEnv(overrides: Partial<Env> = {}): Env {
   return {
     ENVIRONMENT: "staging",
@@ -22,6 +43,7 @@ export function buildEnv(overrides: Partial<Env> = {}): Env {
     ASK_RATE_LIMITER: allowAll(),
     LIVE_TOKEN_RATE_LIMITER: allowAll(),
     TOOLS_RATE_LIMITER: allowAll(),
+    OAUTH_KV: createMemoryKV(),
     ...overrides,
   };
 }
@@ -29,7 +51,7 @@ export function buildEnv(overrides: Partial<Env> = {}): Env {
 export function signIdToken(claims: JWTPayload = {}, key = signingKeys.privateKey) {
   return new SignJWT({ sub: STUDIO_ID, aud: CLIENT_ID, iss: "https://accounts.google.com", ...claims })
     .setProtectedHeader({ alg: "RS256", kid: "google-test" })
-    .setIssuedAt()
+    .setIssuedAt(typeof claims.iat === "number" ? claims.iat : undefined)
     .setExpirationTime(typeof claims.exp === "number" ? claims.exp : "1h")
     .sign(key);
 }

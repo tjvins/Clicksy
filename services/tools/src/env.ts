@@ -8,6 +8,8 @@ export type Env = {
   ASK_RATE_LIMITER: RateLimit;
   LIVE_TOKEN_RATE_LIMITER: RateLimit;
   TOOLS_RATE_LIMITER: RateLimit;
+  // MCP OAuth grants (encrypted by the provider) and per-account sign-out cutoffs; no studio data
+  OAUTH_KV: KVNamespace;
 };
 
 export type AppEnv = { Bindings: Env; Variables: { correlationId: string; studioId: string; googleAccessToken: string } };

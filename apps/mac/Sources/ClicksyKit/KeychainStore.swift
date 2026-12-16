@@ -57,6 +57,26 @@ public struct KeychainStore: Sendable {
         }
     }
 
+    /// Every item of this service, whatever its account: used by "Remove all Clicksy data from this Mac"
+    /// The file-based macOS keychain deletes one match per call, so this repeats until none is left
+    public func deleteAll() throws {
+        let match = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service] as CFDictionary
+        for _ in 0..<1000 {
+            let status = SecItemDelete(match)
+            if status == errSecItemNotFound { return }
+            guard status == errSecSuccess else { throw KeychainError(operation: "delete all", account: "*", status: status) }
+        }
+        throw KeychainError(operation: "delete all", account: "*", status: errSecDuplicateItem)
+    }
+
+    public func isEmpty() throws -> Bool {
+        let search: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecMatchLimit as String: kSecMatchLimitOne]
+        let status = SecItemCopyMatching(search as CFDictionary, nil)
+        if status == errSecItemNotFound { return true }
+        guard status == errSecSuccess else { throw KeychainError(operation: "count", account: "*", status: status) }
+        return false
+    }
+
     private func query(for account: String) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,

@@ -37,6 +37,8 @@ Clicksy is a native SwiftUI app, so it follows macOS conventions (system font, s
 | Talk panel | Listening, thinking, answering with cards, error with retry; mode pill; Stop; transcript always visible |
 | Answer card | Title, figures, source sheet and synced time, warnings for incomplete data |
 | Settings window | Toolbar tabs: General, Voice, Integrations, Privacy & Security, Account |
+| Privacy & Security tab | App lock card (Require Touch ID switch, Lock after idle select) and Conversation history card (Keep history select, Clear history) side by side; Access and data card: activity log Open in Google Sheets, Sign out everywhere and Remove from this Mac (both destructive, confirmed in a dialog), result banner |
+| Account tab | Google account card (email, Signed in pill, Sign out of this Mac) or Not signed in; Help card (Report a problem: Save report…, error count; Version) |
 | Settings card | Tinted header row, switch rows, select rows, button rows |
 | Switch | On, off, disabled, focus ring |
 | Voice mode card | Selected (2 px accent border, tint), unselected, focus, unavailable (badge "Preparing" or "Not available") |

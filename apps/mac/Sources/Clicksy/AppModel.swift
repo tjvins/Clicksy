@@ -27,6 +27,10 @@ final class AppModel {
     var lastSync: Date?
     var syncError: String?
     var isSyncing = false
+    var problems = ProblemLog()
+    /// Result of a Privacy or Account action, shown in that card
+    var privacyNotice: String?
+    var isSigningOut = false
     var firstQuestionAsked = UserDefaults.standard.bool(forKey: "firstQuestionAsked") {
         didSet { UserDefaults.standard.set(firstQuestionAsked, forKey: "firstQuestionAsked") }
     }
@@ -99,6 +103,17 @@ final class AppModel {
         }
     }
 
+    private func forgetSignIn() async {
+        guard let account else { return }
+        do {
+            try await account.forget()
+            resetAfterDisconnect()
+            privacyNotice = "You signed out everywhere, so this Mac was signed out too. Connect Google Drive to use Clicksy again"
+        } catch {
+            connection = .failed("Clicksy couldn't remove its sign-in from the Keychain: \(error)")
+        }
+    }
+
     private func resetAfterDisconnect() {
         connection = .notConnected
         settings = nil
@@ -119,6 +134,64 @@ final class AppModel {
         } catch {
             connection = .failed("Clicksy couldn't refresh your Google sign-in. Disconnect and connect again. \(error)")
             return nil
+        }
+    }
+
+    // MARK: Privacy and account
+
+    /// Records the cutoff first, so ID tokens on other Macs and every MCP grant stop working; only then revokes Google
+    /// and clears this Mac. If the service can't be reached nothing is cleared, and the owner is told it did not happen
+    func signOutEverywhere() async {
+        guard let tools, isConnected, !isSigningOut else { return }
+        isSigningOut = true
+        defer { isSigningOut = false }
+        do {
+            try await tools.signOutEverywhere()
+        } catch {
+            problems.record(error, area: "sign out everywhere")
+            privacyNotice = "Clicksy couldn't sign out everywhere, so nothing was changed. \(ErrorCopy(error).message)"
+            return
+        }
+        await disconnect()
+        if case .failed(let message) = connection {
+            privacyNotice = "Signed out on every Mac and AI app. \(message)"
+        } else {
+            privacyNotice = "Signed out on every Mac and AI app. Connect Google Drive to use Clicksy again"
+        }
+    }
+
+    /// Revokes Google when connected, then removes the cache, history, Keychain items and preferences, and checks they are gone
+    func removeAllData() async {
+        if isConnected { await disconnect() } else { onDisconnect?() }
+        let revokeWarning: String? = if case .failed(let message) = connection { message } else { nil }
+        let bundleID = Bundle.main.bundleIdentifier ?? "com.clicksy.mac"
+        do {
+            let data = ThisMacData(keychain: KeychainStore(service: "com.clicksy.mac"), folder: try ThisMacData.folder(), defaultsSuite: bundleID)
+            try data.remove()
+            guard try data.isEmpty() else { throw CacheError.unreadable("some Clicksy data is still on this Mac") }
+            // Objects in memory would write settings back on their next change, so the app quits on a clean slate
+            let alert = NSAlert()
+            alert.messageText = "All Clicksy data was removed from this Mac"
+            alert.informativeText = [revokeWarning, "Your studio data is still in Google Sheets. Clicksy will now quit."]
+                .compactMap { $0 }.joined(separator: "\n\n")
+            alert.runModal()
+            NSApp.terminate(nil)
+        } catch {
+            privacyNotice = "Clicksy couldn't remove everything from this Mac: \(error)"
+        }
+    }
+
+    func openActivityLog() async {
+        guard let drive else { return }
+        do {
+            guard let url = try await drive.activitySheetURL() else {
+                privacyNotice = "No activity yet. The log starts with your first question"
+                return
+            }
+            NSWorkspace.shared.open(url)
+        } catch {
+            problems.record(error, area: "activity log")
+            privacyNotice = "Clicksy couldn't find your activity sheet in Google Drive. \(ErrorCopy(error).message)"
         }
     }
 
@@ -190,9 +263,11 @@ final class AppModel {
             syncError = nil
             await onSync?()
         } catch let error as ToolsError {
+            problems.record(error, area: "sync")
             noteError(error)
             syncError = error.description
         } catch {
+            problems.record(error, area: "sync")
             syncError = String(describing: error)
         }
     }
@@ -206,6 +281,11 @@ final class AppModel {
     }
 
     func noteError(_ error: ToolsError) {
+        // Signed out everywhere from another Mac: drop this Mac's sign-in too, so a later refresh can't bring it back
+        if error.code == "SIGNED_OUT", isConnected {
+            Task { await forgetSignIn() }
+            return
+        }
         if error.needsMappingReview, remapTabs.isEmpty { remapTabs = ["your sheets"] }
     }
 }

@@ -46,24 +46,36 @@ public struct DriveAppData: Sendable {
         _ = try await send(request, operation: "create \(name)")
     }
 
-    /// Oldest first, matching the Worker, so two copies made by a race resolve to the same file
+    /// The "Clicksy Activity" sheet the Tools service appends to; the oldest tagged one, as the Worker uses
+    public func activitySheetURL() async throws -> URL? {
+        let token = try await account.currentTokens().accessToken
+        let query = "appProperties has { key='clicksyRole' and value='activity' } and mimeType = 'application/vnd.google-apps.spreadsheet' and trashed = false"
+        guard let id = try await firstFileID(query: query, space: "drive", token: token, operation: "find the activity sheet") else { return nil }
+        return URL(string: "https://docs.google.com/spreadsheets/d/\(id)")
+    }
+
     private func fileID(named name: String, token: String) async throws -> String? {
+        try await firstFileID(query: "name = '\(name)' and trashed = false", space: "appDataFolder", token: token, operation: "find \(name)")
+    }
+
+    /// Oldest first, matching the Worker, so two copies made by a race resolve to the same file
+    private func firstFileID(query: String, space: String, token: String, operation: String) async throws -> String? {
         var components = URLComponents(string: "https://www.googleapis.com/drive/v3/files")!
         components.queryItems = [
-            .init(name: "spaces", value: "appDataFolder"),
-            .init(name: "q", value: "name = '\(name)' and trashed = false"),
+            .init(name: "spaces", value: space),
+            .init(name: "q", value: query),
             .init(name: "fields", value: "files(id)"),
             .init(name: "orderBy", value: "createdTime"),
         ]
         var request = URLRequest(url: components.url!)
         request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-        let data = try await send(request, operation: "find \(name)")
+        let data = try await send(request, operation: operation)
         struct Listing: Decodable {
             struct File: Decodable { let id: String }
             let files: [File]
         }
         guard let listing = try? JSONDecoder().decode(Listing.self, from: data) else {
-            throw ToolsError.malformedResponse("Drive file list for \(name)")
+            throw ToolsError.malformedResponse("Drive file list (\(operation))")
         }
         return listing.files.first?.id
     }

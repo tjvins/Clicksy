@@ -9,12 +9,15 @@ public struct Conversation: Codable, Sendable, Equatable {
         public let text: String
         public var cards: [AnswerCard] = []
         public var syncedAt: Date?
+        /// When the turn was added; entries cached before M8 have none and count as old for retention
+        public var at: Date?
 
-        public init(role: Role, text: String, cards: [AnswerCard] = [], syncedAt: Date? = nil) {
+        public init(role: Role, text: String, cards: [AnswerCard] = [], syncedAt: Date? = nil, at: Date = Date()) {
             self.role = role
             self.text = text
             self.cards = cards
             self.syncedAt = syncedAt
+            self.at = at
         }
     }
 
@@ -34,6 +37,12 @@ public struct Conversation: Codable, Sendable, Equatable {
     }
 
     public mutating func clear() { entries = [] }
+
+    /// Drops turns older than the owner's retention choice
+    public mutating func prune(keeping retention: HistoryRetention, now: Date = Date()) {
+        guard let maxAge = retention.maxAge else { return }
+        entries.removeAll { entry in entry.at.map { now.timeIntervalSince($0) > maxAge } ?? true }
+    }
 
     /// Removes a question that got no answer, so asking it again does not show it twice
     public mutating func dropUnanswered(_ question: String) {
