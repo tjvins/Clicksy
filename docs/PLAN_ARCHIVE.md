@@ -65,3 +65,24 @@ Completed phases, moved here from [PLAN.md](PLAN.md)
 - Tests cover each date and amount format found in D1
 
 **Result (2026-12-16):** DONE. `packages/studio-core` holds header detection and mapping suggestions per entity (`headers.ts`, `entities.ts`), the Zod mapping profile (`mapping-profile.ts`), structure hash and remap checks (`structure.ts`), parsers for studio dates and times, ₹ amounts to integer paise, Indian phone numbers and status words, row normalisation with per-row reasons (`normalise.ts`), and the per-tab data-quality report: rejected rows, possible duplicates, same-name clients, missing and unreadable values (`quality.ts`). Exit criteria: the sample payments fixture accepts every valid row (8 of 8) and each of the 3 rejected rows has a reason naming field and value (tests in `normalise.test.ts`); renaming a header changes the hash and reports `needs_remap` naming the lost header (`mapping.test.ts`); every date and amount format in the sample fixtures has a test. The D1-specific part of the third criterion waits on D1, which runs last by decision; its formats are added as tests during the D1/Q1 reconciliation. `pnpm check` passes (101 tests). `/code-review` found 8 important issues and 2 nits, all fixed with regression tests: date serials over 9999 threw and failed the tab; built-in property names passed the profile check; checkbox stage cells were rejected; non-Latin headers collapsed to one hash; duplicate header names read the wrong column; totals rows counted as records; a bad optional email dropped the whole client; same-name clients without phones were not flagged; numeric amounts were rounded below a paisa; 23:59:30 read as 24:00. `/security-review` could not run as a skill (it diffs against `origin/HEAD` and the repo has no remote), so it was done by hand: one finding (quadratic email regex on huge cells) fixed with a length cap and timing test; quality-report reasons quote up to 40 characters of sheet text, which T6 must fence as untrusted when it reaches prompts
+
+---
+
+## T4 - studio-core: business rules
+
+**Goal:** every number Clicksy says is exactly right
+**Depends on:** T3
+
+**Tasks**
+- [x] Outstanding balance, milestones due, overdue, monthly collections (blueprint section 11 rules)
+- [x] Availability by date and by crew member; clash detection (booking and crew)
+- [x] Delivery pipeline stages and at-risk rules (approval waiting over 14 days, delivery due within 7 days)
+- [x] Enquiries without quote, quotes needing follow-up
+- [x] Tests including month boundaries, no due date, failed and reversed payments, refunds, missing data versus zero
+
+**Exit criteria**
+- Totals for the pilot fixtures match the owner-confirmed figures from D1 to the paisa
+- A payment with no due date is never overdue; failed and reversed payments never reduce a balance (tests named for each)
+- Missing payment data returns a "no records" result, not zero
+
+**Result (2026-12-16):** DONE. `packages/studio-core/src/rules/` holds balances, overdue, milestones due and monthly collections (`payments.ts`), availability, crew availability, upcoming shoots and clashes (`schedule.ts`), delivery pipeline and at-risk rules (`pipeline.ts`), enquiries without quote, quote follow-ups and enquiries by date (`enquiries.ts`), plus `todayInTimeZone` and `addDays`. Project gained an optional "approval sent" date column so the 14-day approval wait can be measured. Rule definitions written into ARCHITECTURE section 3.4. 147 Vitest tests pass and `pnpm check` passes, including named tests for no-due-date never overdue, failed, reversed and pending payments never reducing a balance, refunds, discounts, missing payment data returning "no records", unknown package value, month ends and leap years, studio time zone, and the 14-day and 7-day boundaries. The sample payments sheet runs end to end through normalisation into balances that match hand-checked figures to the paisa. Code review: 10 findings, all fixed with regression tests (discount sign, bookings with no Events row, crew on cancelled bookings, overdue with no package value, cancelled-and-rebooked name links, untracked stage columns, false crew clash for two roles, payment count, locale-independent today, follow-ups need a quote). Security review: the skill could not run (no git remote for its diff base), so it was done by hand on the diff: fixed quadratic payment linking that could exhaust Worker CPU on large sheets, and the mapping profile now rejects unknown time zones. **Deferred:** the exit criterion "totals match owner-confirmed figures from D1" cannot be met while D1 is parked; it moves to the Q1 reconciliation task, with D1 findings reconciled into these rules. Assumptions to confirm in D1: blank payment status counts as received; negative received rows are discounts

@@ -74,6 +74,7 @@ export const ENTITY_FIELDS = {
     approval: stage("approval", "client approval"),
     printing: stage("printing", "print", "album printing"),
     delivery: stage("delivery", "delivery status", "delivered"),
+    approvalSentDate: date(false, "approval sent", "approval sent on", "sent for approval on", "approval date"),
     promisedDate: date(false, "promised date", "delivery date", "expected delivery", "due date", "deadline"),
     deliveredDate: date(false, "delivered date", "delivered on", "actual delivery"),
   },

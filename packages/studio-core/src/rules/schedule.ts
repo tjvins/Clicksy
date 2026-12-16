@@ -1,0 +1,105 @@
+import type { CalendarDate } from "../dates";
+import { linkToBooking, nameKey, type BookingRecord, type CrewRecord, type EventRecord } from "./records";
+
+export type ScheduleData = { bookings: readonly BookingRecord[]; events: readonly EventRecord[]; crew: readonly CrewRecord[] };
+
+export type ScheduledEvent = EventRecord & { bookingStatus: BookingRecord["status"]; bookingKey: string; crew: CrewRecord[] };
+
+// Cancelled bookings never occupy a date. A booking with an event date but no Events rows still occupies that date.
+// An event whose booking cannot be found keeps a null status and its own key
+export function listScheduledEvents(data: ScheduleData): ScheduledEvent[] {
+  const fromEvents = data.events.map((event) => {
+    const link = linkToBooking(event, data.bookings);
+    return { event, booking: link.kind === "linked" ? link.booking : null };
+  });
+  const linkedBookings = new Set(fromEvents.map((entry) => entry.booking));
+  const fromBookings = data.bookings
+    .filter((booking) => booking.eventDate !== null && !linkedBookings.has(booking))
+    .map((booking) => ({ event: eventFromBooking(booking, booking.eventDate ?? ""), booking }));
+
+  const events = [...fromEvents, ...fromBookings]
+    .filter((entry) => entry.booking?.status !== "cancelled")
+    .map(({ event, booking }) => ({
+      ...event,
+      bookingStatus: booking?.status ?? null,
+      bookingKey: booking ? (booking.bookingRef ?? nameKey(booking.clientName)) : (event.bookingRef ?? nameKey(event.clientName)),
+    }));
+  const crew = listActiveCrew(data);
+  return events.map((event) => ({ ...event, crew: crewFor(event, events, crew) }));
+}
+
+function eventFromBooking(booking: BookingRecord, date: CalendarDate): EventRecord {
+  return { bookingRef: booking.bookingRef, clientName: booking.clientName, type: booking.eventType, date, start: null, end: null, venue: null };
+}
+
+/** Crew rows, minus those for a client whose only booking is cancelled */
+function listActiveCrew(data: ScheduleData): CrewRecord[] {
+  return data.crew.filter((row) => {
+    if (!row.clientName) return true;
+    const link = linkToBooking({ bookingRef: null, clientName: row.clientName }, data.bookings);
+    return !(link.kind === "linked" && link.booking.status === "cancelled");
+  });
+}
+
+// Crew rows name the client; a crew row without one belongs to an event only when that date has a single event
+function crewFor(event: EventRecord, events: readonly EventRecord[], crew: readonly CrewRecord[]): CrewRecord[] {
+  const isOnlyEventThatDay = events.filter((other) => other.date === event.date).length === 1;
+  return crew.filter((row) => row.eventDate === event.date && (row.clientName ? nameKey(row.clientName) === nameKey(event.clientName) : isOnlyEventThatDay));
+}
+
+/** Confirmed shoots from `from` to `to` inclusive, in date and start order (blueprint 11.3) */
+export function listUpcomingEvents(data: ScheduleData, from: CalendarDate, to: CalendarDate): ScheduledEvent[] {
+  return listScheduledEvents(data)
+    .filter((event) => event.date >= from && event.date <= to && event.bookingStatus === "confirmed")
+    .sort((a, b) => a.date.localeCompare(b.date) || (a.start ?? "99:99").localeCompare(b.start ?? "99:99"));
+}
+
+export type DateAvailability = { date: CalendarDate; isFree: boolean; events: ScheduledEvent[] };
+
+/** A date is free only when no confirmed, tentative or unlinked event sits on it */
+export function checkDateAvailability(data: ScheduleData, date: CalendarDate): DateAvailability {
+  const events = listScheduledEvents(data).filter((event) => event.date === date && event.bookingStatus !== "completed");
+  return { date, isFree: events.length === 0, events };
+}
+
+export type CrewAvailability = { crewName: string; date: CalendarDate; isFree: boolean; assignments: CrewRecord[] };
+
+export function checkCrewAvailability(data: ScheduleData, crewName: string, date: CalendarDate): CrewAvailability {
+  const key = nameKey(crewName);
+  const assignments = listActiveCrew(data).filter((row) => row.eventDate === date && nameKey(row.crewName) === key);
+  return { crewName, date, isFree: assignments.length === 0, assignments };
+}
+
+export type Clash =
+  | { kind: "booking"; date: CalendarDate; events: ScheduledEvent[] }
+  | { kind: "crew"; date: CalendarDate; crewName: string; assignments: CrewRecord[] }
+  | { kind: "no_crew"; date: CalendarDate; event: ScheduledEvent };
+
+/** Two bookings on one date, one crew member on two shoots on one date, and shoots with no crew, from `from` on */
+export function findClashes(data: ScheduleData, from: CalendarDate): Clash[] {
+  const events = listScheduledEvents(data).filter((event) => event.date >= from && event.bookingStatus !== "completed");
+  const bookingClashes = [...groupBy(events, (event) => event.date)]
+    .filter(([, sameDay]) => new Set(sameDay.map((event) => event.bookingKey)).size > 1)
+    .map(([date, sameDay]): Clash => ({ kind: "booking", date, events: sameDay }));
+
+  const eventCountByDate = new Map([...groupBy(events, (event) => event.date)].map(([date, sameDay]) => [date, new Set(sameDay.map((event) => nameKey(event.clientName))).size]));
+  const crewClashes = [...groupBy(listActiveCrew(data).filter((row) => row.eventDate >= from), (row) => `${row.eventDate}|${nameKey(row.crewName)}`)]
+    .filter(([, rows]) => isCrewDoubleBooked(rows, eventCountByDate.get(rows[0]?.eventDate ?? "") ?? 0))
+    .map(([, rows]): Clash => ({ kind: "crew", date: rows[0]?.eventDate ?? "", crewName: rows[0]?.crewName ?? "", assignments: rows }));
+
+  const unstaffed = events.filter((event) => event.crew.length === 0).map((event): Clash => ({ kind: "no_crew", date: event.date, event }));
+  return [...bookingClashes, ...crewClashes, ...unstaffed].sort((a, b) => a.date.localeCompare(b.date));
+}
+
+// Rows for two named clients clash. Rows with no client name clash only when that day has shoots for more than one client
+function isCrewDoubleBooked(rows: readonly CrewRecord[], clientsThatDay: number): boolean {
+  const namedClients = new Set(rows.flatMap((row) => (row.clientName ? [nameKey(row.clientName)] : [])));
+  if (namedClients.size > 1) return true;
+  return rows.some((row) => !row.clientName) && clientsThatDay > 1;
+}
+
+function groupBy<T>(items: readonly T[], keyOf: (item: T) => string): Map<string, T[]> {
+  const groups = new Map<string, T[]>();
+  for (const item of items) groups.set(keyOf(item), [...(groups.get(keyOf(item)) ?? []), item]);
+  return groups;
+}

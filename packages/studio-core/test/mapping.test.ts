@@ -50,6 +50,11 @@ describe("mapping profile", () => {
     expect(mappingProfileSchema.safeParse(profile).success).toBe(true);
   });
 
+  it("rejects an unknown time zone, so today is never computed from it", async () => {
+    const profile = { version: 1, sheets: [await buildPaymentsTab()], timezone: "Mars/Olympus" };
+    expect(mappingProfileSchema.safeParse(profile).success).toBe(false);
+  });
+
   it("rejects a column named after a built-in object property", async () => {
     const tab = { ...(await buildPaymentsTab()), columns: { clientName: "Client Name", amount: "Amount Paid", constructor: "Mode" } };
     expect(mappingProfileSchema.safeParse({ version: 1, sheets: [tab], timezone: "Asia/Kolkata" }).success).toBe(false);

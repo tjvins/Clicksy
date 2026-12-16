@@ -29,8 +29,18 @@ export const tabMappingSchema = z
 export const mappingProfileSchema = z.object({
   version: z.literal(1),
   sheets: z.array(tabMappingSchema),
-  timezone: z.string().min(1),
+  timezone: z.string().refine(isKnownTimeZone, "timezone must be an IANA zone such as Asia/Kolkata"),
 });
 
 export type TabMapping = z.infer<typeof tabMappingSchema>;
 export type MappingProfile = z.infer<typeof mappingProfileSchema>;
+
+function isKnownTimeZone(timeZone: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone });
+    return true;
+  } catch {
+    // RangeError is how Intl reports an unknown zone; the schema turns it into a validation failure
+    return false;
+  }
+}

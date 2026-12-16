@@ -15,7 +15,7 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 | T1 | Foundation: monorepo, check script, Worker skeleton, environments | DONE ([archive](PLAN_ARCHIVE.md#t1---foundation)) |
 | T2 | Auth: Google token verification, rate limits, denylist, Google project | DONE ([archive](PLAN_ARCHIVE.md#t2---auth)) |
 | T3 | studio-core: mapping and normalisation | DONE ([archive](PLAN_ARCHIVE.md#t3---studio-core-mapping-and-normalisation)) |
-| T4 | studio-core: business rules | TODO |
+| T4 | studio-core: business rules | DONE ([archive](PLAN_ARCHIVE.md#t4---studio-core-business-rules)) |
 | T5 | Tools API: registry, sheet reads, activity log, data-quality report | TODO |
 | T6 | Ask: Gemini tool loop, briefing, message drafts | TODO |
 | M1 | Mac foundation: menu bar, settings shell, Keychain | TODO |
@@ -37,27 +37,6 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 | P3 | Windows app | PARKED |
 
 **Every phase exit also requires:** `scripts/check.sh` passes (from T1 on); tests green; the owning doc updated in the same change; `/code-review` and `/security-review` run and findings fixed or recorded; financial results reconciled against the source sheet where the phase touches money
-
----
-
-## T4 - studio-core: business rules
-
-**Goal:** every number Clicksy says is exactly right
-**Depends on:** T3
-
-**Tasks**
-- [ ] Outstanding balance, milestones due, overdue, monthly collections (blueprint section 11 rules)
-- [ ] Availability by date and by crew member; clash detection (booking and crew)
-- [ ] Delivery pipeline stages and at-risk rules (approval waiting over 14 days, delivery due within 7 days)
-- [ ] Enquiries without quote, quotes needing follow-up
-- [ ] Tests including month boundaries, no due date, failed and reversed payments, refunds, missing data versus zero
-
-**Exit criteria**
-- Totals for the pilot fixtures match the owner-confirmed figures from D1 to the paisa
-- A payment with no due date is never overdue; failed and reversed payments never reduce a balance (tests named for each)
-- Missing payment data returns a "no records" result, not zero
-
-**Result:** (filled in when DONE)
 
 ---
 
@@ -347,7 +326,7 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 **Tasks**
 - [ ] Manual `release:testflight` script (build, sign, upload); notarized DMG script as fallback
 - [ ] Privacy policy and terms pages; App Store privacy answers; DPDP processor terms
-- [ ] Reconcile all financial answers against the pilot sheets with the owner
+- [ ] Reconcile all financial answers against the pilot sheets with the owner, including the T4 totals against D1 owner-confirmed figures and the T4 assumptions (blank status = received, negative received = discount)
 - [ ] Two-week pilot; collect wrong answers and missing data
 
 **Exit criteria**

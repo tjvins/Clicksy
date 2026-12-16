@@ -64,7 +64,7 @@ assets/                Brand artwork (widget.png)
 | CrewAssignment | crew name, role (photo, video, drone, candid), call time | Event |
 | Payment | amount, date, method, reference, status | Booking |
 | PaymentMilestone | name (advance, event day, delivery), amount, due date | Booking |
-| Project | stage per step: backup, selection, editing, album design, approval, printing, delivery; promised and actual dates | Booking |
+| Project | stage per step: backup, selection, editing, album design, approval, printing, delivery; approval sent, promised and actual dates | Booking |
 | Enquiry | name, phone, date asked, event date, status, quote amount, follow-up date | may become a Booking |
 | Task | title, due date, status | Client or Project |
 
@@ -83,6 +83,15 @@ A mapped header that appears twice in the header row also prompts a remap, since
 - Money is integer paise in `studio-core`; never floating point
 - Business rules from blueprint section 11 apply exactly (balance, overdue, upcoming, monthly collections)
 - Dates are evaluated in the studio's time zone
+
+**Business rules (`studio-core/rules`; provisional until D1, then reconciled with the owner in Q1):**
+- Payments and milestones link to a booking by booking ref, else by client name (case, spacing and "&"/"and" ignored) when exactly one live booking has that name; a name matching two bookings is reported, never guessed
+- Balance = package value - received - adjustments. Received counts "received" rows and rows with a blank status (reported as a warning); refunds add back; pending, failed and reversed rows never count; a negative "received" row is a discount or adjustment, lowering the balance but never counted as money collected. No package value gives an unknown balance, never zero. Cancelled bookings are left out
+- Overdue: received money pays milestones earliest-due first; overdue = unpaid milestones due before today, capped at the balance. A milestone with no due date, or a booking with no milestones, is never overdue
+- Monthly collections: received, refunded and net from dated rows in that month, kept apart from expected (unpaid milestones due that month) and booked value (package value of bookings with an event that month). No payment rows at all returns "no records"
+- Availability: a date is taken by any confirmed, tentative or unlinked event, and by a booking's own event date when it has no Events rows; cancelled bookings and their crew free the date. Clashes: two bookings on one date, one crew member on two clients' shoots on one date, a shoot with no crew
+- Pipeline: the current stage is the first tracked stage not done (a stage column empty on every row is not tracked); approval at risk when sent more than 14 days ago (no sent date is listed as "since unknown"); delivery at risk when promised within 7 days or already late
+- Enquiries: no quote = open with no quote amount and not marked quoted; follow-ups = open quoted enquiries with a follow-up date today or earlier
 
 ## 4. Modules
 
