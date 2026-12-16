@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import type { JWTVerifyGetKey } from "jose";
 import { limitPerStudio, requireGoogleAccess, requireGoogleUser } from "./auth";
 import { parseList, type AppEnv } from "./env";
+import { aiAppsRoute } from "./ai-apps-route";
 import { askRoute } from "./ask-route";
 import { AppError, buildErrorBody } from "./errors";
 import { writeLog } from "./log";
@@ -52,6 +53,7 @@ export function buildApp(getGoogleKey: JWTVerifyGetKey) {
   app.use("/v1/mapping/*", limitPerStudio("TOOLS_RATE_LIMITER"));
   app.use("/v1/jarvis/session", limitPerStudio("TOOLS_RATE_LIMITER"));
   app.use("/v1/account/sign-out-everywhere", limitPerStudio("TOOLS_RATE_LIMITER"));
+  app.use("/v1/account/ai-apps/*", limitPerStudio("TOOLS_RATE_LIMITER"));
   app.use("/v1/ask", requireGoogleAccess());
   app.use("/v1/live/token", requireGoogleAccess());
   app.use("/v1/tools/*", requireGoogleAccess());
@@ -63,6 +65,7 @@ export function buildApp(getGoogleKey: JWTVerifyGetKey) {
   app.route("/v1/mapping", mappingRoute);
   app.route("/v1/jarvis/session", jarvisRoute);
   app.route("/v1/account/sign-out-everywhere", signOutRoute);
+  app.route("/v1/account/ai-apps", aiAppsRoute);
 
   app.route("/", buildOAuthRoutes(getGoogleKey));
 

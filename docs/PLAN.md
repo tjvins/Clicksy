@@ -27,7 +27,7 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 | M7 | Full Jarvis mode | DONE ([archive](PLAN_ARCHIVE.md#m7---full-jarvis-mode)) |
 | M8 | Privacy & Security and Account tabs | DONE ([archive](PLAN_ARCHIVE.md#m8---privacy--security-and-account-tabs)) |
 | T7 | MCP server for Claude and ChatGPT | DONE ([archive](PLAN_ARCHIVE.md#t7---mcp-server)) |
-| M9 | AI apps card in Integrations | TODO |
+| M9 | AI apps card in Integrations | DONE ([archive](PLAN_ARCHIVE.md#m9---ai-apps-card-in-integrations)) |
 | D1 | Pilot sheets inspection and mapping specification | PARKED |
 | S1 | Technical spikes: Picker, latency, models, speech, Live token | TODO |
 | Q1 | Pilot release: notarized DMG, legal pages, reconciliation | TODO |
@@ -43,21 +43,6 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 
 
 
-
-## M9 - AI apps card in Integrations
-
-**Goal:** owners see and control AI app connections
-**Depends on:** T7, M8
-
-**Tasks**
-- [ ] Connector URL with Copy; Claude and ChatGPT rows with connected state; Disconnect per app; how-to-connect help
-
-**Exit criteria**
-- Disconnecting Claude in Settings makes Claude's next Clicksy call fail with 401 while ChatGPT keeps working
-
-**Result:** (filled in when DONE)
-
----
 
 ## D1 - Pilot sheets inspection and mapping specification
 

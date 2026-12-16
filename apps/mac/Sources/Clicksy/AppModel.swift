@@ -31,6 +31,10 @@ final class AppModel {
     /// Result of a Privacy or Account action, shown in that card
     var privacyNotice: String?
     var isSigningOut = false
+    /// Claude and ChatGPT rows for the AI apps card; nil until first loaded
+    var aiApps: [AIAppRow]?
+    var aiAppsError: String?
+    var disconnectingApp: AIAppKind?
     var firstQuestionAsked = UserDefaults.standard.bool(forKey: "firstQuestionAsked") {
         didSet { UserDefaults.standard.set(firstQuestionAsked, forKey: "firstQuestionAsked") }
     }
@@ -121,6 +125,8 @@ final class AppModel {
         lastSync = nil
         syncError = nil
         settingsError = nil
+        aiApps = nil
+        aiAppsError = nil
         onDisconnect?()
     }
 
@@ -135,6 +141,36 @@ final class AppModel {
             connection = .failed("Clicksy couldn't refresh your Google sign-in. Disconnect and connect again. \(error)")
             return nil
         }
+    }
+
+    // MARK: AI apps
+
+    /// The address owners paste into Claude or ChatGPT as a custom connector
+    var connectorURL: URL? { config?.toolsURL.appending(path: "mcp") }
+
+    func loadAIApps() async {
+        guard let tools, isConnected else { return }
+        do {
+            aiApps = AIAppRow.rows(from: try await tools.aiApps())
+            aiAppsError = nil
+        } catch {
+            problems.record(error, area: "ai apps")
+            aiAppsError = "Clicksy couldn't check your AI apps. \(ErrorCopy(error).message)"
+        }
+    }
+
+    func disconnectAIApp(_ kind: AIAppKind) async {
+        guard let tools, disconnectingApp == nil else { return }
+        disconnectingApp = kind
+        defer { disconnectingApp = nil }
+        do {
+            try await tools.disconnectAIApp(kind)
+        } catch {
+            problems.record(error, area: "ai apps")
+            aiAppsError = "Clicksy couldn't disconnect \(kind.title), so it still has access. \(ErrorCopy(error).message)"
+            return
+        }
+        await loadAIApps()
     }
 
     // MARK: Privacy and account

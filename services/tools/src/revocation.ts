@@ -1,3 +1,4 @@
+import type { GrantSummary } from "@cloudflare/workers-oauth-provider";
 import { Hono } from "hono";
 import type { AppEnv, Env } from "./env";
 
@@ -36,15 +37,22 @@ export async function recordSignOut(env: Env, studioId: string, now = Date.now()
 
 export const signOutRoute = new Hono<AppEnv>();
 
-/** Deletes every AI app grant of the account; the cutoff already refuses them, this removes the Google tokens they hold */
-export async function revokeAllGrants(env: Env, studioId: string) {
-  const userId = await accountKey(studioId);
+/** Every AI app grant of the account, across all pages */
+export async function listGrants(env: Env, userId: string): Promise<GrantSummary[]> {
+  const grants: GrantSummary[] = [];
   let cursor: string | undefined;
   do {
     const page = await env.OAUTH_PROVIDER.listUserGrants(userId, cursor ? { cursor } : {});
-    for (const grant of page.items) await env.OAUTH_PROVIDER.revokeGrant(grant.id, userId);
+    grants.push(...page.items);
     cursor = page.cursor;
   } while (cursor);
+  return grants;
+}
+
+/** Deletes every AI app grant of the account; the cutoff already refuses them, this removes the Google tokens they hold */
+export async function revokeAllGrants(env: Env, studioId: string) {
+  const userId = await accountKey(studioId);
+  for (const grant of await listGrants(env, userId)) await env.OAUTH_PROVIDER.revokeGrant(grant.id, userId);
 }
 
 // The Mac revokes its own Google grant; the cutoff is recorded first so nothing issued before it works from here on

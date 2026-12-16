@@ -1,3 +1,4 @@
+import AppKit
 import ClicksyKit
 import SwiftUI
 
@@ -19,6 +20,9 @@ struct IntegrationsTab: View {
                        actionTitle: "Review mapping") { Task { await openReview() } }
             }
             driveCard
+            if model.isConnected {
+                AIAppsCard(model: model)
+            }
         }
         .sheet(isPresented: Binding(get: { review != nil }, set: { if !$0 { review = nil } })) {
             MappingReviewView(tabs: review ?? [], confirm: { tabs in
@@ -174,6 +178,103 @@ struct ChecklistCard: View {
             if case .failed(let reason) = status {
                 Text(reason).font(.system(size: 12)).foregroundStyle(Theme.warningText)
             }
+        }
+    }
+}
+
+struct AIAppsCard: View {
+    @Bindable var model: AppModel
+    @State private var copied = false
+    @State private var showsHelp = false
+    @State private var confirming: AIAppKind?
+
+    var body: some View {
+        SettingsCard(title: "AI apps", description: "Ask Clicksy from Claude or ChatGPT. They can read answers, never change your sheets") {
+            VStack(alignment: .leading, spacing: 0) {
+                connectorRow
+                Divider().padding(.leading, 16)
+                appRows
+                if showsHelp { help }
+                if let error = model.aiAppsError {
+                    Banner(symbol: "exclamationmark.triangle.fill", text: error).padding(.horizontal, 16).padding(.bottom, 10)
+                }
+                CardFooter(status: "Each app signs in with the same Google account") {
+                    Button(showsHelp ? "Hide steps" : "How to connect") { showsHelp.toggle() }
+                    Button("Refresh") { Task { await model.loadAIApps() } }
+                }
+            }
+        }
+        .frame(maxWidth: 640, alignment: .leading)
+        .task { await model.loadAIApps() }
+        .confirmationDialog("Disconnect \(confirming?.title ?? "")?", isPresented: Binding(get: { confirming != nil }, set: { if !$0 { confirming = nil } }),
+                            presenting: confirming) { kind in
+            Button("Disconnect", role: .destructive) { Task { await model.disconnectAIApp(kind) } }
+        } message: { kind in
+            Text("\(kind.title) stops getting answers from Clicksy right away. You can connect it again later")
+        }
+    }
+
+    private var connectorRow: some View {
+        HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Connector URL").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+                Text(model.connectorURL?.absoluteString ?? "Not available in this build")
+                    .font(.system(size: 12, design: .monospaced)).textSelection(.enabled).lineLimit(1).truncationMode(.middle)
+            }
+            Spacer()
+            Button(copied ? "Copied" : "Copy") { copyURL() }.controlSize(.small).disabled(model.connectorURL == nil)
+        }
+        .padding(.horizontal, 16).padding(.vertical, 10)
+    }
+
+    @ViewBuilder
+    private var appRows: some View {
+        if let rows = model.aiApps {
+            ForEach(rows) { row in
+                CardRow(title: row.kind.title, detail: detail(for: row)) {
+                    if model.disconnectingApp == row.kind {
+                        ProgressView().controlSize(.small)
+                    } else if row.isConnected {
+                        Pill(text: "Connected", tone: .success)
+                        Button("Disconnect") { confirming = row.kind }.controlSize(.small).foregroundStyle(Theme.danger)
+                    } else {
+                        Pill(text: "Not connected")
+                    }
+                }
+                if row.id != rows.last?.id { Divider().padding(.leading, 16) }
+            }
+        } else if model.aiAppsError == nil {
+            ForEach(0..<2, id: \.self) { _ in
+                RoundedRectangle(cornerRadius: 4).fill(Theme.neutralPill).frame(width: 200, height: 12)
+                    .padding(.horizontal, 16).padding(.vertical, 12)
+            }
+        }
+    }
+
+    private var help: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Divider()
+            Text("Claude: Settings > Connectors > Add custom connector, paste the URL, then sign in with Google")
+            Text("ChatGPT: Settings > Apps & Connectors > Create, paste the URL, then sign in with Google")
+            Text("Allow Clicksy on its page, then pick the Google account you use here")
+        }
+        .font(.system(size: 12)).foregroundStyle(.secondary)
+        .padding(.horizontal, 16).padding(.bottom, 10)
+    }
+
+    private func detail(for row: AIAppRow) -> String {
+        guard let date = row.connectedAt else { return "Add the connector URL in \(row.kind.title) to connect" }
+        return "Connected \(date.formatted(date: .abbreviated, time: .shortened))"
+    }
+
+    private func copyURL() {
+        guard let url = model.connectorURL else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(url.absoluteString, forType: .string)
+        copied = true
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            copied = false
         }
     }
 }

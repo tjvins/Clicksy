@@ -125,6 +125,41 @@ import Testing
         }
     }
 
+    @Test func listsAIAppsWithAGetAndNoBody() async throws {
+        let account = try await connectedAccount()
+        let network = StubNetwork { _, _ in (200, json(["apps": [["kind": "claude", "name": "Claude", "connectedAt": 1_772_339_400]]])) }
+        let apps = try await ToolsClient(baseURL: testConfig.toolsURL, account: account, session: network.session).aiApps()
+        #expect(apps == [AIAppConnection(kind: .claude, name: "Claude", connectedAt: 1_772_339_400)])
+        let request = try #require(network.requests.first)
+        #expect(request.httpMethod == "GET")
+        #expect(request.url?.path.hasSuffix("/v1/account/ai-apps") == true)
+    }
+
+    @Test func unknownAIAppKindDecodesAsOther() throws {
+        let data = Data(#"{"kind":"gemini","name":"Gemini","connectedAt":1}"#.utf8)
+        #expect(try JSONDecoder().decode(AIAppConnection.self, from: data).kind == .other)
+    }
+
+    @Test func disconnectSendsADeleteForThatAppOnly() async throws {
+        let account = try await connectedAccount()
+        let network = StubNetwork { _, _ in (200, json(["disconnected": 1])) }
+        try await ToolsClient(baseURL: testConfig.toolsURL, account: account, session: network.session).disconnectAIApp(.claude)
+        let request = try #require(network.requests.first)
+        #expect(request.httpMethod == "DELETE")
+        #expect(request.url?.path.hasSuffix("/v1/account/ai-apps/claude") == true)
+    }
+
+    @Test func rowsAlwaysShowClaudeAndChatGPTAndOtherOnlyWhenConnected() {
+        let rows = AIAppRow.rows(from: [
+            AIAppConnection(kind: .chatgpt, name: "ChatGPT", connectedAt: 100),
+            AIAppConnection(kind: .chatgpt, name: "ChatGPT", connectedAt: 200),
+        ])
+        #expect(rows.map(\.kind) == [.claude, .chatgpt])
+        #expect(rows[0].isConnected == false)
+        #expect(rows[1].connectedAt == Date(timeIntervalSince1970: 200))
+        #expect(AIAppRow.rows(from: [AIAppConnection(kind: .other, name: "Cursor", connectedAt: 1)]).map(\.kind) == [.claude, .chatgpt, .other])
+    }
+
     @Test func findsTheActivitySheetByItsPrivateTag() async throws {
         let account = try await connectedAccount()
         let network = StubNetwork { _, _ in (200, json(["files": [["id": "act1"]]])) }

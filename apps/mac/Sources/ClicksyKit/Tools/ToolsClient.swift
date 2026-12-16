@@ -72,16 +72,35 @@ public struct ToolsClient: Sendable {
         guard reply.signedOut else { throw ToolsError.malformedResponse("sign-out was not recorded") }
     }
 
+    /// Claude and ChatGPT connections of this account, newest first
+    public func aiApps() async throws -> [AIAppConnection] {
+        struct Reply: Decodable { let apps: [AIAppConnection] }
+        let reply: Reply = try await send("GET", "v1/account/ai-apps", body: nil as String?)
+        return reply.apps
+    }
+
+    /// Revokes every grant of that AI app; its next Clicksy call fails with 401
+    public func disconnectAIApp(_ kind: AIAppKind) async throws {
+        struct Reply: Decodable { let disconnected: Int }
+        let _: Reply = try await send("DELETE", "v1/account/ai-apps/\(kind.rawValue)", body: nil as String?)
+    }
+
     private func post<Body: Encodable, Reply: Decodable>(_ path: String, body: Body, headers: [String: String] = [:]) async throws -> Reply {
+        try await send("POST", path, body: body, headers: headers)
+    }
+
+    private func send<Body: Encodable, Reply: Decodable>(_ method: String, _ path: String, body: Body?, headers: [String: String] = [:]) async throws -> Reply {
         let tokens = try await account.currentTokens()
         var request = URLRequest(url: baseURL.appending(path: path))
-        request.httpMethod = "POST"
+        request.httpMethod = method
         request.timeoutInterval = 30
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("Bearer \(tokens.idToken)", forHTTPHeaderField: "Authorization")
         request.setValue(tokens.accessToken, forHTTPHeaderField: "X-Google-Access-Token")
         headers.forEach { request.setValue($1, forHTTPHeaderField: $0) }
-        request.httpBody = try JSONEncoder().encode(body)
+        if let body {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try JSONEncoder().encode(body)
+        }
         let (data, response) = try await sendRequest(request, session: session)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else { throw Self.serviceError(status: status, data: data) }
@@ -233,4 +252,52 @@ func decodeISODate<Key: CodingKey>(_ container: KeyedDecodingContainer<Key>, _ k
         throw DecodingError.dataCorruptedError(forKey: key, in: container, debugDescription: "\(text) is not an ISO 8601 time")
     }
     return date
+}
+
+public enum AIAppKind: String, Codable, Sendable, CaseIterable {
+    case claude, chatgpt, other
+
+    /// A kind added on the service later shows as "other" here instead of failing the whole list
+    public init(from decoder: Decoder) throws {
+        self = AIAppKind(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .other
+    }
+
+    public var title: String {
+        switch self {
+        case .claude: "Claude"
+        case .chatgpt: "ChatGPT"
+        case .other: "Other AI apps"
+        }
+    }
+}
+
+public struct AIAppConnection: Codable, Sendable, Equatable {
+    public let kind: AIAppKind
+    public let name: String
+    /// Unix seconds
+    public let connectedAt: Double
+
+    public init(kind: AIAppKind, name: String, connectedAt: Double) {
+        self.kind = kind
+        self.name = name
+        self.connectedAt = connectedAt
+    }
+
+    public var connectedDate: Date { Date(timeIntervalSince1970: connectedAt) }
+}
+
+/// One row per AI app for the Integrations card: Claude and ChatGPT always, other apps only when connected
+public struct AIAppRow: Sendable, Equatable, Identifiable {
+    public let kind: AIAppKind
+    public let connectedAt: Date?
+    public var id: AIAppKind { kind }
+    public var isConnected: Bool { connectedAt != nil }
+
+    public static func rows(from connections: [AIAppConnection]) -> [AIAppRow] {
+        AIAppKind.allCases.compactMap { kind in
+            let latest = connections.filter { $0.kind == kind }.map(\.connectedDate).max()
+            if kind == .other && latest == nil { return nil }
+            return AIAppRow(kind: kind, connectedAt: latest)
+        }
+    }
 }

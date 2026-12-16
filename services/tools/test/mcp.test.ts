@@ -8,6 +8,7 @@ import { app, buildEnv, signIdToken, WEB_CLIENT_ID, worker } from "./helpers";
 
 const ORIGIN = "https://tools.clicksy.test";
 const CLAUDE_REDIRECT = "https://claude.ai/api/mcp/auth_callback";
+const CHATGPT_REDIRECT = "https://chatgpt.com/connector_platform_oauth_redirect";
 const NOW = new Date("2026-03-01T04:30:00Z");
 const VERIFIER = "clicksy-test-verifier-0123456789abcdefghijklmnopqrstuv";
 
@@ -62,11 +63,11 @@ async function challengeFor(verifier: string) {
 }
 
 /** Claude's side up to Google: register, open consent, allow */
-async function startSignIn(clientName = "Claude") {
+async function startSignIn(clientName = "Claude", redirect = CLAUDE_REDIRECT) {
   const registered = await send("/register", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ client_name: clientName, redirect_uris: [CLAUDE_REDIRECT], token_endpoint_auth_method: "none" }),
+    body: JSON.stringify({ client_name: clientName, redirect_uris: [redirect], token_endpoint_auth_method: "none" }),
   });
   expect(registered.status).toBe(201);
   const { client_id: clientId } = (await registered.json()) as { client_id: string };
@@ -74,7 +75,7 @@ async function startSignIn(clientName = "Claude") {
   const query = new URLSearchParams({
     response_type: "code",
     client_id: clientId,
-    redirect_uri: CLAUDE_REDIRECT,
+    redirect_uri: redirect,
     state: "claude-state",
     scope: "clicksy:read",
     code_challenge: await challengeFor(VERIFIER),
@@ -97,8 +98,8 @@ async function startSignIn(clientName = "Claude") {
 }
 
 /** The whole connection: sign-in, Google callback, code for Clicksy tokens */
-async function connect(clientName = "Claude") {
-  const { clientId, html, jar, allowed, toGoogle } = await startSignIn(clientName);
+async function connect(clientName = "Claude", redirect = CLAUDE_REDIRECT) {
+  const { clientId, html, jar, allowed, toGoogle } = await startSignIn(clientName, redirect);
   const back = await send(`/callback?${new URLSearchParams({ code: "google-code", state: toGoogle.searchParams.get("state") ?? "" })}`, {
     headers: { Cookie: cookiesFrom(allowed, jar) },
   });
@@ -111,7 +112,7 @@ async function connect(clientName = "Claude") {
     body: new URLSearchParams({
       grant_type: "authorization_code",
       code: toClaude.searchParams.get("code") ?? "",
-      redirect_uri: CLAUDE_REDIRECT,
+      redirect_uri: redirect,
       client_id: clientId,
       code_verifier: VERIFIER,
       resource: `${ORIGIN}/mcp`,
@@ -135,6 +136,11 @@ async function signOutEverywhereFromMac() {
   const idToken = await signIdToken({ iat: Math.floor(Date.now() / 1000) - 30 });
   const res = await send("/v1/account/sign-out-everywhere", { method: "POST", headers: { Authorization: `Bearer ${idToken}`, [ACCESS_TOKEN_HEADER]: ACCESS_TOKEN } });
   expect(res.status).toBe(200);
+}
+
+async function fromMac(method: string, path: string, claims: Record<string, unknown> = {}) {
+  const idToken = await signIdToken({ iat: Math.floor(Date.now() / 1000) - 30, ...claims });
+  return send(path, { method, headers: { Authorization: `Bearer ${idToken}`, [ACCESS_TOKEN_HEADER]: ACCESS_TOKEN } });
 }
 
 describe("MCP connector", () => {
@@ -183,7 +189,7 @@ describe("MCP connector", () => {
   });
 
   it("names the AI app in the activity log", async () => {
-    const { access_token: token } = await connect("ChatGPT");
+    const { access_token: token } = await connect("ChatGPT", CHATGPT_REDIRECT);
     await rpc(token, "tools/call", { name: "getPendingPayments", arguments: {} });
     await vi.waitFor(() => expect(google.appended.some((row) => row[1] === "ChatGPT" && row[2] === "getPendingPayments")).toBe(true));
   });
@@ -206,6 +212,52 @@ describe("MCP connector", () => {
       body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: refresh, client_id: clientId }),
     });
     expect(refreshed.status).toBe(400);
+  });
+
+  it("lists Claude and ChatGPT as connected AI apps for the Mac's Integrations card", async () => {
+    await connect("Claude");
+    vi.setSystemTime(new Date(NOW.getTime() + 1_000));
+    await connect("ChatGPT", CHATGPT_REDIRECT);
+    const res = await fromMac("GET", "/v1/account/ai-apps");
+    expect(res.status).toBe(200);
+    const { apps } = (await res.json()) as { apps: { kind: string; name: string; connectedAt: number }[] };
+    expect(apps.map((item) => [item.kind, item.name])).toEqual([["chatgpt", "ChatGPT"], ["claude", "Claude"]]);
+  });
+
+  it("disconnecting Claude makes Claude's next call fail with 401 while ChatGPT keeps working", async () => {
+    const claude = await connect("Claude");
+    const chatgpt = await connect("ChatGPT", CHATGPT_REDIRECT);
+    const res = await fromMac("DELETE", "/v1/account/ai-apps/claude");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ disconnected: 1 });
+    expect((await rpc(claude.access_token, "tools/list")).status).toBe(401);
+    expect((await rpc(chatgpt.access_token, "tools/list")).status).toBe(200);
+    const refreshed = await send("/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: claude.refresh_token, client_id: claude.clientId }),
+    });
+    expect(refreshed.status).toBe(400);
+  });
+
+  it("does not let one account disconnect another account's AI apps", async () => {
+    const claude = await connect("Claude");
+    const res = await fromMac("DELETE", "/v1/account/ai-apps/claude", { sub: "999" });
+    expect(await res.json()).toEqual({ disconnected: 0 });
+    expect((await rpc(claude.access_token, "tools/list")).status).toBe(200);
+  });
+
+  it("sorts a grant by its redirect host, not the name the app gave itself", async () => {
+    const impostor = await connect("Claude", "https://evil.example/callback");
+    const res = await fromMac("GET", "/v1/account/ai-apps");
+    const { apps } = (await res.json()) as { apps: { kind: string }[] };
+    expect(apps.map((item) => item.kind)).toEqual(["other"]);
+    expect(await (await fromMac("DELETE", "/v1/account/ai-apps/claude")).json()).toEqual({ disconnected: 0 });
+    expect((await rpc(impostor.access_token, "tools/list")).status).toBe(200);
+  });
+
+  it("rejects an unknown AI app kind with 400", async () => {
+    expect((await fromMac("DELETE", "/v1/account/ai-apps/gemini")).status).toBe(400);
   });
 
   it("refuses a grant issued before the sign-out cutoff even if it was not deleted", async () => {
