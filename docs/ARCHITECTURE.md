@@ -24,7 +24,7 @@ The original blueprint in [ref/](../ref/Panda-Studio-AI-Engineering-Development-
 | MCP | MCP TypeScript SDK, streamable HTTP, on the Worker; Cloudflare `workers-oauth-provider` for OAuth | Remote connector for Claude and ChatGPT |
 | Rate limiting | Workers Rate Limiting binding, keyed by Google account id | No storage needed |
 | Error tracking | Structured JSON logs with redaction and correlation id (Cloudflare Workers logs); Sentry deferred to Q99 | Errors traceable by correlation id without a third-party account |
-| Billing | Model OPEN (not through the App Store) | Pricing undecided |
+| Billing | phOS holds every AI key; the owner buys a monthly plan plus top-ups (prices from pilot cost data); payment outside the App Store. Each Gemini call's `usageMetadata` (input and output tokens, Live audio time) is metered per account on the Worker and shown to the owner as questions and Live minutes; the store and payment provider are chosen in P2 | AI usage is the revenue; owners never handle AI keys (decided 2026-12-17) |
 | Quality checks | `scripts/check.sh` run by hand | No CI or automatic pipelines |
 
 ## 2. Repo Layout
@@ -41,7 +41,7 @@ assets/                Brand artwork (widget.png)
 
 ## 3. Data Model
 
-**No self-managed database** (decided 2026-12-15). Google Sheets is the master copy. phOS derives entities from the sheets on each request and stores none of them. The two copies added in M10 are caches of the owner's rows, never edited and always re-read from Google
+**No self-managed database** (decided 2026-12-15). Google Sheets is the master copy. phOS derives entities from the sheets on each request and stores none of them. The two copies added in M10 are caches of the owner's rows, never edited and always re-read from Google. The one exception, from P2, is the per-account plan and AI usage record (no studio data; decided 2026-12-17)
 
 ### 3.1 Where each thing lives
 | Data | Location |
@@ -57,6 +57,7 @@ assets/                Brand artwork (widget.png)
 | Conversation | Memory only while the talk panel is open; never written to disk. Closing the panel or quitting clears it |
 | Audio | Never stored |
 | Studio identity | The owner's Google account id (`sub`) |
+| Plan and AI usage (P2) | A strongly consistent per-account record on Cloudflare (Durable Object or D1, chosen in P2; KV is eventually consistent, so two Macs could both spend the last credit): SHA-256 of `sub`, plan, trial start, balance, usage counts per mode and payment references. No studio data, names, questions or answers |
 
 ### 3.2 Derived entities (from the mapping)
 | Entity | Key fields | Relations |
@@ -221,6 +222,7 @@ Every adapter emits user and assistant transcript events
 - **Data reach (M12):** `queryRows` and `getSheetMap` return any column of a picked tab, so AI apps connected over MCP can now read every column the owner keeps in picked spreadsheets, not only mapped fields (owner decision 2026-12-16: general questions answered from any sheet); Full Jarvis sends a handed-off question and its recent turns to Gemini
 - **Privacy:** no audio stored; conversations never saved; logs (and Sentry, when added in Q99) scrub tokens, names, phones and amounts
 - **Activity log limits:** the owner can edit their own activity sheet, so it is a transparency log, not tamper-proof (accepted)
+- **Usage metering (P2):** the balance is checked and charged on the Worker from Gemini's own token counts, never from a number the Mac sends; the Live token's session is limited to the minutes left. Trial and paid plans use the same paid-tier Gemini, so studio data never goes to a free model that may log or train on it
 - **Legal:** privacy policy and terms before first paying studio; DPDP Act 2023 processor terms; Gemini paid-tier terms (no training on inputs) confirmed in S1
 
 ## 7. Performance Budgets
@@ -272,7 +274,7 @@ Rules: read each spreadsheet with one batched call (other tabs in a second one);
 | 2026-12-15 | Password reset and passkeys: handled by Google | No phOS passwords |
 | 2026-12-15 | Per-tenant roles: owner only in MVP; staff access through Drive sharing later | Google enforces file access |
 | 2026-12-15 | Backups and restore: not applicable to phOS; studio data is in Google | No phOS-held data |
-| 2026-12-15 | Pricing model OPEN (leaning one-time fee plus AI usage revenue) | To decide before billing phase |
+| 2026-12-15 | Pricing model OPEN (leaning one-time fee plus AI usage revenue) | To decide before billing phase; decided 2026-12-17, see below |
 | 2026-12-15 | Google Picker on macOS needs a web surface; approach proven in S1 | Picker is a web API |
 | 2026-12-16 | Payment status "Partial" (also "partially paid", "part paid", "part payment") counts as received | Owner decision in S1: studios log part payments with the amount that arrived; the booking balance shows what is left |
 | 2026-12-16 | Conversations are never saved; every opening of the talk panel starts fresh, and the Keep history setting is removed | Owner decision in S1: an old conversation on reopen is confusing; only the briefing is needed offline |
@@ -283,3 +285,4 @@ Rules: read each spreadsheet with one batched call (other tabs in a second one);
 | 2026-12-16 | MCP via the SDK's low-level `Server` and web-standard streamable HTTP transport, stateless; OAuth via `@cloudflare/workers-oauth-provider` with Google as the upstream; one provider per request origin so the resource URL always matches | No Durable Objects or sessions needed; the protocol and OAuth rules are kept by maintained libraries |
 | 2026-12-16 | `OAUTH_KV` also holds one sign-out cutoff per account, keyed by a hash of `sub` (no studio data) | Google ID tokens stay valid an hour after revocation; the cutoff makes the next request fail |
 | 2026-12-16 | Add, edit and cancel records before the pilot (T8, T9, M13): proposals only from the AI, written on on-screen Confirm, cancel instead of row removal, Mac app only (MCP read-only) | Owner decision: the owner should not switch to the sheet to log changes; a misheard "yes" or a removed row is the costly failure, so confirmation is a button and nothing is ever deleted |
+| 2026-12-17 | phOS supplies the AI and sells usage: monthly plan with included questions plus top-ups; 3-day or question-capped free trial on the same Gemini as paid plans; usage shown as questions and Live minutes, never tokens; a per-account plan and usage record (hashed `sub`, no studio data) is the one exception to "no self-managed database" | Owner decision. OpenRouter free models were rejected for the trial: they may log or train on client names, phones and amounts, are rate-limited and unreliable, were never evaluated on phOS's tools, and a weaker trial would lose the sale. MCP usage costs phOS no AI, so the monthly fee carries it |

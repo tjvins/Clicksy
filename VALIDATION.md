@@ -236,10 +236,10 @@ phOS is a macOS menu bar assistant for photography studio owners. It reads the s
 | 1 | MVP phasing | Full MVP / Phased (text+briefing, then voice, then MCP) | Phased | Full MVP at once (all four feature groups, three voice modes, MCP in the first release) | 2026-12-15 |
 | 2 | Voice data entry (write back) | MVP / Soon after launch / Later | Soon after launch | Soon after launch (the phase after read-only answers) | 2026-12-15 |
 | 3 | Platform | Mac only / Mac then Windows / Cross-platform | Mac first, check assumption 3 | Mac first, Windows in the next phase | 2026-12-15 |
-| 4 | Pricing model | Monthly / Annual / One-time / Later | Monthly with annual discount | OPEN: leaning one-time fee plus usage-based revenue on AI tokens; to decide later | 2026-12-15 |
+| 4 | Pricing model | Monthly / Annual / One-time / Later | Monthly with annual discount | Low monthly plan plus AI usage top-ups; phOS supplies the AI; free trial (3 days or a question cap) on the same Gemini as paid plans; prices from pilot cost data (see PRD 3.15) | 2026-12-17 |
 
 ## 8. Your decision
 
 **Verdict:** BUILD (user decision, 2026-12-15)
 **Real checks done:** the project was requested directly by the pilot photography studio owner, who already uses ChatGPT over their Google Sheets; demand from that studio is confirmed. Assumptions 2 (paying over free tools, beyond the pilot) and 3 (Mac share of studios) were not checked and stay open risks
-**Notes:** full MVP at once; voice data entry soon after launch; Mac first, Windows next phase; pricing open (leaning one-time fee plus AI usage revenue)
+**Notes:** full MVP at once; voice data entry soon after launch; Mac first, Windows next phase; pricing decided 2026-12-17: monthly plan plus AI usage, phOS supplies the AI

@@ -78,6 +78,7 @@ Owner decisions (2026-12-16): phOS can add, edit and cancel records in the owner
 - [ ] Privacy policy and terms pages; DPDP processor terms
 - [ ] Pilot owner checks the financial answers against their own sheets in phOS (sheets never shared), including the T4 totals and the T4 assumptions (blank status = received, negative received = discount)
 - [ ] Two-week pilot; collect wrong answers and missing data
+- [ ] Measure AI cost for pricing (decided 2026-12-17): the Worker logs each Gemini call's `usageMetadata` per account (hashed `sub`, mode, input and output tokens, Live seconds; no studio data); at pilot end, record cost per typed/Hybrid question, per Full Jarvis handoff, per setup recognition and per Live minute in ARCHITECTURE, for P2 prices and trial caps
 - [ ] From S1: record the measured figures not written down in S1 (speech accuracy on the 30 questions, latency p95s, Full Jarvis RAM, `eval:ask` score of at least 47 of 50) in ARCHITECTURE
 - [ ] From S1 (optional for the pilot): Claude and ChatGPT sign in over MCP on the production URL; once that passes, disable the old `qLKF` web client secret in Google Cloud
 
@@ -115,8 +116,23 @@ Moved before the pilot as T8, T9 and M13 (owner decision 2026-12-16: add, edit a
 
 ## P2 - Billing (post-launch)
 
-**Goal:** charge studios
-**Depends on:** pricing decision (OPEN: leaning one-time fee plus AI usage revenue)
+**Goal:** charge studios for a low monthly plan and AI usage, with a free trial; phOS holds every AI key (PRD 3.15, decided 2026-12-17)
+**Depends on:** Q1 (cost per question and per Live minute measured in the pilot)
+
+**Tasks**
+- [ ] Set prices, included questions, top-up packs and trial cap (3 days or N questions, whichever first; Live limited) from the Q1 cost figures, with a margin per question
+- [ ] Choose the strongly consistent per-account store (Durable Object or D1) and the payment provider (outside the App Store); record both in ARCHITECTURE
+- [ ] Worker metering: check the balance before a Gemini call, charge from Gemini's `usageMetadata` after it, refuse with a plain `PLAN_LIMIT` error at zero; Live tokens limited to the minutes left; setup recognition counted; MCP calls not charged
+- [ ] Trial starts on first sign-in per Google account; same Gemini model as paid plans
+- [ ] Payment: checkout, verified payment webhook (signature checked, idempotent by event id) credits the account; receipt
+- [ ] Mac: plan and usage card in Account (questions left, Live minutes left, renewal date, Top up); 20% warning; at zero the talk panel offers Top up and keeps answering what needs no cloud AI; never cut a conversation mid-turn
+
+**Exit criteria**
+- A new account gets the trial, hits its cap and sees Top up; a paid top-up credits the balance once even when the webhook repeats
+- Usage shown to the owner matches the Worker's ledger for the pilot account over a week
+- Denied paths tested: zero balance, expired trial, another account's payment, a forged or replayed webhook
+
+**Result:** (filled in when DONE)
 
 ## P3 - Windows app (post-launch)
 

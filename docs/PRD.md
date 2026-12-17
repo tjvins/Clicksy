@@ -107,7 +107,15 @@ The owner chooses in Settings and can switch at any time:
 - Cancel marks the record cancelled (bookings) or lost (enquiries); phOS never removes a row. Records that cannot be cancelled open in Google Sheets
 - Only from the phOS Mac app; Claude and ChatGPT stay read-only
 
-### 3.15 Later
+### 3.15 Plans, free trial and AI usage - must before the first paying studio (decided 2026-12-17)
+- phOS supplies the AI. The owner never enters a Gemini, OpenRouter or any other AI key; the studio pays phOS, and AI usage is phOS's main revenue
+- Low-priced plan: a small monthly fee with a fair-use number of questions included, plus top-up packs. The monthly fee also covers studios that mostly ask from Claude or ChatGPT, where phOS pays for no AI. Prices are set from the cost per question measured in the pilot
+- Free trial: 3 days or a question cap, whichever ends first, on the same AI as paid plans (never a weaker or free model, so the trial shows the real product and studio data never goes to a provider that may train on it). Gemini Live is limited in the trial
+- The owner sees usage in their own words, never "tokens": questions left, Live voice minutes left, renewal date, in Settings and in the talk panel when running low
+- Warning at 20% left. phOS never stops in the middle of a conversation; at zero, questions that need no cloud AI keep working (Full Jarvis on-device answers, briefing, reminders), and the talk panel offers Top up
+- Payment outside the App Store (the app ships as a DMG)
+
+### 3.16 Later
 - Google Calendar: add confirmed shoots automatically
 - WhatsApp briefing and reminders on the phone
 - Wake word "Hey phOS"
@@ -126,7 +134,6 @@ The owner chooses in Settings and can switch at any time:
 | Uncontrolled two-way sync; phOS as master copy of studio data | 2026-12-15 |
 | Languages other than English | 2026-12-15 (MVP) |
 | iOS and Android apps | Blueprint |
-| Pricing and billing model | OPEN: leaning one-time fee plus revenue on AI usage |
 
 ## 5. Terminology
 
