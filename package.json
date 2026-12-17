@@ -6,6 +6,7 @@
     "check": "scripts/check.sh",
     "build:mac": "scripts/build-mac.sh",
     "bundle:mac": "node packages/studio-core/mac/build.mjs",
+    "release:dmg": "scripts/release-dmg.sh",
     "deploy:staging": "pnpm --filter @phos/tools deploy:staging",
     "deploy:prod": "pnpm --filter @phos/tools deploy:prod"
   },
