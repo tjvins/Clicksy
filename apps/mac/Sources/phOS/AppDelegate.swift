@@ -38,6 +38,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             MainActor.assumeIsolated { self?.updateWidget() }
         }
         model.onDisconnect = { [weak self] in
+            // A lingering Live session belongs to the old account; the next sign-in must never reuse it
+            self?.voice.endSession()
             self?.talk.clearAll()
             self?.routine.reset()
         }

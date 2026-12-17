@@ -152,6 +152,12 @@ describe("review findings (S1)", () => {
     expect(events).toHaveLength(1);
   });
 
+  it("a job linked to a booking that already has its own date adds no second shoot", () => {
+    const bookingsOnly = [row({ bookingRef: "BK-1002", clientName: "Meera Krishnan", eventDate: "2026-12-28" })];
+    const events = listScheduledEvents({ bookings: bookingsOnly, events: [], crew: [], projects: [job({ bookingRef: "BK-1002", clientName: "Meera K", shootDate: "2026-12-20" })] });
+    expect(events.map((event) => event.date)).toEqual(["2026-12-28"]);
+  });
+
   it("two job rows for one shoot (photo and video) give one shoot", () => {
     const jobs = [job({ clientName: "TechNova", shootDate: "2026-12-18" }), job({ clientName: "TechNova", shootDate: "2026-12-18" })];
     expect(listScheduledEvents({ bookings: [], events: [], crew: [], projects: jobs })).toHaveLength(1);

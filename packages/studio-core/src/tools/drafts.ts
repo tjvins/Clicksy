@@ -74,7 +74,7 @@ function draftPaymentReminder(data: StudioData, recipient: Recipient, today: Cal
   if (rows.some((row) => row.balance === null)) return { reason: "a booking for this client has no package value, so the balance is unknown" };
   const pending = rows.reduce((sum, row) => sum + Math.max(row.balance ?? 0, 0), 0);
   if (pending === 0) return { reason: "this client has no balance to collect" };
-  const overdue = rows.reduce((sum, row) => sum + row.overdue, 0);
+  const overdue = rows.reduce((sum, row) => sum + (row.overdue ?? 0), 0);
   const refs = rows.filter((row) => (row.balance ?? 0) > 0).flatMap((row) => (row.bookingRef ? [row.bookingRef] : []));
   const booking = refs.length > 0 ? ` (${refs.join(", ")})` : "";
   const overdueLine = overdue > 0 ? ` Of this, ${formatRupees(overdue)} is past its due date.` : "";

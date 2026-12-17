@@ -123,6 +123,16 @@ describe("calculateBalances", () => {
 });
 
 describe("overdue", () => {
+  it("with no payments sheet, a booking with no paid figure has unknown overdue, not its past-due instalments", () => {
+    const known = booking({ bookingRef: "BK-1", clientName: "Priya", packageValue: 1_00_000_00, amountPaid: 1_00_000_00 });
+    const unknown = booking({ bookingRef: "BK-2", clientName: "Meera", packageValue: 50_000_00 });
+    const due = milestone({ bookingRef: "BK-2", clientName: "Meera", name: "Advance", amount: 20_000_00, dueDate: "2026-01-01" });
+    const result = balanceOf({ bookings: [known, unknown], payments: [], milestones: [due] });
+    expect(result.bookings.find((row) => row.bookingRef === "BK-2")?.overdue).toBeNull();
+    expect(result.totalOverdue).toBe(0);
+    expect(result.unknownOverdueCount).toBe(1);
+  });
+
   const priya = booking({ bookingRef: "BK-1", clientName: "Priya", packageValue: 1_00_000_00 });
   const advance = milestone({ bookingRef: "BK-1", name: "Advance", amount: 30_000_00, dueDate: "2026-01-01" });
   const eventDay = milestone({ bookingRef: "BK-1", name: "Event day", amount: 40_000_00, dueDate: "2026-02-28" });

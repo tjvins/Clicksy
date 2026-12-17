@@ -230,7 +230,8 @@ const getOverduePayments = defineTool({
     fromRule(calculateBalances(data, today), (balances) => ({
       kind: "ok",
       totalOverdue: balances.totalOverdue,
-      bookings: balances.bookings.filter((row) => row.overdue > 0).sort((a, b) => b.overdue - a.overdue),
+      unknownOverdueCount: balances.unknownOverdueCount,
+      bookings: balances.bookings.filter((row) => (row.overdue ?? 0) > 0).sort((a, b) => (b.overdue ?? 0) - (a.overdue ?? 0)),
     })),
 });
 

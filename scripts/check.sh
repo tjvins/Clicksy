@@ -34,5 +34,11 @@ pnpm audit --audit-level high
 
 step "secrets scan"
 gitleaks dir . --config .gitleaks.toml --no-banner --redact
+# The scan skips keys/ and .env.mac because they hold real secrets on this Mac; they must never be tracked by git
+tracked_secrets="$(git ls-files -- keys apps/mac/.env.mac)"
+if [ -n "$tracked_secrets" ]; then
+  printf 'Secret files are tracked by git and would be committed:\n%s\n' "$tracked_secrets" >&2
+  exit 1
+fi
 
 printf '\nAll checks passed\n'

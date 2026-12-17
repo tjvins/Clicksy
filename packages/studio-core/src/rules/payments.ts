@@ -14,12 +14,12 @@ export type BookingBalance = {
   adjustments: number;
   /** null when the package value is missing: unknown, never zero */
   balance: number | null;
-  /** With no package value this is the unpaid milestones due before today, uncapped */
-  overdue: number;
+  /** With no package value this is the unpaid milestones due before today, uncapped; null when what was paid is unknown */
+  overdue: number | null;
   milestones: MilestoneState[];
 };
 
-export type BalancesResult = RuleResult<{ bookings: BookingBalance[]; totalOutstanding: number; totalOverdue: number; unknownBalanceCount: number }>;
+export type BalancesResult = RuleResult<{ bookings: BookingBalance[]; totalOutstanding: number; totalOverdue: number; unknownBalanceCount: number; unknownOverdueCount: number }>;
 
 /**
  * Money collected. Refunds always take money back; pending, failed and reversed rows never count. A blank status
@@ -71,7 +71,7 @@ export function calculateBalances(data: PaymentData, today: CalendarDate): Balan
       received + adjustments,
     );
     const overdueUnpaid = milestones.filter((milestone) => milestone.dueDate !== null && milestone.dueDate < today).reduce((sum, milestone) => sum + milestone.unpaid, 0);
-    const overdue = balance === null ? overdueUnpaid : Math.max(Math.min(balance, overdueUnpaid), 0);
+    const overdue = unknownPaid.includes(booking) ? null : balance === null ? overdueUnpaid : Math.max(Math.min(balance, overdueUnpaid), 0);
     return { bookingRef: booking.bookingRef, clientName: booking.clientName, packageValue: booking.packageValue, received, adjustments, balance, overdue, milestones };
   });
 
@@ -84,8 +84,10 @@ export function calculateBalances(data: PaymentData, today: CalendarDate): Balan
     kind: "ok",
     bookings,
     totalOutstanding: bookings.reduce((sum, booking) => sum + Math.max(booking.balance ?? 0, 0), 0),
-    totalOverdue: bookings.reduce((sum, booking) => sum + booking.overdue, 0),
+    totalOverdue: bookings.reduce((sum, booking) => sum + (booking.overdue ?? 0), 0),
     unknownBalanceCount,
+    // totalOverdue leaves these out, so it is a partial figure whenever this is above zero
+    unknownOverdueCount: unknownPaid.length,
     warnings,
   };
 }

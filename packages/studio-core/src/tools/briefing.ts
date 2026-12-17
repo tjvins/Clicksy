@@ -26,7 +26,7 @@ export function buildDailyBriefing(data: StudioData, today: CalendarDate) {
     date: today,
     upcomingShoots: hasSchedule ? listNextShoots(schedule, today) : null,
     paymentsDueNext7Days: paymentsDue ? { totalDue: paymentsDue.reduce((sum, row) => sum + row.unpaid, 0), milestones: paymentsDue } : null,
-    overdue: hasMoney ? { totalOverdue: balances.totalOverdue, bookings: balances.bookings.filter((row) => row.overdue > 0).sort((a, b) => b.overdue - a.overdue) } : null,
+    overdue: hasMoney ? { totalOverdue: balances.totalOverdue, unknownOverdueCount: balances.unknownOverdueCount, bookings: balances.bookings.filter((row) => (row.overdue ?? 0) > 0).sort((a, b) => (b.overdue ?? 0) - (a.overdue ?? 0)) } : null,
     deliveriesAtRisk: hasProjects ? findDeliveriesAtRisk(data.projects, today) : null,
   };
   return { result, warnings: hasMoney ? balances.warnings : [] };

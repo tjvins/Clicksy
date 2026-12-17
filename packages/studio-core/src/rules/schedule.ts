@@ -35,9 +35,11 @@ function eventFromBooking(booking: BookingRecord, date: CalendarDate): EventReco
 
 // A job with a shoot date schedules that shoot, unless a booking or event row already puts the same client on that date
 // The same shoot is recognised by client name or by its linked booking, so "Meera K" on BK-1002 is not a second shoot,
-// and two job rows for one shoot (photo and video) give one
+// and two job rows for one shoot (photo and video) give one. A job linked to a booking already on the schedule adds
+// nothing even on another date: the booking or event row is the owner's record of when the shoot is
 function jobShoots(projects: readonly ProjectRecord[], scheduled: readonly { event: EventRecord; booking: BookingRecord | null }[], bookings: readonly BookingRecord[]) {
   const taken = new Set<string>();
+  const scheduledBookings = new Set(scheduled.flatMap(({ booking }) => (booking ? [booking] : [])));
   const take = (date: string, clientName: string, booking: BookingRecord | null) => {
     taken.add(`${date}|name:${nameKey(clientName)}`);
     if (booking) taken.add(`${date}|booking:${bookings.indexOf(booking)}`);
@@ -47,6 +49,7 @@ function jobShoots(projects: readonly ProjectRecord[], scheduled: readonly { eve
     if (job.shootDate === null) return [];
     const link = linkToBooking(job, bookings);
     const booking = link.kind === "linked" ? link.booking : null;
+    if (booking !== null && scheduledBookings.has(booking)) return [];
     const isTaken = taken.has(`${job.shootDate}|name:${nameKey(job.clientName)}`) || (booking !== null && taken.has(`${job.shootDate}|booking:${bookings.indexOf(booking)}`));
     if (isTaken) return [];
     take(job.shootDate, job.clientName, booking);

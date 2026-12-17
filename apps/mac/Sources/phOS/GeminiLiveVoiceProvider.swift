@@ -24,6 +24,8 @@ final class GeminiLiveVoiceProvider: NSObject, VoiceProvider {
     private var engine: AVAudioEngine?
     private var player: AVAudioPlayerNode?
     private var isMicrophoneOn = false
+    /// prepare() awaits the network; the panel may close meanwhile, and the microphone must then stay off (hard rule)
+    private var isPanelOpen = false
     private var turn = LiveTurn()
     private var queuedBuffers = 0
     private var isTurnComplete = true
@@ -94,10 +96,13 @@ final class GeminiLiveVoiceProvider: NSObject, VoiceProvider {
     func prepare() async {
         lingerTimer?.invalidate()
         lingerTimer = nil
+        isPanelOpen = true
         // Disconnected since the panel last closed: a kept session belonged to that account
         guard tools() != nil else { return closeSession() }
         do {
             if socket == nil { try await connectOnce() }
+            // Closed mid-connect: shutdown found no socket to linger on, so this new session gets the linger timer now
+            guard isPanelOpen else { return scheduleLingerClose() }
             if engine == nil { try startAudio() }
         } catch {
             // Recovered: Talk connects and starts the microphone again, and shows its own error to the owner
@@ -109,6 +114,7 @@ final class GeminiLiveVoiceProvider: NSObject, VoiceProvider {
     /// The panel closed: the microphone and audio stop now. An idle session lingers for reuse; one mid-reply is closed,
     /// so the rest of that reply can never land in the next, fresh panel
     func shutdown() {
+        isPanelOpen = false
         let canLinger = socket != nil && isTurnComplete && !isMicrophoneOn
         gate.setSending(false)
         synthesizer.stopSpeaking(at: .immediate)
@@ -121,6 +127,10 @@ final class GeminiLiveVoiceProvider: NSObject, VoiceProvider {
         if isSpeaking { speechEnded() }
         if wasListening { onEvent?(.listening(false)) }
         guard canLinger else { return closeSession() }
+        scheduleLingerClose()
+    }
+
+    private func scheduleLingerClose() {
         lingerTimer?.invalidate()
         lingerTimer = Timer.scheduledTimer(withTimeInterval: Self.lingerSeconds, repeats: false, block: Self.timerBlock { [weak self] in self?.closeSession() })
     }
