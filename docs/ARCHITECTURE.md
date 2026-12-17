@@ -93,7 +93,7 @@ A mapped header that appears twice in the header row also prompts a remap, since
 - Business rules from blueprint section 11 apply exactly (balance, overdue, upcoming, monthly collections)
 - Dates are evaluated in the studio's time zone
 
-**Business rules (`studio-core/rules`; provisional until D1, then reconciled with the owner in Q1):**
+**Business rules (`studio-core/rules`; provisional until reconciled with the pilot owner in Q1):**
 - Payments and milestones link to a booking by booking ref, else by client name (case, spacing and "&"/"and" ignored) when exactly one live booking has that name; a name matching two bookings is reported, never guessed
 - Owner figures first (S1 decision): when a booking row has its own balance column, that is the balance; else a paid-so-far (advance) column is what was received and the balance is package value minus it; payment rows for that booking are then not added, and a disagreement with the payments sheet is reported as a warning. Only bookings with neither column use the payments sheet as below
 - Balance = package value - received - adjustments. Received counts "received" rows and rows with a blank status (reported as a warning); refunds add back; pending, failed and reversed rows never count; a negative "received" row is a discount or adjustment, lowering the balance but never counted as money collected. No package value gives an unknown balance, never zero. Cancelled bookings are left out
@@ -251,6 +251,7 @@ Rules: read each spreadsheet with one batched call (other tabs in a second one);
 | 2026-12-15 | Mac first, Windows next platform | User decision; Windows reuses the Tools service |
 | 2026-12-15 | English only for MVP | User decision |
 | 2026-12-15 | Code phases first; D1 pilot mapping and S1 spikes run last, before Q1 | User decision; findings reconciled into the built code |
+| 2026-12-17 | D1 dropped | Every studio keeps its own sheet format and none will share sheets; recognition at setup handles each studio |
 | 2026-12-15 | No Sentry until Q99; Worker errors go to redacted structured logs | User decision; fewer accounts during the build |
 | 2026-12-15 | TypeScript pinned to 6.0 | typescript-eslint 8 supports below 6.1 only |
 | 2026-12-15 | Workers KV used only for encrypted MCP OAuth grants | Required by OAuth; holds no studio data |

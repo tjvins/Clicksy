@@ -2,7 +2,7 @@
 
 One phase at a time. A phase starts only when the previous one meets its exit criteria. Scope: [PRD.md](PRD.md); technical design: [ARCHITECTURE.md](ARCHITECTURE.md); UI: [DESIGN.md](DESIGN.md)
 
-The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all complete before the pilot release. Code is built first; D1 and S1 run last, just before Q1, and their findings are reconciled into the built code (decided 2026-12-15). Completed phases move to [PLAN_ARCHIVE.md](PLAN_ARCHIVE.md)
+The whole MVP ships as one release (decided 2026-12-15): phases T1 to Q1 all complete before the pilot release. Code is built first; S1 runs last, just before Q1, and its findings are reconciled into the built code (decided 2026-12-15). D1 (pilot sheet mapping) was dropped 2026-12-17: every studio keeps its own sheet format and none will share sheets, so phOS recognises each studio's sheets at setup. Completed phases move to [PLAN_ARCHIVE.md](PLAN_ARCHIVE.md)
 
 **Status keys:** `TODO` · `IN PROGRESS` · `PARKED` · `DONE`
 
@@ -34,8 +34,7 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 | T8 | Change planning in studio-core: add, edit, cancel proposals in the sheet's own format | DONE ([archive](PLAN_ARCHIVE.md#t8---change-planning-in-studio-core)) |
 | T9 | Changes API: propose and apply, AI wiring for every mode, change log | DONE ([archive](PLAN_ARCHIVE.md#t9---changes-api)) |
 | M13 | Confirmation screen: review, confirm, saved, refresh | DONE ([archive](PLAN_ARCHIVE.md#m13---confirmation-screen)) |
-| D1 | Pilot sheets inspection and mapping specification | PARKED |
-| S1 | Technical spikes: Picker, latency, models, speech, Live token | IN PROGRESS |
+| S1 | Technical spikes: Picker, latency, models, speech, Live token | DONE ([archive](PLAN_ARCHIVE.md#s1---technical-spikes)) |
 | Q1 | Pilot release: notarized DMG, legal pages, reconciliation | TODO |
 | Q99 | Production hardening (last, before public launch) | PARKED |
 | P1 | Voice data entry (write back to Sheets) | Moved into T8, T9, M13 (2026-12-16) |
@@ -68,69 +67,6 @@ Owner decisions (2026-12-16): phOS can add, edit and cancel records in the owner
 ---
 
 
-## D1 - Pilot sheets inspection and mapping specification
-
-**Goal:** know exactly what the pilot studio's sheets hold before writing code
-**Depends on:** -
-
-**Tasks**
-- [ ] Obtain anonymised copies of the pilot studio's Google Sheets and Docs (needs the owner)
-- [ ] Record per spreadsheet: tabs, headers, data types, formulas, date and currency formats
-- [ ] Map each column to the entities in ARCHITECTURE section 3.2; list unmapped needs (crew per event, milestones, delivery stages, enquiries)
-- [ ] Record duplicate names, client identifiers, booking-payment links, status words used
-- [ ] Draft the phOS sheet template for missing data
-- [ ] Owner confirms the mapping and the business definitions (balance, overdue, received)
-
-**Exit criteria**
-- `docs/MAPPING_SPEC.md` lists every pilot tab and column with its mapped field or "unmapped"
-- Every MVP feature in PRD section 3 is marked "data available", "needs template column" or "not possible"
-- Owner's confirmation recorded with date
-
-**Result:** (filled in when DONE)
-
----
-
-## S1 - Technical spikes
-
-**Goal:** remove the unknowns that could change the architecture
-**Depends on:** D1
-
-**Tasks**
-- [ ] Google Picker from the Mac app (web surface opened from the app) returns picked file ids with `drive.file` access
-- [ ] Confirm `drive.file` and `drive.appdata` scope classification and Google verification requirements
-- [ ] Measure Sheets batch read latency from a Worker for the pilot sheets
-- [ ] Choose and validate Gemini text model (tool calling) and Gemini Live model; confirm paid-tier data terms; Live ephemeral token flow works
-- [ ] Apple on-device speech recognition accuracy on 30 recorded Indian English studio questions with client names and ₹ amounts
-- [ ] Full Jarvis model is Apple Foundation Models (decided in M7); measure RAM on Apple Silicon and rerun `eval:jarvis` on the pilot Mac
-- [ ] Confirm `workers-oauth-provider` grant encryption meets ARCHITECTURE section 6
-- [ ] Manual checks from M1: template icon visible in light and dark menu bars; menu opens in under 100 ms; Launch at Login survives a logout and login
-- [ ] Account setup deferred from code phases: `wrangler login`, first `deploy:staging`, verify staging `/health` 200 and `/ready` 503 (from T1)
-- [ ] Google Cloud project, OAuth consent screen (testing mode), Mac and web client ids into `GOOGLE_CLIENT_IDS`; start verification paperwork (from T2)
-- [ ] Run every T5 tool against a staging Google account with fixture sheets; confirm correct results and `/v1/tools` p95 under 1.5 s (from T5)
-- [ ] Mac from M2: create an Apple Development certificate and build with `CLICKSY_SIGN_IDENTITY`; build with `CLICKSY_TOOLS_URL`, `CLICKSY_GOOGLE_CLIENT_ID`, `CLICKSY_PICKER_API_KEY`, `CLICKSY_PICKER_APP_ID`; Picker web view returns ids; fresh install to confirmed mapping of 3 pilot sheets under 10 minutes (timed); a known unpicked file id returns forbidden; Disconnect revokes at Google and the card returns to "Not connected"
-- [ ] Mac from M3: the 10 blueprint acceptance questions (section 18.4) answered correctly in the talk panel against the pilot sheets; check the talk panel, answer cards and briefing card on screen in light and dark
-- [ ] Mac from M4: end of speech to first spoken word p95 under 3 s on the 30 questions; barge-in stops playback within 300 ms with real speech (tune the -32 dB threshold); no microphone indicator while the talk panel is closed; widget and Voice tab checked on screen in light and dark
-- [ ] Mac from M5: a real 9:00 briefing and reminder notifications against the pilot sheets; General tab checked on screen in light and dark
-- [ ] Mac from M8: Touch ID prompt and idle lock on a real Mac; Privacy & Security and Account tabs on screen in light and dark; activity sheet opens from a staging account; create the `OAUTH_KV` namespaces and replace the placeholder ids in `wrangler.jsonc`
-- [ ] MCP from T7: create the Google web client (same Cloud project as the Mac client), set `GOOGLE_WEB_CLIENT_ID` and `wrangler secret put GOOGLE_WEB_CLIENT_SECRET`; Claude and ChatGPT each connect to the staging URL, sign in with Google and answer "who has overdue payments?" with the Mac app's figures; confirm sheets picked through the Mac client are readable with the web client's `drive.file` token; disconnecting one grant leaves the other working
-- [ ] Full Jarvis from M7: staging Worker logs show no Gemini request while Full Jarvis is selected, except a HANDOFF question (M12); Voice tab Full Jarvis card checked on screen in light and dark
-- [ ] Gemini Live from M6: confirm the Live model id and that the token locks prompt and tools (a client setup cannot override them); ask the 10 blueprint acceptance questions in Gemini Live mode and get the same figures as Hybrid; measure end of speech to first audio under 1.5 s (from M6)
-- [ ] Review findings carried from earlier S1 work (code review 2026-12-16), each with a failing test first: (1) Gemini Live `prepare()`/`startListening()` start the microphone after `connectOnce()` even if the panel closed meanwhile (hard rule: mic only while the panel is open); return when the session changed and stop audio in `closeSession`; (2) disconnect never calls `voice.endSession()`, so a lingering Live session can carry one account's answers into the next sign-in; (3) with no payments sheet, a booking with no paid figure reports every past-due instalment as overdue instead of unknown; (4) a job whose linked booking has a different date adds a second, phantom shoot; (5) `.gitleaks.toml` allowlists `keys/`, so a force-added client secret passes `pnpm check`; (6) `PickerWindow.swift` is dead code holding an access token: delete it
-- [ ] From M10: baseline and after timings per step on the real account for Typed, Hybrid, Live and Full Jarvis (timing log with correlation ids); Full Jarvis 20 T6 questions with the answer card on screen p95 under 2 s on Wi-Fi, Network Link Conditioner "Very Bad Network" and Wi-Fi off; offline activity rows appear in order in the real Activity sheet; listing the app container after switch-off, Disconnect and Remove all data shows no copy or queue; JavaScriptCore speed in the signed hardened app; the answer card freshness line, Fast answers card and setup step checked on screen in light and dark
-- [ ] From M12, on the owner's real studio sheet, unchanged, after re-confirming the sheet review once (saved mappings from before M12 have no other tabs): in Hybrid, typed and Full Jarvis (hand-off), "give me the status of photo editing" lists the jobs by their own status words with counts, and "what are all the expected delivery date bookings and how many" lists them with the count, neither mentioning outstanding money; the same two kinds of question on a second, differently laid out sheet; counts match a hand count in the sheet; the same answers from Claude or ChatGPT over MCP; the mapping review's "Other (read as written)" choice, pill and query cards checked on screen in light and dark
-- [ ] From T8, T9 and M13, on a copy of the owner's real studio sheet in their Drive: record a payment, add a booking, move a project stage, edit a client's phone and cancel a booking, by typing and by voice; each lands in the sheet in the owner's own format and words, appears in the Activity sheet with before and after, and the next answer reflects it; editing the row in Google Sheets while the card is open gives "This row changed"; Claude or ChatGPT asked to record a payment cannot; confirmation card states checked on screen in light and dark (every M13 card state screenshotted against DESIGN.md)
-- [ ] Run the T6 evaluation with the Gemini key: `GEMINI_API_KEY=... pnpm --filter @phos/tools eval:ask` scores at least 47 of 50 and every miss is a clarification; record the score in the T6 archive entry (from T6)
-
-**Exit criteria**
-- Picker returns file ids for 3 picked sheets and the Worker reads them with the resulting token
-- Sheets read p95 recorded; under 1.5 s or a cache decision written in ARCHITECTURE
-- Speech word accuracy on the 30 questions recorded; names and amounts correct in at least 27
-- Model choices and data terms written into the ARCHITECTURE decisions log
-
-**Result:** (filled in when DONE)
-
----
-
 ## Q1 - Pilot release
 
 **Goal:** the pilot owner runs the studio from phOS for two weeks
@@ -139,8 +75,10 @@ Owner decisions (2026-12-16): phOS can add, edit and cancel records in the owner
 **Tasks**
 - [ ] Manual `release:dmg` script: Developer ID signing, notarization (`notarytool`), stapled DMG (needs an Apple Developer account)
 - [ ] Privacy policy and terms pages; DPDP processor terms
-- [ ] Reconcile all financial answers against the pilot sheets with the owner, including the T4 totals against D1 owner-confirmed figures and the T4 assumptions (blank status = received, negative received = discount)
+- [ ] Pilot owner checks the financial answers against their own sheets in phOS (sheets never shared), including the T4 totals and the T4 assumptions (blank status = received, negative received = discount)
 - [ ] Two-week pilot; collect wrong answers and missing data
+- [ ] From S1: record the measured figures not written down in S1 (speech accuracy on the 30 questions, latency p95s, Full Jarvis RAM, `eval:ask` score of at least 47 of 50) in ARCHITECTURE
+- [ ] From S1 (optional for the pilot): Claude and ChatGPT sign in over MCP on the production URL; once that passes, disable the old `qLKF` web client secret in Google Cloud
 
 **Exit criteria**
 - Owner installs from the DMG (no Gatekeeper warning) and completes setup without help
