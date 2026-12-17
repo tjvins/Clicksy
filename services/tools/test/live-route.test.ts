@@ -1,4 +1,4 @@
-import { CHANGE_TOOLS } from "@clicksy/studio-core";
+import { CHANGE_TOOLS } from "@phos/studio-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ACCESS_TOKEN_HEADER } from "../src/auth";
 import type { Env } from "../src/env";
@@ -68,7 +68,7 @@ describe("POST /v1/live/token", () => {
     expect(setup.systemInstruction.parts[0]?.text).toContain("Never say a change is saved");
   });
 
-  it("locks the Clicksy prompt, the 21 tools, the change tools and both transcriptions into the token", async () => {
+  it("locks the phOS prompt, the 21 tools, the change tools and both transcriptions into the token", async () => {
     const { body } = await post("/v1/live/token", await signedIn());
     const setup = (google.geminiRequests[0] as unknown as TokenRequest).bidiGenerateContentSetup;
     expect(setup.setup).toBeUndefined();
@@ -109,7 +109,7 @@ describe("POST /v1/live/token", () => {
   });
 });
 
-describe("a Live token at Clicksy routes", () => {
+describe("a Live token at phOS routes", () => {
   for (const path of ["/v1/live/token", "/v1/ask", "/v1/tools/getPendingPayments", "/v1/mapping/suggest"]) {
     it(`is refused at ${path}`, async () => {
       const asIdToken = await post(path, { Authorization: `Bearer ${LIVE_TOKEN}`, [ACCESS_TOKEN_HEADER]: ACCESS_TOKEN });

@@ -1,0 +1,150 @@
+import Foundation
+import Testing
+@testable import phOSKit
+
+@Suite struct LockAfterIdleTests {
+    @Test func locksOnceIdleReachesTheChosenTime() {
+        #expect(!LockAfterIdle.fiveMinutes.shouldLock(idleSeconds: 299))
+        #expect(LockAfterIdle.fiveMinutes.shouldLock(idleSeconds: 300))
+    }
+
+    @Test func defaultsToFiveMinutes() {
+        let defaults = UserDefaults(suiteName: "phos.tests.\(UUID().uuidString)")!
+        #expect(LockAfterIdle.current(defaults) == .fiveMinutes)
+    }
+}
+
+@Suite(.serialized) struct ThisMacDataTests {
+    @Test func removeLeavesNoCacheHistoryKeychainItemOrPreference() throws {
+        let keychain = makeKeychain()
+        let folder = FileManager.default.temporaryDirectory.appending(path: "phos-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let suite = "phos.tests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defaults.set(LockAfterIdle.oneHour.rawValue, forKey: LockAfterIdle.defaultsKey)
+        let cache = EncryptedCache<CachedState>(file: folder.appending(path: "cache.bin"), keychain: keychain)
+        try cache.save(CachedState(briefing: ToolResponse(tool: "getDailyBriefing", result: .object(["date": .string("2026-12-16")]), source: [], syncedAt: Date(), warnings: [])))
+        try keychain.set(Data("refresh".utf8), for: "google-refresh-token")
+        try keychain.set(Data("owner@example.com".utf8), for: "google-email")
+        let data = ThisMacData(keychain: keychain, folder: folder, defaultsSuite: suite)
+        #expect(try !data.isEmpty())
+
+        try data.remove()
+
+        #expect(try data.isEmpty())
+        #expect(!FileManager.default.fileExists(atPath: folder.path))
+        #expect(try keychain.data(for: "cache-key") == nil)
+        #expect(try keychain.data(for: "google-refresh-token") == nil)
+        #expect(try cache.load() == nil)
+    }
+
+    @Test func removeIsSafeWhenNothingIsStored() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "phos-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let data = ThisMacData(keychain: makeKeychain(), folder: folder, defaultsSuite: "phos.tests.\(UUID().uuidString)")
+        try data.remove()
+        #expect(try data.isEmpty())
+    }
+}
+
+@Suite struct ProblemLogTests {
+    @Test func keepsCodesAndCorrelationIdsButNoMessages() {
+        var log = ProblemLog()
+        log.record(ToolsError.service(status: 409, code: "MAPPING_MISSING", message: "Priya Sharma owes ₹20,000", correlationId: "c-1"), area: "ask")
+        log.record(ToolsError.offline, area: "briefing")
+        let report = log.report(appVersion: "0.1.0", macOS: "26.2", voiceMode: "Hybrid", isConnected: true)
+        #expect(report.contains("ask  MAPPING_MISSING  id c-1"))
+        #expect(report.contains("briefing  OFFLINE"))
+        #expect(!report.contains("Priya"))
+        #expect(!report.contains("20,000"))
+    }
+
+    @Test func keepsOnlyTheLastFifty() {
+        var log = ProblemLog()
+        for _ in 0..<60 { log.record(ToolsError.offline, area: "ask") }
+        #expect(log.entries.count == 50)
+    }
+}
+
+@Suite(.serialized) struct AccountServiceTests {
+    @Test func signOutEverywherePostsWithTheIDToken() async throws {
+        let account = try await connectedAccount()
+        let network = StubNetwork { _, _ in (200, json(["signedOut": true])) }
+        try await ToolsClient(baseURL: testConfig.toolsURL, account: account, session: network.session).signOutEverywhere()
+        let request = try #require(network.requests.first)
+        #expect(request.url?.path.hasSuffix("/v1/account/sign-out-everywhere") == true)
+        #expect(request.value(forHTTPHeaderField: "Authorization")?.hasPrefix("Bearer ") == true)
+    }
+
+    @Test func signOutEverywhereFailureIsReported() async throws {
+        let account = try await connectedAccount()
+        let network = StubNetwork { _, _ in (-1, Data()) }
+        await #expect(throws: ToolsError.offline) {
+            try await ToolsClient(baseURL: testConfig.toolsURL, account: account, session: network.session).signOutEverywhere()
+        }
+    }
+
+    @Test func listsAIAppsWithAGetAndNoBody() async throws {
+        let account = try await connectedAccount()
+        let network = StubNetwork { _, _ in (200, json(["apps": [["kind": "claude", "name": "Claude", "connectedAt": 1_772_339_400]]])) }
+        let apps = try await ToolsClient(baseURL: testConfig.toolsURL, account: account, session: network.session).aiApps()
+        #expect(apps == [AIAppConnection(kind: .claude, name: "Claude", connectedAt: 1_772_339_400)])
+        let request = try #require(network.requests.first)
+        #expect(request.httpMethod == "GET")
+        #expect(request.url?.path.hasSuffix("/v1/account/ai-apps") == true)
+    }
+
+    @Test func unknownAIAppKindDecodesAsOther() throws {
+        let data = Data(#"{"kind":"gemini","name":"Gemini","connectedAt":1}"#.utf8)
+        #expect(try JSONDecoder().decode(AIAppConnection.self, from: data).kind == .other)
+    }
+
+    @Test func disconnectSendsADeleteForThatAppOnly() async throws {
+        let account = try await connectedAccount()
+        let network = StubNetwork { _, _ in (200, json(["disconnected": 1])) }
+        try await ToolsClient(baseURL: testConfig.toolsURL, account: account, session: network.session).disconnectAIApp(.claude)
+        let request = try #require(network.requests.first)
+        #expect(request.httpMethod == "DELETE")
+        #expect(request.url?.path.hasSuffix("/v1/account/ai-apps/claude") == true)
+    }
+
+    @Test func rowsAlwaysShowClaudeAndChatGPTAndOtherOnlyWhenConnected() {
+        let rows = AIAppRow.rows(from: [
+            AIAppConnection(kind: .chatgpt, name: "ChatGPT", connectedAt: 100),
+            AIAppConnection(kind: .chatgpt, name: "ChatGPT", connectedAt: 200),
+        ])
+        #expect(rows.map(\.kind) == [.claude, .chatgpt])
+        #expect(rows[0].isConnected == false)
+        #expect(rows[1].connectedAt == Date(timeIntervalSince1970: 200))
+        #expect(AIAppRow.rows(from: [AIAppConnection(kind: .other, name: "Cursor", connectedAt: 1)]).map(\.kind) == [.claude, .chatgpt, .other])
+    }
+
+    @Test func findsTheActivitySheetByItsPrivateTag() async throws {
+        let account = try await connectedAccount()
+        let network = StubNetwork { _, _ in (200, json(["files": [["id": "act1"]]])) }
+        let url = try await DriveAppData(account: account, session: network.session).activitySheetURL()
+        #expect(url?.absoluteString == "https://docs.google.com/spreadsheets/d/act1")
+        let query = try #require(network.requests.first?.url).absoluteString.removingPercentEncoding ?? ""
+        #expect(query.contains("key='clicksyRole' and value='activity'"))
+    }
+
+    @Test func noActivitySheetYetIsNil() async throws {
+        let account = try await connectedAccount()
+        let network = StubNetwork { _, _ in (200, json(["files": []])) }
+        #expect(try await DriveAppData(account: account, session: network.session).activitySheetURL() == nil)
+    }
+}
+
+@Suite(.serialized) struct ForgetSignInTests {
+    @Test func forgetClearsTheKeychainWithoutCallingGoogle() async throws {
+        let keychain = makeKeychain()
+        let network = StubNetwork { _, _ in (200, tokenReply()) }
+        let account = GoogleAccount(keychain: keychain, client: GoogleTokenClient(config: testConfig, session: network.session))
+        try await account.connect(code: "c", verifier: "v")
+        let before = network.requests.count
+
+        try await account.forget()
+
+        #expect(try await account.state() == .notConnected)
+        #expect(network.requests.count == before)
+    }
+}

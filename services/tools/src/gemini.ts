@@ -90,7 +90,7 @@ export async function generateContent(apiKey: string, request: { system: string;
   const candidate = parsed.success ? parsed.data.candidates[0] : undefined;
   if (!candidate?.content) {
     writeLog("warn", "gemini returned no content", { finishReason: candidate?.finishReason ?? "none" });
-    throw new AppError(502, "AI_NO_ANSWER", "Clicksy could not answer that. Try asking another way");
+    throw new AppError(502, "AI_NO_ANSWER", "phOS could not answer that. Try asking another way");
   }
   return { role: "model", parts: candidate.content.parts as GeminiPart[] };
 }

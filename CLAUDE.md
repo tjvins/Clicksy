@@ -1,6 +1,6 @@
-# Clicksy
+# phOS
 
-AI studio assistant for photography studio owners: a macOS menu bar app that answers questions by voice and text from the studio's own Google Sheets, briefs and reminds the owner, and works from Claude and ChatGPT through MCP. Wake word (later) "Hey Clicksy"; artwork [assets/widget.png](assets/widget.png)
+AI studio assistant for photography studio owners: a macOS menu bar app that answers questions by voice and text from the studio's own Google Sheets, briefs and reminds the owner, and works from Claude and ChatGPT through MCP. Wake word (later) "Hey phOS"; artwork [assets/widget.png](assets/widget.png)
 
 ## Read When Needed (do not load all by default)
 
@@ -17,7 +17,7 @@ Update the owning doc in the same change when a decision changes. Each fact live
 
 ## Stack
 
-Swift (SwiftUI + AppKit, sandboxed, Swift Package Manager) Mac app · TypeScript Clicksy Tools service on Cloudflare Workers (Hono, Zod) · `packages/studio-core` pure TS business logic (Vitest) · Google Sheets/Drive as the data store · Gemini (text and Live) · MCP over streamable HTTP. Details: `docs/ARCHITECTURE.md`
+Swift (SwiftUI + AppKit, sandboxed, Swift Package Manager) Mac app · TypeScript phOS Tools service on Cloudflare Workers (Hono, Zod) · `packages/studio-core` pure TS business logic (Vitest) · Google Sheets/Drive as the data store · Gemini (text and Live) · MCP over streamable HTTP. Details: `docs/ARCHITECTURE.md`
 
 ## Layout
 
@@ -26,7 +26,7 @@ Swift (SwiftUI + AppKit, sandboxed, Swift Package Manager) Mac app · TypeScript
 ## Commands
 
 - `pnpm check` (`scripts/check.sh`): install, typecheck, lint, Vitest, Worker build, Mac Swift tests and signed bundle, audit, gitleaks secrets scan; needs `gitleaks` installed
-- `pnpm build:mac` (`scripts/build-mac.sh [debug|release]`): builds `apps/mac/build/Clicksy.app`, ad-hoc signed unless `CLICKSY_SIGN_IDENTITY` is set; Command Line Tools only, no Xcode
+- `pnpm build:mac` (`scripts/build-mac.sh [debug|release]`): builds `apps/mac/build/phOS.app`, ad-hoc signed unless `CLICKSY_SIGN_IDENTITY` is set; Command Line Tools only, no Xcode
 - `pnpm deploy:staging` / `pnpm deploy:prod`: deploy the Tools Worker by hand (secrets set with `wrangler secret put --env <env>`)
 - `release:dmg` (notarized DMG) is created in Q1
 
@@ -39,7 +39,7 @@ Status lives only in `docs/PLAN.md` (never log phases here)
 
 ## Hard Rules
 
-- **Never edit, move or rename `ref/Panda-Studio-AI-Engineering-Development-Blueprint.md`.** Read "Panda" in it as Clicksy; where it conflicts with `docs/`, `docs/` wins
+- **Never edit, move or rename `ref/Panda-Studio-AI-Engineering-Development-Blueprint.md`.** Read "Panda" in it as phOS; where it conflicts with `docs/`, `docs/` wins
 - No self-managed database: no PostgreSQL, ORM or user table. Studio data stays in the owner's Google Sheets; Workers KV holds only encrypted MCP OAuth grants and per-account sign-out cutoffs (hashed `sub`, no studio data)
 - All business calculations live in `packages/studio-core` and run in the Tools service; the Mac app never reimplements them in Swift
 - Money is integer paise; never floating point. A payment with no due date is never overdue; missing data is never reported as zero
@@ -50,7 +50,7 @@ Status lives only in `docs/PLAN.md` (never log phases here)
 - Secrets (Gemini key, OAuth client secret) only in Worker secrets; never in the app bundle, repo, logs or error responses
 - Every tool call (Mac or MCP) appends a row to the owner's "Clicksy Activity" sheet with a correlation id
 - No audio is ever stored; the microphone is active only while the talk panel is open
-- Every voice mode shows the user's words and Clicksy's reply as text
+- Every voice mode shows the user's words and phOS's reply as text
 - Mac app stays sandboxed with hardened runtime (shipped as a notarized DMG, no TestFlight); talk shortcut via Carbon hotkey, no Accessibility permission
 - Pre-build validation is done (BUILD); do not ask again
 

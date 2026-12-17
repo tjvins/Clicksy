@@ -1,4 +1,4 @@
-import { CHANGE_TOOLS } from "@clicksy/studio-core";
+import { CHANGE_TOOLS } from "@phos/studio-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ACCESS_TOKEN_HEADER } from "../src/auth";
 import type { Env } from "../src/env";

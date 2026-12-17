@@ -1,4 +1,4 @@
-import { TOOLS } from "@clicksy/studio-core";
+import { TOOLS } from "@phos/studio-core";
 import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
@@ -52,10 +52,10 @@ beforeAll(async () => {
   google = await createFakeGoogle();
   vi.stubGlobal("fetch", google.fetch);
   const sandbox: Record<string, unknown> = {
-    __clicksySha256Hex: (bytes: number[]) => createHash("sha256").update(Uint8Array.from(bytes)).digest("hex"),
+    __phosSha256Hex: (bytes: number[]) => createHash("sha256").update(Uint8Array.from(bytes)).digest("hex"),
   };
   runInNewContext(await bundleForMac(), sandbox);
-  core = sandbox.ClicksyCore as Core;
+  core = sandbox.phOSCore as Core;
 });
 
 afterAll(() => {
@@ -105,7 +105,7 @@ describe("studio-core bundle for the Mac", () => {
       expect(JSON.stringify(mac.value), name).toBe(JSON.stringify(worker));
       expected.push({ name, input, expected: worker });
     }
-    // Replayed in JavaScriptCore by apps/mac/Tests/ClicksyKitTests/LocalCopyTests.swift
+    // Replayed in JavaScriptCore by apps/mac/Tests/phOSKitTests/LocalCopyTests.swift
     const spreadsheets = fixtureSpreadsheets().map(({ spreadsheetId, tabs, batchGet }) => ({ spreadsheetId, tabs, batchGet: JSON.stringify(batchGet) }));
     await mkdir(dirname(PARITY_CASES_FILE), { recursive: true });
     await writeFile(PARITY_CASES_FILE, JSON.stringify({ now: NOW, nonce: NONCE, mapping: google.mapping, spreadsheets, cases: expected, figureChecks: FIGURE_CHECKS }, null, 1));

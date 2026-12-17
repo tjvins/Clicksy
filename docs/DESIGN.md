@@ -1,8 +1,8 @@
-# Clicksy - Design
+# phOS - Design
 
 UI only. Reference mockup (clickable): https://claude.ai/artifact/3mUSoGUgPAu3CrG6npQzQy
 
-Clicksy is a native SwiftUI app, so it follows macOS conventions (system font, system controls, light and dark appearance). Tailwind does not apply to native Swift UI; any future web surface (Picker page, privacy pages) uses Tailwind
+phOS is a native SwiftUI app, so it follows macOS conventions (system font, system controls, light and dark appearance). Tailwind does not apply to native Swift UI; any future web surface (Picker page, privacy pages) uses Tailwind
 
 ## 1. Tokens
 
@@ -32,14 +32,14 @@ Clicksy is a native SwiftUI app, so it follows macOS conventions (system font, s
 | Component | States |
 |---|---|
 | Menu bar icon | Idle, listening (filled), syncing, attention dot |
-| Menu bar menu | Header (logo, Clicksy, sync status dot and text), Talk ⌥Space, Reload (sync Google data), Launch at Login check, Settings… ⌘,, Quit ⌘Q |
+| Menu bar menu | Header (logo, phOS, sync status dot and text), Talk ⌥Space, Reload (sync Google data), Launch at Login check, Settings… ⌘,, Quit ⌘Q |
 | Floating widget | Idle, listening, thinking, speaking, answer ready, error, something waiting; hideable; motion in [section 3](#floating-widget-motion) |
 | Talk panel | Listening, thinking, answering with cards, error with retry; mode pill; Stop; transcript always visible; closing the panel clears the conversation, any error and the typed text |
 | Answer card | Title, figures, source line with the update time ("From your Bookings sheet, updated 10:42"); when the data is over 24 h old an amber "Data may be out of date" line with Reload; data warnings are not shown on cards or the briefing (owner decision 2026-12-16), the AI still receives them |
 | Confirmation card | Under the answer that proposed a change (typed, Hybrid, Gemini Live, Full Jarvis via HANDOFF). Tinted header: icon, title in plain words ("Record a payment", "Add an enquiry", "Change a row", "Cancel booking"), spreadsheet and tab with "row N" or "new row", Saved pill once written. Body: left-aligned table Field, Before (struck through), After; a new row shows Field, Value only; blanks read "(blank)"; warnings with a triangle icon. Footer: Confirm (only primary action), Cancel, "Nothing is saved until you confirm". States: review; saving (both buttons disabled, spinner, "Saving to Google Sheets…"); Saved (green footer "Saved in row N", Open in Google Sheets at that row; "Saved, but check the row in Google Sheets: …" when the re-read differs; "This change was already saved"); row changed (banner "This row changed in Google Sheets since I read it. Check the new details and confirm again" over the fresh table); offline (banner "Changes need internet. Nothing was saved", Confirm again); other failure ("Nothing was saved. <reason>"); refused after a row change (message with match buttons or Open in Google Sheets). Cancel removes the card and adds "Okay, nothing was saved."; a new question or closing the panel drops it; with App lock on, Confirm asks for Touch ID. Voice reads the summary and "Tap Confirm to save"; spoken words never confirm |
-| Change refusal | Under the AI's own words: one button per match when several records match (the choice is asked as the next question), or Open in Google Sheets at the row of a record Clicksy cannot cancel |
+| Change refusal | Under the AI's own words: one button per match when several records match (the choice is asked as the next question), or Open in Google Sheets at the row of a record phOS cannot cancel |
 | Settings window | Toolbar tabs: General, Voice, Integrations, Privacy & Security, Account |
-| Privacy & Security tab | App lock card (Require Touch ID switch, Lock after idle select) and a read-only Conversations card ("Each time you open Clicksy it starts fresh") side by side; Access and data card: activity log Open in Google Sheets, Sign out everywhere and Remove from this Mac (both destructive, confirmed in a dialog), result banner; Fast answers card (switch "Keep an encrypted copy of my studio data on this Mac for fast and offline answers", "Copy on this Mac" row with its update time or progress and Reload; turning it off deletes the copy) |
+| Privacy & Security tab | App lock card (Require Touch ID switch, Lock after idle select) and a read-only Conversations card ("Each time you open phOS it starts fresh") side by side; Access and data card: activity log Open in Google Sheets, Sign out everywhere and Remove from this Mac (both destructive, confirmed in a dialog), result banner; Fast answers card (switch "Keep an encrypted copy of my studio data on this Mac for fast and offline answers", "Copy on this Mac" row with its update time or progress and Reload; turning it off deletes the copy) |
 | Account tab | Google account card (email, Signed in pill, Sign out of this Mac) or Not signed in; Help card (Report a problem: Save report…, error count; Version) |
 | Settings card | Tinted header row, switch rows, select rows, button rows |
 | Switch | On, off, disabled, focus ring |
@@ -65,11 +65,11 @@ The widget is a camera lens and moves like one (owner decision 2026-12-16). Iris
 | Appears | Iris opens from closed, 0.4 s |
 | Idle | One move every 5 s (the first 3-5 s after the widget shows), dealt from a shuffled deck so none repeats until all seven have run (owner decision 2026-12-16; nothing runs between moves): **autofocus hunt** (the iris blades turn 22 degrees one way and 10 back while the glass blurs, then snap sharp and four focus brackets flash twice), **glint** (a slanted streak of light crosses the glass and ends in a small flare), **zoom pull** (the glass zooms in 10% while the blades turn, then back), **aperture breathing** (the iris closes a little and opens while the mic glows), **wink** (one eye, either side, shuts and springs open), **sparkle** (three small stars twinkle in turn just outside the neon ring), **sound wave** (three rings spread out from the mic and fade). Only the blades and glass turn; the artwork's lettering never rotates. While idle the mic is covered by two small white eyes that blink once every 2 s (skipped while a wink holds one shut) (owner decision 2026-12-16); the mic shows again while listening, thinking, speaking or on error |
 | Watching | While idle and on screen, the mic pupil, the eyes and its shine lean up to 2.5 pt toward the pointer (fully once it is 250 pt away), like an eye following you; mouse-moved monitors only, no Accessibility permission, stopped while the widget is hidden, covered or the display sleeps |
-| Hover | Scales to 105%, ring brighter and turning slowly; tooltip "Talk to Clicksy" |
-| Click | Shutter: presses to 92% and springs back, iris snaps shut and open, short white flash; soft shutter click sound (Voice tab switch "Shutter sound", on by default), 60 ms, made in code from two decaying noise bursts so there is no sound file to license; listening starts only after the click ends, and there is no click while Clicksy speaks |
+| Hover | Scales to 105%, ring brighter and turning slowly; tooltip "Talk to phOS" |
+| Click | Shutter: presses to 92% and springs back, iris snaps shut and open, short white flash; soft shutter click sound (Voice tab switch "Shutter sound", on by default), 60 ms, made in code from two decaying noise bursts so there is no sound file to license; listening starts only after the click ends, and there is no click while phOS speaks |
 | Listening | Iris opens wider with the owner's voice level (replaces the voice bars) |
 | Thinking | A bright spot travels round the neon ring (replaces the spinner) |
-| Speaking | Green ring glow breathes (0.6 s in, 0.6 s out) while Clicksy speaks; the voice providers expose no output level, so it does not follow the voice itself (decided while building M11) |
+| Speaking | Green ring glow breathes (0.6 s in, 0.6 s out) while phOS speaks; the voice providers expose no output level, so it does not follow the voice itself (decided while building M11) |
 | Answer ready | One shutter click and flash, no sound |
 | Error | Short side-to-side shake, red ring |
 | Something waiting | A red dot over the artwork's bottom dot blinks like a recording light from the moment a reminder or the briefing card is posted while the talk panel is closed, until the owner opens Talk or the briefing |
@@ -97,4 +97,4 @@ The widget is a camera lens and moves like one (owner decision 2026-12-16). Iris
 - Settings sections load with skeleton rows matching the final layout
 - Each integration and section fails on its own with a retry; one failing sheet never blanks the others
 - Offline: show the last cached answer or briefing with its time and an "Offline" pill
-- Service or AI unavailable: "Clicksy can't reach its service right now. Your data is safe in Google Sheets. Retry"
+- Service or AI unavailable: "phOS can't reach its service right now. Your data is safe in Google Sheets. Retry"

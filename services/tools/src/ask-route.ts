@@ -20,7 +20,7 @@ import {
   type MappingProfile,
   type PlannedChange,
   type Proposal,
-} from "@clicksy/studio-core";
+} from "@phos/studio-core";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "./env";
@@ -49,7 +49,7 @@ export const askRoute = new Hono<AppEnv>();
 
 askRoute.post("/", async (c) => {
   const apiKey = c.env.GEMINI_API_KEY;
-  if (!apiKey) throw new AppError(503, "AI_UNAVAILABLE", "Clicksy's AI is not set up on this server yet");
+  if (!apiKey) throw new AppError(503, "AI_UNAVAILABLE", "phOS's AI is not set up on this server yet");
   const input = askInput.safeParse(await c.req.json().catch(() => null));
   if (!input.success) throw new AppError(400, "INVALID_INPUT", "Send a question of 1 to 1,000 characters and at most 10 recent turns");
 
@@ -85,12 +85,12 @@ askRoute.post("/", async (c) => {
     }
     contents.push({ role: "user", parts: responses });
   }
-  throw new AppError(502, "AI_NO_ANSWER", "Clicksy could not finish that answer. Try asking more simply");
+  throw new AppError(502, "AI_NO_ANSWER", "phOS could not finish that answer. Try asking more simply");
 });
 
 function readText(parts: GeminiPart[]): string {
   const text = parts.flatMap((part) => ("text" in part ? [part.text] : [])).join("").trim();
-  if (text === "") throw new AppError(502, "AI_NO_ANSWER", "Clicksy could not answer that. Try asking another way");
+  if (text === "") throw new AppError(502, "AI_NO_ANSWER", "phOS could not answer that. Try asking another way");
   return text;
 }
 

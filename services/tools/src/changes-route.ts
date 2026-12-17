@@ -15,7 +15,7 @@ import {
   type MappingProfile,
   type PlannedChange,
   type Proposal,
-} from "@clicksy/studio-core";
+} from "@phos/studio-core";
 import { Hono, type Context } from "hono";
 import { z } from "zod";
 import { appendChangeActivity, findActivityResult } from "./activity";
@@ -99,12 +99,12 @@ export async function proposeChange(token: string, tool: ChangeTool, args: unkno
       batchReadRanges(token, spreadsheetId, [tabRange(tab)]),
       batchReadRanges(token, spreadsheetId, [tabRange(tab)], "FORMULA"),
     ]);
-    if (rows.length > MAX_TAB_ROWS) throw new AppError(422, "TAB_TOO_LARGE", `${tab} has more than ${MAX_TAB_ROWS.toLocaleString("en-IN")} rows, so Clicksy cannot change it`);
+    if (rows.length > MAX_TAB_ROWS) throw new AppError(422, "TAB_TOO_LARGE", `${tab} has more than ${MAX_TAB_ROWS.toLocaleString("en-IN")} rows, so phOS cannot change it`);
     return { rows, formulas };
   });
 }
 
-/** A record Clicksy cannot cancel opens in Google Sheets at its row, so the owner can change it there */
+/** A record phOS cannot cancel opens in Google Sheets at its row, so the owner can change it there */
 export async function linkRefusal(token: string, plan: PlannedChange["plan"]): Promise<PlannedChange["plan"] & { link?: string }> {
   if (plan.kind !== "cannot_cancel") return plan;
   return { ...plan, link: await buildSafeRowLink(token, plan.spreadsheet, plan.tab, plan.row) };
@@ -120,7 +120,7 @@ async function applyChange(c: Context<AppEnv>, tool: ChangeTool, args: unknown, 
   const token = c.get("googleAccessToken");
   const profile = await readMappingProfile(token, { uses: [], isReload: true });
   const isPicked = [...profile.sheets, ...(profile.otherTabs ?? [])].some((tab) => tab.spreadsheetId === shown.spreadsheet && tab.tab === shown.tab);
-  if (!isPicked) throw new AppError(403, "SHEET_NOT_PICKED", "That sheet is not one Clicksy was given. Nothing was saved");
+  if (!isPicked) throw new AppError(403, "SHEET_NOT_PICKED", "That sheet is not one phOS was given. Nothing was saved");
 
   const first = await findActivityResult(token, shown.id, WRITTEN);
   if (first) {
@@ -177,6 +177,6 @@ async function recordChange(c: Context<AppEnv>, tool: string, outcome: string, p
     return [];
   } catch (err) {
     writeLog("error", "change activity append failed", { correlationId: c.get("correlationId"), proposalId: proposal.id, error: err instanceof Error ? err.message : String(err) });
-    return ["Saved, but Clicksy could not add it to your Activity sheet"];
+    return ["Saved, but phOS could not add it to your Activity sheet"];
   }
 }

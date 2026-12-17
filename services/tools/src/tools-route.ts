@@ -1,4 +1,4 @@
-import { answerWithTool, describeIssues, dropEmptyArgs, fenceSheetData, findTool, presentForModel, todayInTimeZone, type Tool } from "@clicksy/studio-core";
+import { answerWithTool, describeIssues, dropEmptyArgs, fenceSheetData, findTool, presentForModel, todayInTimeZone, type Tool } from "@phos/studio-core";
 import { Hono, type Context } from "hono";
 import { scheduleActivity } from "./activity";
 import type { AppEnv } from "./env";

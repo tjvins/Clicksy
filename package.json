@@ -1,13 +1,13 @@
 {
-  "name": "clicksy",
+  "name": "phos",
   "private": true,
   "type": "module",
   "scripts": {
     "check": "scripts/check.sh",
     "build:mac": "scripts/build-mac.sh",
     "bundle:mac": "node packages/studio-core/mac/build.mjs",
-    "deploy:staging": "pnpm --filter @clicksy/tools deploy:staging",
-    "deploy:prod": "pnpm --filter @clicksy/tools deploy:prod"
+    "deploy:staging": "pnpm --filter @phos/tools deploy:staging",
+    "deploy:prod": "pnpm --filter @phos/tools deploy:prod"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

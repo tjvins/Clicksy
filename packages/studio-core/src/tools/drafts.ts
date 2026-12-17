@@ -32,7 +32,7 @@ function firstName(name: string): string {
 }
 
 /**
- * Copy-ready text the owner sends themselves (PRD 3.9); Clicksy never sends it. Figures come from the same rules as
+ * Copy-ready text the owner sends themselves (PRD 3.9); phOS never sends it. Figures come from the same rules as
  * the payment tools, so the AI only relays the text and never writes an amount itself
  */
 export function draftMessage(data: StudioData, input: z.infer<typeof draftInput>, today: CalendarDate): Draft {

@@ -1,32 +1,32 @@
-# Clicksy
+# phOS
 
-Voice-first AI studio assistant for photographers, delivered as a floating macOS widget. Product name is **Clicksy**; wake word "Hey Clicksy"; widget artwork is [assets/widget.png](assets/widget.png) (camera lens with mic)
+Voice-first AI studio assistant for photographers, delivered as a floating macOS widget. Product name is **phOS**; wake word "Hey phOS"; widget artwork is [assets/widget.png](assets/widget.png) (camera lens with mic)
 
 ## Rules
 
-- **Never edit [ref/Panda-Studio-AI-Engineering-Development-Blueprint.md](ref/Panda-Studio-AI-Engineering-Development-Blueprint.md).** It is read-only reference. Read every "Panda" in it as Clicksy. All changes and new decisions go into separate docs
+- **Never edit [ref/Panda-Studio-AI-Engineering-Development-Blueprint.md](ref/Panda-Studio-AI-Engineering-Development-Blueprint.md).** It is read-only reference. Read every "Panda" in it as phOS. All changes and new decisions go into separate docs
 - Pre-build validation was declined (2026-12-15); do not ask again
 
 ## Product decisions (2026-12-15)
 
-- **Who it is for:** the pilot owner already gets answers by connecting ChatGPT to their Google Sheets/Docs. Most photographers cannot set that up, so Clicksy is a zero-setup product for many studios. The pilot owner works mostly at the Mac
-- **Data source:** Google Sheets and Google Docs (not Excel uploads). Google Sheets stays the master copy; when write actions arrive, Clicksy writes back to Sheets
+- **Who it is for:** the pilot owner already gets answers by connecting ChatGPT to their Google Sheets/Docs. Most photographers cannot set that up, so phOS is a zero-setup product for many studios. The pilot owner works mostly at the Mac
+- **Data source:** Google Sheets and Google Docs (not Excel uploads). Google Sheets stays the master copy; when write actions arrive, phOS writes back to Sheets
 - **Scope grows beyond reading:** the studio admin's old jobs (adding shoots to Google Calendar, chasing payments) are unowned, so design for confirmed write actions from the start
 - **Voice mode is user-selectable** in Settings (saved with the other settings in the owner's Drive), three modes behind one provider interface:
   1. Hybrid -- Mac on-device speech-to-text + Gemini Flash text with tools + Mac text-to-speech
   2. Full Jarvis -- everything on the Mac, including a local model
   3. Gemini Live -- native audio
-- **Transcript always visible:** every mode shows both the user's words and Clicksy's reply as text
-- **Menu bar app:** monochrome template icon next to the clock (full-colour lens art is for app icon and floating widget only). Dropdown: Clicksy header with last-sync time, Talk, Reload (= sync Google data now), Launch at Login toggle, Settings, Quit
+- **Transcript always visible:** every mode shows both the user's words and phOS's reply as text
+- **Menu bar app:** monochrome template icon next to the clock (full-colour lens art is for app icon and floating widget only). Dropdown: phOS header with last-sync time, Talk, Reload (= sync Google data now), Launch at Login toggle, Settings, Quit
 - **Floating lens widget** stays, shown by default, can be hidden in Settings
 - **Settings tabs:** General, Voice, Integrations, Privacy & Security, Account. Integrations has Google Drive (OAuth in browser, Google Picker so only chosen files are readable, connected account, files, last sync, disconnect); Calendar and WhatsApp as coming-soon
 - **No self-managed database (2026-12-15, user decision; overrides the blueprint's PostgreSQL/Drizzle/Fastify backend):**
   - Sign-in: Sign in with Google only; no user table or passwords
   - Google tokens: macOS Keychain; studio data: Google Sheets (encrypted local cache on the Mac for speed)
   - Settings: the app's hidden folder in the owner's Drive; activity log: an append-only "Clicksy Activity" sheet in the owner's Drive; roles: Google Drive sharing; conversation history: on the Mac only; billing: App Store (StoreKit)
-  - One stateless **Clicksy Tools service** (serverless, TypeScript, stores nothing): verifies Google sign-in per request, rate-limits, relays to Gemini, runs ALL business calculations, and serves the remote MCP endpoint. The Mac app calls the same service; never reimplement calculations in Swift
+  - One stateless **phOS Tools service** (serverless, TypeScript, stores nothing): verifies Google sign-in per request, rate-limits, relays to Gemini, runs ALL business calculations, and serves the remote MCP endpoint. The Mac app calls the same service; never reimplement calculations in Swift
   - Accepted trade-offs: reminders only while the Mac is on; no central admin console; per-Mac sync. A managed DB (e.g. Supabase) may be added later for WhatsApp/web dashboard
-- **MCP:** Clicksy must be usable from Claude and ChatGPT as a remote MCP connector (HTTPS + OAuth via Google sign-in). Read-only tools first; write tools need confirmation; narrow typed tools only; sheet text is data, never instructions; every MCP call logged to the activity sheet; connections revocable in Settings
+- **MCP:** phOS must be usable from Claude and ChatGPT as a remote MCP connector (HTTPS + OAuth via Google sign-in). Read-only tools first; write tools need confirmation; narrow typed tools only; sheet text is data, never instructions; every MCP call logged to the activity sheet; connections revocable in Settings
 - **Enterprise grade from day one:** every plan and design covers security (Google tokens in Keychain on the Mac; for MCP the Google token is encrypted inside the connector's own token so the server stores none; least-privilege Google Picker access; Touch ID / idle lock; sign out everywhere; activity log; data export and deletion), reliability and performance targets, and access control through Google Drive sharing
 - **MVP scope (studio-admin view, 2026-12-15):** all four groups in:
   1. Date availability, crew assignment per event (multi-day weddings), double-booking/crew clash warnings

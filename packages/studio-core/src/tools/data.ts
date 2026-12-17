@@ -12,7 +12,7 @@ export type TaskRecord = { title: string; dueDate: string | null; status: "open"
 export type TabRef = { spreadsheetId: string; tab: string; name: string; entity: EntityName };
 export type RemapNeeded = TabRef & { missingHeaders: string[]; duplicateHeaders: string[] };
 
-/** Every record Clicksy derived from the mapped tabs it read for one request, plus what it could not read */
+/** Every record phOS derived from the mapped tabs it read for one request, plus what it could not read */
 export type StudioData = {
   clients: ClientRecord[];
   bookings: BookingRecord[];

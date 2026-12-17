@@ -1,4 +1,4 @@
-import { hashHeaderRow, type Cell, type EntityName } from "@clicksy/studio-core";
+import { hashHeaderRow, type Cell, type EntityName } from "@phos/studio-core";
 import { CLIENT_ID, STUDIO_ID } from "./helpers";
 
 export const ACCESS_TOKEN = "ya29.test-access-token";

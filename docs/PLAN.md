@@ -1,4 +1,4 @@
-# Clicksy - Development Plan
+# phOS - Development Plan
 
 One phase at a time. A phase starts only when the previous one meets its exit criteria. Scope: [PRD.md](PRD.md); technical design: [ARCHITECTURE.md](ARCHITECTURE.md); UI: [DESIGN.md](DESIGN.md)
 
@@ -53,10 +53,10 @@ The whole MVP ships as one release (decided 2026-12-15): phases D1 to Q1 all com
 
 ## Changing studio data (T8, T9, M13)
 
-Owner decisions (2026-12-16): Clicksy can add, edit and cancel records in the owner's own Google Sheets, before the pilot. Nothing is written until the owner taps **Confirm** on a before/after screen; a spoken "yes" never writes. "Delete" never removes a row: it marks the record cancelled in its own status column. Changes come only from Clicksy's Mac app; Claude and ChatGPT over MCP stay read-only
+Owner decisions (2026-12-16): phOS can add, edit and cancel records in the owner's own Google Sheets, before the pilot. Nothing is written until the owner taps **Confirm** on a before/after screen; a spoken "yes" never writes. "Delete" never removes a row: it marks the record cancelled in its own status column. Changes come only from phOS's Mac app; Claude and ChatGPT over MCP stay read-only
 
 **Six-hat review**
-- Product owner: the owner stops switching to the sheet to log a payment or move a stage; in scope are add, edit and cancel on every mapped record kind and on "read as written" tabs; out of scope are removing rows, bulk changes, undo, and changes from MCP. Done = a change spoken or typed in Clicksy is in the sheet, exactly as confirmed, and in the Activity sheet
+- Product owner: the owner stops switching to the sheet to log a payment or move a stage; in scope are add, edit and cancel on every mapped record kind and on "read as written" tabs; out of scope are removing rows, bulk changes, undo, and changes from MCP. Done = a change spoken or typed in phOS is in the sheet, exactly as confirmed, and in the Activity sheet
 - End user: the sheet must look as if the owner typed the row: their own status words ("Pending", not "tentative"), their date and money format, their column order. They see the record by client name, never a row number. A record that cannot be cancelled (a payment, a client) says so in plain words and opens the row in Google Sheets
 - Senior architect: no new storage (hard rule). Apply re-runs the proposal against a fresh read and writes only if it matches what the owner saw, so no signing secret or server state is needed; a proposal id in the Activity sheet stops a double tap adding a row twice. Text starting with `=`, `+`, `-` or `@` is written as text, never a formula. Writes stay inside `drive.file` (picked files only); no scope change
 - Senior developer: change planning is pure studio-core code next to the readers that already parse the same columns (reuse `ENTITY_FIELDS`, `statusWords`, money and date parsers); one generic create, update and cancel path per entity, exposed as narrow typed tools generated from the entity schemas
@@ -78,7 +78,7 @@ Owner decisions (2026-12-16): Clicksy can add, edit and cancel records in the ow
 - [ ] Record per spreadsheet: tabs, headers, data types, formulas, date and currency formats
 - [ ] Map each column to the entities in ARCHITECTURE section 3.2; list unmapped needs (crew per event, milestones, delivery stages, enquiries)
 - [ ] Record duplicate names, client identifiers, booking-payment links, status words used
-- [ ] Draft the Clicksy sheet template for missing data
+- [ ] Draft the phOS sheet template for missing data
 - [ ] Owner confirms the mapping and the business definitions (balance, overdue, received)
 
 **Exit criteria**
@@ -119,7 +119,7 @@ Owner decisions (2026-12-16): Clicksy can add, edit and cancel records in the ow
 - [ ] From M10: baseline and after timings per step on the real account for Typed, Hybrid, Live and Full Jarvis (timing log with correlation ids); Full Jarvis 20 T6 questions with the answer card on screen p95 under 2 s on Wi-Fi, Network Link Conditioner "Very Bad Network" and Wi-Fi off; offline activity rows appear in order in the real Activity sheet; listing the app container after switch-off, Disconnect and Remove all data shows no copy or queue; JavaScriptCore speed in the signed hardened app; the answer card freshness line, Fast answers card and setup step checked on screen in light and dark
 - [ ] From M12, on the owner's real studio sheet, unchanged, after re-confirming the sheet review once (saved mappings from before M12 have no other tabs): in Hybrid, typed and Full Jarvis (hand-off), "give me the status of photo editing" lists the jobs by their own status words with counts, and "what are all the expected delivery date bookings and how many" lists them with the count, neither mentioning outstanding money; the same two kinds of question on a second, differently laid out sheet; counts match a hand count in the sheet; the same answers from Claude or ChatGPT over MCP; the mapping review's "Other (read as written)" choice, pill and query cards checked on screen in light and dark
 - [ ] From T8, T9 and M13, on a copy of the owner's real studio sheet in their Drive: record a payment, add a booking, move a project stage, edit a client's phone and cancel a booking, by typing and by voice; each lands in the sheet in the owner's own format and words, appears in the Activity sheet with before and after, and the next answer reflects it; editing the row in Google Sheets while the card is open gives "This row changed"; Claude or ChatGPT asked to record a payment cannot; confirmation card states checked on screen in light and dark (every M13 card state screenshotted against DESIGN.md)
-- [ ] Run the T6 evaluation with the Gemini key: `GEMINI_API_KEY=... pnpm --filter @clicksy/tools eval:ask` scores at least 47 of 50 and every miss is a clarification; record the score in the T6 archive entry (from T6)
+- [ ] Run the T6 evaluation with the Gemini key: `GEMINI_API_KEY=... pnpm --filter @phos/tools eval:ask` scores at least 47 of 50 and every miss is a clarification; record the score in the T6 archive entry (from T6)
 
 **Exit criteria**
 - Picker returns file ids for 3 picked sheets and the Worker reads them with the resulting token
@@ -133,7 +133,7 @@ Owner decisions (2026-12-16): Clicksy can add, edit and cancel records in the ow
 
 ## Q1 - Pilot release
 
-**Goal:** the pilot owner runs the studio from Clicksy for two weeks
+**Goal:** the pilot owner runs the studio from phOS for two weeks
 **Depends on:** all D, S, T and M phases
 
 **Tasks**
@@ -181,5 +181,5 @@ Moved before the pilot as T8, T9 and M13 (owner decision 2026-12-16: add, edit a
 
 ## P3 - Windows app (post-launch)
 
-**Goal:** Clicksy for Windows using the same Tools service
+**Goal:** phOS for Windows using the same Tools service
 **Depends on:** Q1; framework decided when started

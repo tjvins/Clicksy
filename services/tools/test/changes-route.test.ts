@@ -1,4 +1,4 @@
-import { CHANGE_TOOLS } from "@clicksy/studio-core";
+import { CHANGE_TOOLS } from "@phos/studio-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ACCESS_TOKEN_HEADER } from "../src/auth";
 import { clearServerCopy } from "../src/server-copy";
@@ -143,7 +143,7 @@ describe("POST /v1/changes/apply", () => {
     expect(google.writes).toEqual([]);
   });
 
-  it("refuses a proposal for a spreadsheet Clicksy was not given", async () => {
+  it("refuses a proposal for a spreadsheet phOS was not given", async () => {
     const plan = await propose(CANCEL_SANA);
     const { status, body } = await call("/v1/changes/apply", { ...CANCEL_SANA, proposal: { ...plan, spreadsheet: "someoneElsesSheet01" } });
     expect(status).toBe(403);

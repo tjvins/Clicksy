@@ -1,4 +1,4 @@
-import { describeIssues, fenceSheetData, findTool, presentForModel, TOOL_DECLARATIONS, TOOLS } from "@clicksy/studio-core";
+import { describeIssues, fenceSheetData, findTool, presentForModel, TOOL_DECLARATIONS, TOOLS } from "@phos/studio-core";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -11,9 +11,9 @@ import type { GrantProps } from "./oauth";
 import { accountKey, isSignedOut } from "./revocation";
 import { describeOutcome, runStudioTool } from "./tools-route";
 
-/** Read by Claude and ChatGPT when they connect: how to use Clicksy's answers without changing them */
-export const MCP_INSTRUCTIONS = `Clicksy answers questions about one photography studio in India from the owner's own Google Sheets.
-- Every tool is read-only. Clicksy cannot change bookings, payments or sheets.
+/** Read by Claude and ChatGPT when they connect: how to use phOS's answers without changing them */
+export const MCP_INSTRUCTIONS = `phOS answers questions about one photography studio in India from the owner's own Google Sheets.
+- Every tool is read-only. phOS cannot change bookings, payments or sheets.
 - Use the figures exactly as returned: amounts are already in rupees in Indian format (for example ₹3,45,000). Never add, subtract or total amounts yourself; call the tool that returns the figure you need.
 - "Booked" (package value) and "received" (payments) are different; never call one the other.
 - Missing data is not zero: when a result says no records were found, say that, not ₹0.
@@ -35,7 +35,7 @@ function jsonRpcError(status: number, message: string, correlationId: string, he
 }
 
 function buildServer(props: GrantProps, ctx: ExecutionContext, correlationId: string): Server {
-  const server = new Server({ name: "Clicksy", version: "0.1.0" }, { capabilities: { tools: {} }, instructions: MCP_INSTRUCTIONS });
+  const server = new Server({ name: "phOS", version: "0.1.0" }, { capabilities: { tools: {} }, instructions: MCP_INSTRUCTIONS });
   const log = (tool: string, result: unknown, err?: unknown) => {
     if (err instanceof AppError && err.code === "GOOGLE_TOKEN_INVALID") return;
     scheduleActivity(ctx, props.googleAccessToken, { time: new Date(), app: props.clientName, tool, result: describeOutcome(result, err), correlationId });
@@ -79,14 +79,14 @@ function buildServer(props: GrantProps, ctx: ExecutionContext, correlationId: st
   return server;
 }
 
-/** `/mcp` for Claude and ChatGPT. The provider has already checked the Clicksy access token and put the grant in ctx.props */
+/** `/mcp` for Claude and ChatGPT. The provider has already checked the phOS access token and put the grant in ctx.props */
 export const mcpHandler = {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const props = (ctx as ExecutionContextWithProps).props;
     const correlationId = crypto.randomUUID();
     if (await isSignedOut(env, props.sub, props.grantedAt)) {
       writeLog("info", "mcp grant from before sign out everywhere refused", { correlationId, studioId: props.sub });
-      return jsonRpcError(401, "The owner signed out everywhere. Connect Clicksy again", correlationId, {
+      return jsonRpcError(401, "The owner signed out everywhere. Connect phOS again", correlationId, {
         "WWW-Authenticate": 'Bearer error="invalid_token", error_description="signed out everywhere"',
       });
     }

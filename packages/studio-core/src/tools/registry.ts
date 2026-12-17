@@ -312,7 +312,7 @@ const getQuoteFollowups = defineTool({
 
 const getDataQualityReport = defineTool({
   name: "getDataQualityReport",
-  description: "Rows Clicksy could not read, possible duplicates, clients sharing a name, missing values and tabs that need remapping",
+  description: "Rows phOS could not read, possible duplicates, clients sharing a name, missing values and tabs that need remapping",
   input: noInput,
   entities: ENTITY_NAMES,
   run: (data) => {
@@ -334,7 +334,7 @@ const getDailyBriefing = defineTool({
 
 const draftMessageTool = defineTool({
   name: "draftMessage",
-  description: "Write a reminder or message for the owner to send a client (write, draft, remind): payment, shoot, photo selection or album approval reminder, or a quote follow-up. Clicksy never sends it",
+  description: "Write a reminder or message for the owner to send a client (write, draft, remind): payment, shoot, photo selection or album approval reminder, or a quote follow-up. phOS never sends it",
   input: draftInput,
   entities: ["Client", ...SCHEDULE, "Payment", "PaymentMilestone", "Project", "Enquiry"],
   run: (data, input, { today }) => ok(draftMessage(data, input, today)),
@@ -342,7 +342,7 @@ const draftMessageTool = defineTool({
 
 const getSheetMap = defineTool({
   name: "getSheetMap",
-  description: "Lists every tab Clicksy reads with its column headers, the kind of each column (date, money, status and so on) and example values. Call it before queryRows when you do not know the tab and column names",
+  description: "Lists every tab phOS reads with its column headers, the kind of each column (date, money, status and so on) and example values. Call it before queryRows when you do not know the tab and column names",
   input: noInput,
   entities: [],
   readsAllTabs: true,

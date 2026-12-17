@@ -8,7 +8,7 @@ import {
   type EntityName,
   type MappingProfile,
   type StudioData,
-} from "@clicksy/studio-core";
+} from "@phos/studio-core";
 import { AppError } from "./errors";
 import { writeLog } from "./log";
 import { batchReadRanges, downloadFile, findAppDataFile, readModifiedTime } from "./google";
@@ -29,7 +29,7 @@ export async function readMappingProfile(token: string, copy: CopyOptions = { us
   const cached = copy.isReload ? null : readCopy<MappingProfile>(key);
   // Always one Drive check: a mapping the owner just re-confirmed must apply to the very next question
   const file = await findAppDataFile(token, MAPPING_FILE);
-  if (file === null) throw new AppError(409, "MAPPING_MISSING", "Finish setup: confirm which sheets Clicksy reads");
+  if (file === null) throw new AppError(409, "MAPPING_MISSING", "Finish setup: confirm which sheets phOS reads");
   if (cached && cached.version !== null && cached.version === file.modifiedTime) {
     writeCopy(key, { ...cached, checkedAt: now });
     uses.push("revalidated");
@@ -138,7 +138,7 @@ function cellsIn(tabs: TabRows): number {
   return Math.max(count, 1);
 }
 
-/** After Clicksy writes to a spreadsheet, every copy of its rows is dropped so the next answer reads the change */
+/** After phOS writes to a spreadsheet, every copy of its rows is dropped so the next answer reads the change */
 export async function forgetSpreadsheetCopy(token: string, spreadsheetId: string, tab: string): Promise<void> {
   for (const kind of ["rows", "other-rows", `other-rows|${tab}`]) dropCopy(await copyKey(kind, token, spreadsheetId));
 }

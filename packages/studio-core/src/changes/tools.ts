@@ -164,13 +164,13 @@ function resolveTarget(profile: MappingProfile, target: Target): Refusal | { map
   if (target.kind === "row") {
     const others = profile.otherTabs ?? [];
     const other = others.find((tab) => matchesName(target.tab, [tab.tab, tabLabel(tab, others)]));
-    if (!other) return { kind: "no_tab", message: `Clicksy reads no tab called '${target.tab}'. Its other tabs are ${others.map((tab) => tabLabel(tab, others)).join(", ") || "none"}` };
+    if (!other) return { kind: "no_tab", message: `phOS reads no tab called '${target.tab}'. Its other tabs are ${others.map((tab) => tabLabel(tab, others)).join(", ") || "none"}` };
     return { other, name: tabLabel(other, others) };
   }
   const tabs = profile.sheets.filter((sheet) => sheet.entity === target.entity);
   const label = (tab: TabMapping) => tabLabel(tab, profile.sheets);
   const chosen = target.sheet === undefined ? tabs : tabs.filter((tab) => matchesName(target.sheet as string, [tab.tab, label(tab), tab.spreadsheetTitle ?? ""]));
-  if (tabs.length === 0) return { kind: "no_tab", message: `No sheet set up in Clicksy holds ${target.entity} records` };
+  if (tabs.length === 0) return { kind: "no_tab", message: `No sheet set up in phOS holds ${target.entity} records` };
   if (chosen.length === 1) return { mapping: chosen[0] as TabMapping, name: label(chosen[0] as TabMapping) };
   const names = tabs.map(label);
   return { kind: "choose_tab", tabs: names, message: `Several tabs hold these records: ${names.join(", ")}. Say which one` };

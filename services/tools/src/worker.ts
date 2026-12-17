@@ -39,7 +39,7 @@ export function buildWorker(getGoogleKey: JWTVerifyGetKey) {
 
 function buildProvider(origin: string, appFetch: (request: Request, env: Env, ctx: ExecutionContext) => Response | Promise<Response>) {
   return new OAuthProvider<Env>({
-    resourceMetadata: { resource: `${origin}/mcp`, resource_name: "Clicksy" },
+    resourceMetadata: { resource: `${origin}/mcp`, resource_name: "phOS" },
     apiRoute: "/mcp",
     apiHandler: mcpHandler,
     defaultHandler: { fetch: (request, env, ctx) => appFetch(request, env, ctx) },

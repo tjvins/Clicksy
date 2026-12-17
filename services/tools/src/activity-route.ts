@@ -1,4 +1,4 @@
-import { TOOLS } from "@clicksy/studio-core";
+import { TOOLS } from "@phos/studio-core";
 import { Hono } from "hono";
 import { z } from "zod";
 import { appendActivityRows } from "./activity";

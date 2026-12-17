@@ -1,4 +1,4 @@
-import type { Cell } from "@clicksy/studio-core";
+import type { Cell } from "@phos/studio-core";
 import { AppError } from "./errors";
 import { writeLog } from "./log";
 import { copyKey, readCopy, writeCopy } from "./server-copy";
@@ -27,7 +27,7 @@ async function callGoogle({ token, url, init, notFound }: GoogleCall): Promise<R
     throw new AppError(503, "GOOGLE_BUSY", "Google is busy right now. Try again in a minute");
   }
   // An API switched off in the Cloud project is the operator's setup, not the owner's sheet, so never "pick it again"
-  if (res.status === 403 && reasons.includes("SERVICE_DISABLED")) throw new AppError(503, "GOOGLE_API_DISABLED", "Clicksy's Google setup is not finished. Try again later");
+  if (res.status === 403 && reasons.includes("SERVICE_DISABLED")) throw new AppError(503, "GOOGLE_API_DISABLED", "phOS's Google setup is not finished. Try again later");
   if ((res.status === 403 || res.status === 404) && notFound) throw notFound;
   throw new Error(`google api ${path} returned ${res.status}`);
 }
@@ -46,7 +46,7 @@ async function readJson<T>(res: Response): Promise<T> {
 type TokenInfo = { sub?: string; azp?: string; scope?: string; exp?: string };
 
 /**
- * The access token must belong to the same Google account as the verified ID token and carry Clicksy's scopes,
+ * The access token must belong to the same Google account as the verified ID token and carry phOS's scopes,
  * so one account's token can never read another studio's sheets under the wrong identity. Google's answer is kept in
  * memory until the token expires, so later questions skip the round trip; the comparison still runs on every call
  */
@@ -75,7 +75,7 @@ async function readTokenInfo(token: string, uses: CopyUse[]): Promise<TokenInfo 
   return info;
 }
 
-/** The newest file with this name in the app data folder, or null when Clicksy has not saved it yet */
+/** The newest file with this name in the app data folder, or null when phOS has not saved it yet */
 export async function findAppDataFile(token: string, name: string): Promise<{ id: string; modifiedTime: string | null } | null> {
   const query = new URLSearchParams({ spaces: "appDataFolder", q: `name = '${name}' and trashed = false`, fields: "files(id,modifiedTime)", orderBy: "modifiedTime desc", pageSize: "1" });
   const list = await readJson<{ files?: { id: string; modifiedTime?: string }[] }>(await callGoogle({ token, url: `${DRIVE}/files?${query}` }));
@@ -94,7 +94,7 @@ export async function readModifiedTime(token: string, spreadsheetId: string): Pr
 }
 
 function sheetNotAccessible(): AppError {
-  return new AppError(403, "SHEET_NOT_ACCESSIBLE", "Clicksy cannot open one of your sheets. Pick it again in Settings");
+  return new AppError(403, "SHEET_NOT_ACCESSIBLE", "phOS cannot open one of your sheets. Pick it again in Settings");
 }
 
 function quoteTab(tab: string): string {
@@ -127,7 +127,7 @@ export async function readSpreadsheetInfo(token: string, spreadsheetId: string):
   return { title: body.properties?.title ?? "", tabs };
 }
 
-/** Oldest spreadsheet Clicksy created with this role tag; drive.file only shows files Clicksy made or the owner picked */
+/** Oldest spreadsheet phOS created with this role tag; drive.file only shows files phOS made or the owner picked */
 export async function findTaggedSpreadsheet(token: string, role: string): Promise<string | null> {
   const query = new URLSearchParams({
     q: `appProperties has { key='clicksyRole' and value='${role}' } and mimeType = 'application/vnd.google-apps.spreadsheet' and trashed = false`,

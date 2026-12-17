@@ -45,7 +45,7 @@ function renderPickerPage(nonce: string): string {
   history.replaceState(null, "", location.pathname);
   // Only the Mac app's own Google redirect scheme, so this page cannot be used to send picks anywhere else
   if (!cfg || typeof cfg.token !== "string" || !/^com\\.googleusercontent\\.apps\\.[a-z0-9-]+$/.test(cfg.scheme || "")) {
-    return fail("this page opens only from Clicksy");
+    return fail("this page opens only from phOS");
   }
   function finish(docs) { location.href = cfg.scheme + ":/picked?files=" + encodeURIComponent(JSON.stringify(docs)); }
   function openPicker() {

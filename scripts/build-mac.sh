@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds apps/mac into a sandboxed, hardened-runtime Clicksy.app (no Xcode needed).
+# Builds apps/mac into a sandboxed, hardened-runtime phOS.app (no Xcode needed).
 # Signs ad hoc unless CLICKSY_SIGN_IDENTITY names a certificate (use a stable one for dev builds, or Keychain items
 # written by one build prompt or fail in the next). Public config, none of it secret, is read from apps/mac/.env.mac
 # (git-ignored) or the environment: CLICKSY_TOOLS_URL, CLICKSY_GOOGLE_CLIENT_ID, CLICKSY_PICKER_API_KEY,
@@ -23,7 +23,7 @@ done
 
 config="${1:-release}"
 identity="${CLICKSY_SIGN_IDENTITY:--}"
-app="build/Clicksy.app"
+app="build/phOS.app"
 
 # studio-core runs on the Mac in JavaScriptCore for the local studio copy (M10); signed with the app below
 node ../../packages/studio-core/mac/build.mjs >/dev/null
@@ -32,16 +32,16 @@ bin="$(swift build -c "$config" --show-bin-path)"
 
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-cp "$bin/Clicksy" "$app/Contents/MacOS/Clicksy"
+cp "$bin/phOS" "$app/Contents/MacOS/phOS"
 cp Resources/Info.plist "$app/Contents/Info.plist"
 plist="$app/Contents/Info.plist"
 set_config() { /usr/libexec/PlistBuddy -c "Set :$1 ${2:-}" "$plist"; }
-set_config ClicksyToolsURL "${CLICKSY_TOOLS_URL:-}"
-set_config ClicksyGoogleClientID "${CLICKSY_GOOGLE_CLIENT_ID:-}"
-set_config ClicksyPickerAPIKey "${CLICKSY_PICKER_API_KEY:-}"
-set_config ClicksyPickerAppID "${CLICKSY_PICKER_APP_ID:-}"
+set_config phOSToolsURL "${CLICKSY_TOOLS_URL:-}"
+set_config phOSGoogleClientID "${CLICKSY_GOOGLE_CLIENT_ID:-}"
+set_config phOSPickerAPIKey "${CLICKSY_PICKER_API_KEY:-}"
+set_config phOSPickerAppID "${CLICKSY_PICKER_APP_ID:-}"
 if [ -n "${CLICKSY_GOOGLE_CLIENT_ID:-}" ]; then
-  # Google's installed-app redirect is the client id reversed, registered so the sign-in sheet can return to Clicksy
+  # Google's installed-app redirect is the client id reversed, registered so the sign-in sheet can return to phOS
   scheme="$(echo "$CLICKSY_GOOGLE_CLIENT_ID" | awk -F. '{for (i = NF; i > 0; i--) printf "%s%s", $i, (i > 1 ? "." : "")}')"
   /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes array" -c "Add :CFBundleURLTypes:0 dict" \
     -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes array" -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string $scheme" "$plist"
@@ -60,6 +60,6 @@ rm -rf "$iconset"
 
 [ "$identity" = "-" ] && echo "note: ad hoc signature; set CLICKSY_SIGN_IDENTITY for Keychain items that survive rebuilds" >&2
 codesign --force --options runtime --timestamp=none \
-  --entitlements Resources/Clicksy.entitlements --sign "$identity" "$app"
+  --entitlements Resources/phOS.entitlements --sign "$identity" "$app"
 codesign --verify --strict "$app"
 echo "built $(pwd)/$app"

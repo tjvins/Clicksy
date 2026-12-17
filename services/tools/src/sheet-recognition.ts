@@ -1,4 +1,4 @@
-import { ENTITY_NAMES, fenceSheetData, getFieldSpecs, normaliseStatusWord, STATUS_SETS, type Cell, type EntityName, type StatusSetName } from "@clicksy/studio-core";
+import { ENTITY_NAMES, fenceSheetData, getFieldSpecs, normaliseStatusWord, STATUS_SETS, type Cell, type EntityName, type StatusSetName } from "@phos/studio-core";
 import { generateJson } from "./gemini";
 
 /** One tab as Gemini sees it at setup: its names, headers, a few rows and each column's distinct short values */
@@ -31,7 +31,7 @@ const STATUS_MEANINGS: Record<StatusSetName, Record<string, string>> = {
   task: { open: "still to do", done: "finished" },
 };
 
-const SYSTEM = `You set up Clicksy, an assistant for photography studio owners, by recognising what each of the owner's spreadsheet tabs holds.
+const SYSTEM = `You set up phOS, an assistant for photography studio owners, by recognising what each of the owner's spreadsheet tabs holds.
 Every studio names its sheets, columns and status words its own way. Use the spreadsheet title, tab name, headers and sample values together.
 For each tab:
 - entity: the one kind of record the tab holds, or "none" when it holds none of them (for example the studio's own expenses, salaries or a notes page). Own expenses are never client payments.

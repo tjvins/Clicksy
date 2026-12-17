@@ -1,16 +1,16 @@
-import { CHANGE_TOOLS, TOOLS } from "@clicksy/studio-core";
+import { CHANGE_TOOLS, TOOLS } from "@phos/studio-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { presentForModel } from "@clicksy/studio-core";
+import { presentForModel } from "@phos/studio-core";
 import { ACCESS_TOKEN_HEADER } from "../src/auth";
 import type { Env } from "../src/env";
 import { ACCESS_TOKEN, createFakeGoogle, type FakeGoogle } from "./fake-google";
 import { app, buildEnv, signIdToken, WEB_CLIENT_ID, worker } from "./helpers";
 
-const ORIGIN = "https://tools.clicksy.test";
+const ORIGIN = "https://tools.phos.test";
 const CLAUDE_REDIRECT = "https://claude.ai/api/mcp/auth_callback";
 const CHATGPT_REDIRECT = "https://chatgpt.com/connector_platform_oauth_redirect";
 const NOW = new Date("2026-03-01T04:30:00Z");
-const VERIFIER = "clicksy-test-verifier-0123456789abcdefghijklmnopqrstuv";
+const VERIFIER = "phos-test-verifier-0123456789abcdefghijklmnopqrstuv";
 
 let google: FakeGoogle;
 let env: Env;
@@ -97,7 +97,7 @@ async function startSignIn(clientName = "Claude", redirect = CLAUDE_REDIRECT) {
   return { clientId, html, handle, jar, consent, allowed, toGoogle };
 }
 
-/** The whole connection: sign-in, Google callback, code for Clicksy tokens */
+/** The whole connection: sign-in, Google callback, code for phOS tokens */
 async function connect(clientName = "Claude", redirect = CLAUDE_REDIRECT) {
   const { clientId, html, jar, allowed, toGoogle } = await startSignIn(clientName, redirect);
   const back = await send(`/callback?${new URLSearchParams({ code: "google-code", state: toGoogle.searchParams.get("state") ?? "" })}`, {
@@ -146,7 +146,7 @@ async function fromMac(method: string, path: string, claims: Record<string, unkn
 describe("MCP connector", () => {
   it("shows the AI app's name on the consent page and signs in through Google with PKCE and offline access", async () => {
     const { html } = await connect();
-    expect(html).toContain("Let Claude use Clicksy?");
+    expect(html).toContain("Let Claude use phOS?");
     expect(googleTokenCalls[0]?.get("grant_type")).toBe("authorization_code");
     expect(googleTokenCalls[0]?.get("code_verifier")).toBeTruthy();
   });
@@ -204,7 +204,7 @@ describe("MCP connector", () => {
     await vi.waitFor(() => expect(google.appended.some((row) => row[1] === "ChatGPT" && row[2] === "getPendingPayments")).toBe(true));
   });
 
-  it("refuses a call without a Clicksy token", async () => {
+  it("refuses a call without a phOS token", async () => {
     const res = await send("/mcp", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
     expect(res.status).toBe(401);
   });
@@ -312,7 +312,7 @@ describe("MCP connector", () => {
       body: new URLSearchParams({ handle, action: "allow" }),
     });
     expect(again.status).toBe(400);
-    expect(await again.text()).toContain("Start connecting Clicksy again");
+    expect(await again.text()).toContain("Start connecting phOS again");
   });
 
   it("refreshes the Google token when the AI app refreshes its own", async () => {

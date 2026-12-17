@@ -35,7 +35,7 @@ importers:
 
   services/tools:
     dependencies:
-      '@clicksy/studio-core':
+      '@phos/studio-core':
         specifier: workspace:*
         version: link:../../packages/studio-core
       '@cloudflare/workers-oauth-provider':

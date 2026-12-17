@@ -55,7 +55,7 @@ export function buildRawTab(source: { spreadsheetId: string; tab: string; name: 
   return describeTab(source, headerCells, body);
 }
 
-/** A tab Clicksy was asked to read but could not: listed so the owner hears why, never counted as empty */
+/** A tab phOS was asked to read but could not: listed so the owner hears why, never counted as empty */
 export function buildUnreadableTab(source: { spreadsheetId: string; tab: string; name: string; dateFormat: DateFormat }, reason: "missing" | "too_large"): RawTab {
   return { ...describeTab(source, [], []), unreadable: reason };
 }

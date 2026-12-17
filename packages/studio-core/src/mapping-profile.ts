@@ -46,7 +46,7 @@ export const tabMappingSchema = z
   });
 
 /**
- * A tab of a picked spreadsheet that holds none of Clicksy's fixed record kinds. It is still read, as written, for
+ * A tab of a picked spreadsheet that holds none of phOS's fixed record kinds. It is still read, as written, for
  * general questions (`queryRows`); optional because mappings saved before M12 have none
  */
 export const otherTabSchema = z.object({

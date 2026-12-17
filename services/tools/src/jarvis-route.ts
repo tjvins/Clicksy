@@ -1,4 +1,4 @@
-import { buildJarvisSession, findGeneralWords, todayInTimeZone } from "@clicksy/studio-core";
+import { buildJarvisSession, findGeneralWords, todayInTimeZone } from "@phos/studio-core";
 import { Hono } from "hono";
 import type { AppEnv } from "./env";
 import { loadStudioData, readMappingProfile } from "./studio-data";

@@ -74,7 +74,7 @@ function requireWebClient(env: Env) {
   return { clientId: env.GOOGLE_WEB_CLIENT_ID, clientSecret: env.GOOGLE_WEB_CLIENT_SECRET };
 }
 
-/** Sign-in for Claude and ChatGPT: Clicksy's consent page, then Google, then back to the AI app with a Clicksy code */
+/** Sign-in for Claude and ChatGPT: phOS's consent page, then Google, then back to the AI app with a phOS code */
 export function buildOAuthRoutes(getGoogleKey: JWTVerifyGetKey) {
   const routes = new Hono<AppEnv>();
 
@@ -82,7 +82,7 @@ export function buildOAuthRoutes(getGoogleKey: JWTVerifyGetKey) {
   routes.onError((err, c) => {
     if (!(err instanceof AuthorizationError)) throw err;
     writeLog("info", "ai app sign-in step refused", { correlationId: c.get("correlationId"), code: err.code });
-    return renderPage("Start again", "<h1>This sign-in link has expired</h1><p>Start connecting Clicksy again from your AI app.</p>", undefined, 400);
+    return renderPage("Start again", "<h1>This sign-in link has expired</h1><p>Start connecting phOS again from your AI app.</p>", undefined, 400);
   });
 
   routes.get("/authorize", async (c) => {
@@ -92,9 +92,9 @@ export function buildOAuthRoutes(getGoogleKey: JWTVerifyGetKey) {
     const { handle, headers } = await helpers.beginConsent(request);
     const name = escapeHtml(cleanClientName(consent.clientName));
     return renderPage(
-      "Connect Clicksy",
-      `<h1>Let ${name} use Clicksy?</h1>
-<p>${name} will be able to read answers about your studio from the sheets you picked in Clicksy. It cannot change anything.</p>
+      "Connect phOS",
+      `<h1>Let ${name} use phOS?</h1>
+<p>${name} will be able to read answers about your studio from the sheets you picked in phOS. It cannot change anything.</p>
 <p>After you allow it, you sign in with Google. Access goes to ${escapeHtml(consent.redirectHost)}.${consent.redirectIsLoopback ? " That is an app on this computer." : ""}</p>
 <form method="post" action="/authorize"><input type="hidden" name="handle" value="${escapeHtml(handle)}">
 <button class="primary" name="action" value="allow">Allow and sign in with Google</button><button name="action" value="deny">Cancel</button></form>`,
@@ -151,7 +151,7 @@ export function buildOAuthRoutes(getGoogleKey: JWTVerifyGetKey) {
     }
     const granted = (reply.scope ?? "").split(" ");
     if (!REQUIRED_SCOPES.every((scope) => granted.includes(scope))) {
-      return renderPage("Allow access", "<h1>Clicksy needs file access</h1><p>Allow Clicksy to see the files you picked and its settings, then start again from your AI app.</p>", resumed.headers, 400);
+      return renderPage("Allow access", "<h1>phOS needs file access</h1><p>Allow phOS to see the files you picked and its settings, then start again from your AI app.</p>", resumed.headers, 400);
     }
     const sub = await verifyGoogleSub(reply.id_token, getGoogleKey, clientId);
     if (!sub) {
@@ -205,7 +205,7 @@ async function verifyGoogleSub(idToken: string, getGoogleKey: JWTVerifyGetKey, c
 }
 
 /**
- * Keeps each Clicksy access token no longer-lived than the Google token inside it, and refreshes Google on each
+ * Keeps each phOS access token no longer-lived than the Google token inside it, and refreshes Google on each
  * refresh. Throwing invalid_grant makes the provider revoke the grant: used after "Sign out everywhere", for a
  * suspended account, and when Google no longer honours the refresh token
  */
@@ -217,7 +217,7 @@ export async function exchangeGoogleTokens(options: TokenExchangeCallbackOptions
   }
   if (options.grantType !== "refresh_token") throw new OAuthError("unsupported_grant_type", { description: "Only code and refresh grants are allowed" });
   if (await isSignedOut(env, props.sub, props.grantedAt)) {
-    throw new OAuthError("invalid_grant", { description: "The owner signed out everywhere. Connect Clicksy again" });
+    throw new OAuthError("invalid_grant", { description: "The owner signed out everywhere. Connect phOS again" });
   }
   if (parseList(env.DENYLISTED_ACCOUNTS).includes(props.sub)) {
     throw new OAuthError("invalid_grant", { description: "This account is suspended" });
@@ -225,7 +225,7 @@ export async function exchangeGoogleTokens(options: TokenExchangeCallbackOptions
   const { clientId, clientSecret } = requireWebClient(env);
   const { status, reply } = await postGoogleToken({ grant_type: "refresh_token", refresh_token: props.googleRefreshToken, client_id: clientId, client_secret: clientSecret });
   if (status === 400 || status === 401) {
-    throw new OAuthError("invalid_grant", { description: "Google access ended. Connect Clicksy again" });
+    throw new OAuthError("invalid_grant", { description: "Google access ended. Connect phOS again" });
   }
   if (status !== 200 || !reply.access_token || !reply.expires_in) {
     throw new OAuthError("temporarily_unavailable", { description: "Google could not be reached. Try again", statusCode: 503 });

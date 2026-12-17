@@ -18,7 +18,7 @@ step "test"
 pnpm -r --silent test
 
 step "worker build"
-pnpm --filter @clicksy/tools --silent build >/dev/null
+pnpm --filter @phos/tools --silent build >/dev/null
 
 step "mac app: studio-core bundle, tests and signed bundle"
 # The Swift parity test replays the Worker's answers (written by the test step above) in JavaScriptCore with this bundle

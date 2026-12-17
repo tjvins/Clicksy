@@ -1,4 +1,4 @@
-# VALIDATION - Clicksy
+# VALIDATION - phOS
 
 Date: 2026-12-15 · Source: ref/Panda-Studio-AI-Engineering-Development-Blueprint.md (read-only) plus the decisions recorded in CLAUDE.md · Status: BUILD
 
@@ -6,7 +6,7 @@ Date: 2026-12-15 · Source: ref/Panda-Studio-AI-Engineering-Development-Blueprin
 
 ## 1. The idea as understood
 
-Clicksy is a macOS menu bar assistant for photography studio owners. It reads the studio's Google Sheets and Docs (bookings, clients, payments, projects, enquiries) and answers questions by voice and text: date availability, crew per event, milestone payments, the delivery pipeline, quotation follow-ups. It also gives a morning briefing, desktop reminders, copy-ready message drafts and a data-quality report. Google Sheets stays the master copy. There is no self-managed database: sign-in is with Google, tokens sit in the macOS Keychain, and one stateless "Clicksy Tools" service runs every calculation, relays to Gemini and serves a remote MCP endpoint, so Claude and ChatGPT can use the same tools. Voice runs in three switchable modes (hybrid, fully local, Gemini Live), and the transcript is always shown. The pilot owner already gets answers by connecting ChatGPT to their sheets. The bet is that most photographers cannot set that up and would pay for a zero-setup, photography-specific version.
+phOS is a macOS menu bar assistant for photography studio owners. It reads the studio's Google Sheets and Docs (bookings, clients, payments, projects, enquiries) and answers questions by voice and text: date availability, crew per event, milestone payments, the delivery pipeline, quotation follow-ups. It also gives a morning briefing, desktop reminders, copy-ready message drafts and a data-quality report. Google Sheets stays the master copy. There is no self-managed database: sign-in is with Google, tokens sit in the macOS Keychain, and one stateless "phOS Tools" service runs every calculation, relays to Gemini and serves a remote MCP endpoint, so Claude and ChatGPT can use the same tools. Voice runs in three switchable modes (hybrid, fully local, Gemini Live), and the transcript is always shown. The pilot owner already gets answers by connecting ChatGPT to their sheets. The bet is that most photographers cannot set that up and would pay for a zero-setup, photography-specific version.
 
 **Assumptions made:**
 - B2B, sold to the studio owner, who is also the main user
@@ -22,7 +22,7 @@ Clicksy is a macOS menu bar assistant for photography studio owners. It reads th
 | Studio owner | Buyer, payer, main user | Works mostly at the Mac (pilot) |
 | Photographers, videographers, editors | Affected (crew assignment, deadlines) | Future users through Drive sharing |
 | Studio clients (couples, families) | Affected: their names, phones and payments are processed | Personal data subjects under DPDP |
-| Former studio admin role | The work Clicksy replaces | Their data entry duty now falls on someone |
+| Former studio admin role | The work phOS replaces | Their data entry duty now falls on someone |
 | Google, Apple, Gemini provider | Platform dependencies | Verification, App Store review, API terms |
 | Claude / ChatGPT | Optional AI apps through MCP | Third parties receiving studio data |
 | Everyone else | Catch-all | Album printers, venues, vendors named in sheets |
@@ -41,7 +41,7 @@ Clicksy is a macOS menu bar assistant for photography studio owners. It reads th
 
 ### 3.2 Daily end user - the same owner between shoots and editing sessions - Score 3/5
 **Critiques**
-- With the admin gone, who updates the sheets? Clicksy reads only, so stale sheets mean wrong answers by week 2
+- With the admin gone, who updates the sheets? phOS reads only, so stale sheets mean wrong answers by week 2
 - Speaking aloud in a studio with clients or editing audio playing is awkward; text input matters as much as voice
 - The first wrong total destroys trust in every answer after it
 **Suggestions**
@@ -72,7 +72,7 @@ Clicksy is a macOS menu bar assistant for photography studio owners. It reads th
 
 ### 3.5 UX designer - Score 3/5
 **Critiques**
-- First run is the riskiest screen: Google sign-in shows an "unverified app" warning until Google verifies Clicksy
+- First run is the riskiest screen: Google sign-in shows an "unverified app" warning until Google verifies phOS
 - Column mapping on messy sheets can lose non-technical owners
 - Microphone, Keychain and Google permission prompts in one sitting feel intimidating
 **Suggestions**
@@ -116,7 +116,7 @@ Clicksy is a macOS menu bar assistant for photography studio owners. It reads th
 - Photographers rarely search for "AI assistant"; they respond to peers
 **Suggestions**
 - Reach owners through Instagram photographer communities, WhatsApp groups, photography associations and wedding expos
-- A 30-second demo video, "Hey Clicksy, who owes me money?", shared by respected photographers
+- A 30-second demo video, "Hey phOS, who owes me money?", shared by respected photographers
 **Score reason:** the audience is reachable cheaply through tight communities
 
 ### 3.10 Sales rep - Score 3/5
@@ -125,7 +125,7 @@ Clicksy is a macOS menu bar assistant for photography studio owners. It reads th
 - The owner signs alone, so the cycle is short, but setup help is needed to close
 **Suggestions**
 - Done-with-you onboarding for the first 20 studios: map their sheets together on a call
-- Offer a Clicksy sheet template for studios with no system
+- Offer a phOS sheet template for studios with no system
 **Score reason:** an easy decision-maker, but onboarding effort is high early on
 
 ### 3.11 Support / ops lead - Score 3/5
@@ -139,7 +139,7 @@ Clicksy is a macOS menu bar assistant for photography studio owners. It reads th
 
 ### 3.12 Legal / compliance - Score 4/5
 **Critiques**
-- India's DPDP Act 2023: the studio is the data fiduciary for its clients; Clicksy processes their personal data and needs a processor agreement and privacy terms
+- India's DPDP Act 2023: the studio is the data fiduciary for its clients; phOS processes their personal data and needs a processor agreement and privacy terms
 - Google API user data policy and verification apply before public launch
 - App Store privacy disclosures must state that audio and text go to an AI provider
 **Suggestions**
@@ -171,7 +171,7 @@ Clicksy is a macOS menu bar assistant for photography studio owners. It reads th
 ### 5.1 Who was forgotten
 - **Whoever now enters data:** with the admin gone, the owner or crew must update the sheets, and nothing helps them do it
 - **Studio clients:** their personal data flows to AI providers; they never agreed to that directly
-- **Crew:** they are assigned in sheets but get nothing from Clicksy in the MVP
+- **Crew:** they are assigned in sheets but get nothing from phOS in the MVP
 
 ### 5.2 Objections
 - "I can already ask ChatGPT"
@@ -211,13 +211,13 @@ Clicksy is a macOS menu bar assistant for photography studio owners. It reads th
 | Voice data entry with confirmation (write back to Sheets) | Should have | Fixes the stale-sheet risk |
 | Full Jarvis and Gemini Live modes | Later | Behind the existing switch |
 | MCP for Claude and ChatGPT | Later | After the Mac app proves value |
-| Wake word "Hey Clicksy" | Later | Shortcut and click are enough first |
+| Wake word "Hey phOS" | Later | Shortcut and click are enough first |
 | Invoices/GST, auto-sent WhatsApp | Cut (MVP) | Out of scope |
 
 ### 5.6 Pitch test
 **Original:** "A voice-first AI studio assistant for photographers"
 **Reaction:** vague; sounds like every AI tool
-**Better:** "Clicksy reads your studio's Google Sheets and tells you who owes money, what's shooting tomorrow and which albums are late, without you opening a spreadsheet"
+**Better:** "phOS reads your studio's Google Sheets and tells you who owes money, what's shooting tomorrow and which albums are late, without you opening a spreadsheet"
 
 ## 6. Riskiest assumptions and real check plan
 

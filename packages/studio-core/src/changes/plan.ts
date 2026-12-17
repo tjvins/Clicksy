@@ -106,7 +106,7 @@ async function openSheet(sheet: ChangeSheet): Promise<Refusal | OpenedSheet> {
   const headerCells = sheet.rows[mapping.headerRow - 1] ?? [];
   const structure = await checkStructure(mapping, headerCells);
   if (structure.status === "needs_remap") {
-    return { kind: "needs_remap", missingHeaders: structure.missingHeaders, duplicateHeaders: structure.duplicateHeaders, message: `The columns of ${sheet.name} changed since setup. Review the sheet in Clicksy's settings before changing it` };
+    return { kind: "needs_remap", missingHeaders: structure.missingHeaders, duplicateHeaders: structure.duplicateHeaders, message: `The columns of ${sheet.name} changed since setup. Review the sheet in phOS's settings before changing it` };
   }
   const headers = headerCells.map(normaliseHeader);
   const specs = getFieldSpecs(mapping.entity);
@@ -192,7 +192,7 @@ function findRecords(records: readonly NormalisedRecord[], target: RecordTarget)
   return [byRef, byPhone, exact, prefix].find((matches) => matches.length > 0) ?? [];
 }
 
-/** The one record the owner means, or why not: none, several, none on the given date, or a row Clicksy cannot read */
+/** The one record the owner means, or why not: none, several, none on the given date, or a row phOS cannot read */
 function pickRecord(opened: OpenedSheet, target: RecordTarget, sheet: ChangeSheet): Refusal | NormalisedRecord {
   const word = ENTITY_WORDS[sheet.mapping.entity];
   const { dateFormat } = sheet.mapping;
@@ -206,7 +206,7 @@ function pickRecord(opened: OpenedSheet, target: RecordTarget, sheet: ChangeShee
   }
   const unreadable = findUnreadableRow(opened, target, sheet);
   if (unreadable) {
-    return { kind: "unreadable_row", spreadsheet: sheet.mapping.spreadsheetId, tab: sheet.mapping.tab, row: unreadable.row, reasons: unreadable.reasons, message: `Row ${unreadable.row} of ${sheet.name} looks like '${target.who}', but Clicksy cannot read it (${unreadable.reasons.join("; ")}). Open it in Google Sheets to fix it` };
+    return { kind: "unreadable_row", spreadsheet: sheet.mapping.spreadsheetId, tab: sheet.mapping.tab, row: unreadable.row, reasons: unreadable.reasons, message: `Row ${unreadable.row} of ${sheet.name} looks like '${target.who}', but phOS cannot read it (${unreadable.reasons.join("; ")}). Open it in Google Sheets to fix it` };
   }
   return { kind: "not_found", query: target.who, message: `No ${word} for '${target.who}' in ${sheet.name}` };
 }
@@ -260,7 +260,7 @@ export async function planCreate(sheet: ChangeSheet, fields: ChangeFields): Prom
   const checked = checkedFor(sheet, "create", fields, opened.columns);
   if (isRefusal(checked)) return checked;
   const formulaColumn = opened.columns.find((column) => column.isFormulaColumn && Object.hasOwn(checked, column.field));
-  if (formulaColumn) return { kind: "formula_cell", header: formulaColumn.header, message: `${formulaColumn.header} in ${sheet.name} is worked out by a formula, so Clicksy cannot write it` };
+  if (formulaColumn) return { kind: "formula_cell", header: formulaColumn.header, message: `${formulaColumn.header} in ${sheet.name} is worked out by a formula, so phOS cannot write it` };
 
   const cells = opened.columns
     .filter((column) => Object.hasOwn(checked, column.field))
@@ -299,7 +299,7 @@ export async function planCancel(sheet: ChangeSheet, target: RecordTarget): Prom
   if (isRefusal(record)) return record;
   const cancel = CANCEL_MEANING[sheet.mapping.entity];
   if (!cancel) {
-    return { kind: "cannot_cancel", spreadsheet: sheet.mapping.spreadsheetId, tab: sheet.mapping.tab, row: record.row, message: `Clicksy cannot cancel a ${ENTITY_WORDS[sheet.mapping.entity]}. Open row ${record.row} of ${sheet.name} in Google Sheets to change it` };
+    return { kind: "cannot_cancel", spreadsheet: sheet.mapping.spreadsheetId, tab: sheet.mapping.tab, row: record.row, message: `phOS cannot cancel a ${ENTITY_WORDS[sheet.mapping.entity]}. Open row ${record.row} of ${sheet.name} in Google Sheets to change it` };
   }
   if (!opened.columns.some((column) => column.field === cancel.field)) {
     return { kind: "unmapped_field", field: cancel.field, message: `${sheet.name} has no status column to mark it cancelled` };
@@ -313,7 +313,7 @@ async function updateRecord(sheet: ChangeSheet, columns: readonly Column[], reco
   const formulaCells = sheet.formulas[rowIndex] ?? [];
   const touched = columns.filter((column) => Object.hasOwn(checked, column.field)).sort((a, b) => a.index - b.index);
   const formulaColumn = touched.find((column) => isFormula(formulaCells[column.index]));
-  if (formulaColumn) return { kind: "formula_cell", header: formulaColumn.header, message: `${formulaColumn.header} in row ${record.row} of ${sheet.name} is worked out by a formula, so Clicksy cannot change it` };
+  if (formulaColumn) return { kind: "formula_cell", header: formulaColumn.header, message: `${formulaColumn.header} in row ${record.row} of ${sheet.name} is worked out by a formula, so phOS cannot change it` };
 
   const cells = touched.flatMap((column): ProposedCell[] => {
     if (record.values[column.field] === checked[column.field]) return [];
@@ -401,7 +401,7 @@ export async function planCreateRow(sheet: ChangeRowSheet, values: Readonly<Reco
   const entries = resolveHeaders(opened, values, sheet);
   if (!Array.isArray(entries)) return entries;
   const formula = entries.find(({ index }) => opened.formulaColumns.has(index));
-  if (formula) return { kind: "formula_cell", header: opened.headers[formula.index] ?? "", message: `${opened.headers[formula.index]} in ${sheet.name} is worked out by a formula, so Clicksy cannot write it` };
+  if (formula) return { kind: "formula_cell", header: opened.headers[formula.index] ?? "", message: `${opened.headers[formula.index]} in ${sheet.name} is worked out by a formula, so phOS cannot write it` };
   const cells = entries.map(({ index, after, value }): ProposedCell => ({ header: opened.headers[index] ?? "", column: columnLetter(index), before: null, after, value }));
   const warnings = [...opened.formulaColumns].map((index) => `${opened.headers[index]} is a formula column and is left blank; fill it down in Google Sheets if it does not fill itself`);
   return propose({
@@ -421,7 +421,7 @@ export async function planUpdateRow(sheet: ChangeRowSheet, target: RowTarget, va
   const { row, cells: rowCells } = found;
   const formulaRow = sheet.formulas[row - 1] ?? [];
   const formula = entries.find(({ index }) => isFormula(formulaRow[index]));
-  if (formula) return { kind: "formula_cell", header: opened.headers[formula.index] ?? "", message: `${opened.headers[formula.index]} in row ${row} of ${sheet.name} is worked out by a formula, so Clicksy cannot change it` };
+  if (formula) return { kind: "formula_cell", header: opened.headers[formula.index] ?? "", message: `${opened.headers[formula.index]} in row ${row} of ${sheet.name} is worked out by a formula, so phOS cannot change it` };
   const cells = entries.flatMap(({ index, after, value }): ProposedCell[] => {
     const before = showRowCell(rowCells[index], opened.kinds[index] ?? "text", sheet.tab.dateFormat);
     if (before === after) return [];
@@ -454,9 +454,9 @@ function findRow(opened: OpenedRows, target: RowTarget, sheet: ChangeRowSheet): 
   return matches[0] as { row: number; cells: Cell[] };
 }
 
-/** Rows of "read as written" tabs are never cancelled by Clicksy: the owner gets the row's place to open it */
+/** Rows of "read as written" tabs are never cancelled by phOS: the owner gets the row's place to open it */
 export async function planCancelRow(sheet: ChangeRowSheet, target: RowTarget): Promise<ChangePlan> {
   const found = findRow(openRowSheet(sheet), target, sheet);
   if (!("cells" in found)) return found;
-  return { kind: "cannot_cancel", spreadsheet: sheet.tab.spreadsheetId, tab: sheet.tab.tab, row: found.row, message: `Clicksy cannot cancel rows in ${sheet.name}. Open row ${found.row} in Google Sheets to change it` };
+  return { kind: "cannot_cancel", spreadsheet: sheet.tab.spreadsheetId, tab: sheet.tab.tab, row: found.row, message: `phOS cannot cancel rows in ${sheet.name}. Open row ${found.row} in Google Sheets to change it` };
 }

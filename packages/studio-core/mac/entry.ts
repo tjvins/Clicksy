@@ -103,4 +103,4 @@ async function jarvisSession(text: string): Promise<string> {
   return succeed(buildJarvisSession(request.nonce, todayInTimeZone(profile.timezone, new Date(request.now)), profile.timezone, findGeneralWords(profile, data.tabs)));
 }
 
-(globalThis as Record<string, unknown>).ClicksyCore = { readPlan, loadCopy, runTool, jarvisSession };
+(globalThis as Record<string, unknown>).phOSCore = { readPlan, loadCopy, runTool, jarvisSession };

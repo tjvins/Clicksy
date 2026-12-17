@@ -1,4 +1,4 @@
-import { detectHeaderRow, ENTITY_NAMES, getFieldSpecs, hashHeaderRow, STATUS_SETS, suggestMapping, type Cell, type EntityName, type MappingSuggestion } from "@clicksy/studio-core";
+import { detectHeaderRow, ENTITY_NAMES, getFieldSpecs, hashHeaderRow, STATUS_SETS, suggestMapping, type Cell, type EntityName, type MappingSuggestion } from "@phos/studio-core";
 import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "./env";

@@ -1,4 +1,4 @@
-import { CHANGE_TOOLS } from "@clicksy/studio-core";
+import { CHANGE_TOOLS } from "@phos/studio-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ACCESS_TOKEN_HEADER } from "../src/auth";
 import { ACCESS_TOKEN, createFakeGoogle, type FakeGoogle } from "./fake-google";
@@ -31,7 +31,7 @@ async function signedIn() {
 }
 
 describe("POST /v1/jarvis/session", () => {
-  it("gives the on-device model the Clicksy rules, a fence nonce, the 19 named tools and the owner's general column words", async () => {
+  it("gives the on-device model the phOS rules, a fence nonce, the 19 named tools and the owner's general column words", async () => {
     const { status, body } = await post(await signedIn());
     expect(status).toBe(200);
     expect(body.nonce).toMatch(/^[0-9a-f]{32}$/);

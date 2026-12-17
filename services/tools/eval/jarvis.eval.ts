@@ -67,7 +67,7 @@ it(`answers at least ${PASS_MARK} of ${EVAL_CASES.length} questions on this Mac 
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-03-01T04:30:00Z"));
   const worker = await startWorker();
-  const dir = mkdtempSync(join(tmpdir(), "clicksy-jarvis-"));
+  const dir = mkdtempSync(join(tmpdir(), "phos-jarvis-"));
   writeFileSync(join(dir, "cases.json"), JSON.stringify(EVAL_CASES.map(({ id, question, turns }) => ({ id, question, turns: turns ?? [] }))));
   try {
     const swift = await new Promise<{ status: number | null; output: string }>((resolve) => {

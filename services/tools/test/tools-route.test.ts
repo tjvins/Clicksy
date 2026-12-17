@@ -1,4 +1,4 @@
-import { TOOLS } from "@clicksy/studio-core";
+import { TOOLS } from "@phos/studio-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ACCESS_TOKEN_HEADER } from "../src/auth";
 import { ACCESS_TOKEN, buildMappingProfile, createFakeGoogle, FIXTURE_TABS, SPREADSHEET, TOOL_INPUTS, type FakeGoogle } from "./fake-google";

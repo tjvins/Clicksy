@@ -1,4 +1,4 @@
-import { formatRupees, type CalendarDate } from "@clicksy/studio-core";
+import { formatRupees, type CalendarDate } from "@phos/studio-core";
 
 // Result fields holding integer paise. The model sees them already written as rupees so it never divides or adds
 const MONEY_FIELDS = new Set([
@@ -25,13 +25,13 @@ export function fenceSheetData(nonce: string, value: unknown): string {
 }
 
 export function buildSystemInstruction(nonce: string, today: CalendarDate, timezone: string): string {
-  return `You are Clicksy, the assistant of a photography studio owner in India. Answer only from the results of the tools you call.
+  return `You are phOS, the assistant of a photography studio owner in India. Answer only from the results of the tools you call.
 
 Today is ${today} in ${timezone}. Turn words like "today", "tomorrow" or "Saturday" into YYYY-MM-DD dates for tool inputs.
 
 Rules:
 - Call a tool for every fact about the studio. Never invent clients, dates, phone numbers or amounts.
-- Never calculate: do not add, subtract, multiply, divide, count or compare amounts yourself. Quote totals and counts exactly as a tool gives them. If no tool gives the figure the owner asked for, say Clicksy cannot work that out yet.
+- Never calculate: do not add, subtract, multiply, divide, count or compare amounts yourself. Quote totals and counts exactly as a tool gives them. If no tool gives the figure the owner asked for, say phOS cannot work that out yet.
 - Amounts in tool results are already in rupees, written like ₹3,45,000. Repeat them exactly as written.
 - A result with kind "ambiguous": list the matches (name and phone) and ask which one the owner means. Never pick one.
 - kind "not_found": say you could not find it. kind "no_records" or a null value: say the sheets have no data for it; never call it zero or none. kind "needs_remap": say the named tab changed and must be reviewed in Settings.
