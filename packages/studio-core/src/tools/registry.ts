@@ -10,6 +10,7 @@ import { STATUS_SETS } from "../statuses";
 import { buildDailyBriefing } from "./briefing";
 import { searchClients } from "./clients";
 import { hasSchedule, type RemapNeeded, type StudioData } from "./data";
+import { crewMessageInput, draftCrewMessage } from "./crew-messages";
 import { draftInput, draftMessage } from "./drafts";
 import { queryRowsInput, runGetSheetMap, runQueryRows } from "./query-rows";
 
@@ -26,6 +27,8 @@ type ToolDefinition<S extends z.ZodType> = {
   entities: readonly EntityName[];
   /** Reads every picked tab with all its columns as written, not only mapped fields (M12) */
   readsAllTabs?: true;
+  /** Only the phOS Mac app may call it: never listed or run over MCP (crew WhatsApp, PRD 3.18) */
+  macOnly?: true;
   run: (data: StudioData, input: z.infer<S>, ctx: ToolContext) => ToolOutput;
 };
 
@@ -341,6 +344,15 @@ const draftMessageTool = defineTool({
   run: (data, input, { today }) => ok(draftMessage(data, input, today)),
 });
 
+const draftCrewMessageTool = defineTool({
+  name: "draftCrewMessage",
+  description: "Write the WhatsApp message telling a crew member about a shoot they are assigned to (assign, tell, inform, message the crew). Give the client when the owner names one. The owner reviews it and taps Send; call it after proposing the crew assignment when the owner assigns someone",
+  input: crewMessageInput,
+  entities: ["TeamMember", ...SCHEDULE],
+  macOnly: true,
+  run: (data, input, { today }) => ok(draftCrewMessage(data, input, today)),
+});
+
 const getSheetMap = defineTool({
   name: "getSheetMap",
   description: "Lists every tab phOS reads with its column headers, the kind of each column (date, money, status and so on) and example values. Call it before queryRows when you do not know the tab and column names",
@@ -379,10 +391,14 @@ export const TOOLS: readonly Tool[] = [
   getQuoteFollowups,
   getDailyBriefing,
   draftMessageTool,
+  draftCrewMessageTool,
   getDataQualityReport,
   getSheetMap,
   queryRows,
 ];
+
+/** What Claude and ChatGPT may see and call */
+export const MCP_TOOLS: readonly Tool[] = TOOLS.filter((tool) => tool.macOnly !== true);
 
 export function findTool(name: string): Tool | null {
   return TOOLS.find((tool) => tool.name === name) ?? null;

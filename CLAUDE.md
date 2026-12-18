@@ -40,7 +40,7 @@ Status lives only in `docs/PLAN.md` (never log phases here)
 ## Hard Rules
 
 - **Never edit, move or rename `ref/Panda-Studio-AI-Engineering-Development-Blueprint.md`.** Read "Panda" in it as phOS; where it conflicts with `docs/`, `docs/` wins
-- No self-managed database: no PostgreSQL, ORM or user table. Studio data stays in the owner's Google Sheets; Workers KV holds only encrypted MCP OAuth grants and per-account sign-out cutoffs (hashed `sub`, no studio data); from P2 one per-account plan and AI usage record (hashed `sub`, no studio data) is the only other stored state
+- No self-managed database: no PostgreSQL, ORM or user table. Studio data stays in the owner's Google Sheets; Workers KV holds only encrypted MCP OAuth grants and per-account sign-out cutoffs (hashed `sub`, no studio data); from P2 one per-account plan and AI usage record (hashed `sub`, no studio data) is the only other stored state; the WhatsApp gateway at sanguvo.clevotics.com holds each studio's WhatsApp session (decided 2026-12-18)
 - phOS supplies the AI: owners never enter an AI key; trial and paid plans use the same paid-tier Gemini, never free models; usage is shown as questions and Live minutes, never tokens
 - All business calculations live in `packages/studio-core` and run in the Tools service; the Mac app never reimplements them in Swift
 - Money is integer paise; never floating point. A payment with no due date is never overdue; missing data is never reported as zero

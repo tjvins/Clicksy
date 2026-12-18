@@ -7,9 +7,13 @@ export type Env = {
   // Comma-separated Google account ids (`sub`) that are suspended
   DENYLISTED_ACCOUNTS: string;
   GEMINI_API_KEY?: string;
+  // Worker secret, JSON: Google `sub` -> { session: OpenWA session id, key: an OpenWA key limited to that session }
+  WHATSAPP_STUDIOS?: string;
   ASK_RATE_LIMITER: RateLimit;
   LIVE_TOKEN_RATE_LIMITER: RateLimit;
   TOOLS_RATE_LIMITER: RateLimit;
+  // Lower than the tools limit: bursts from the shared studio number are what get it banned
+  WHATSAPP_RATE_LIMITER: RateLimit;
   // MCP OAuth grants (encrypted by the provider) and per-account sign-out cutoffs; no studio data
   OAUTH_KV: KVNamespace;
   // Injected by the OAuth provider into every non-MCP request

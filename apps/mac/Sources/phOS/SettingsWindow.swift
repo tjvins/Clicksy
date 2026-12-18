@@ -4,11 +4,11 @@ import SwiftUI
 /// Settings window with toolbar tabs (DESIGN section 2 and 3: opens at 920 x 540, resizable, titled by the selected tab)
 @MainActor
 final class SettingsWindowController: NSWindowController {
-    init(model: AppModel, voice: VoiceController, routine: RoutineSettings, lock: AppLock, talk: TalkModel) {
+    init(model: AppModel, voice: VoiceController, routine: RoutineSettings, lock: AppLock, talk: TalkModel, whatsapp: WhatsAppCenter) {
         let tabs = NSTabViewController()
         tabs.tabStyle = .toolbar
         for tab in SettingsTab.allCases {
-            let page = NSHostingController(rootView: tab.view(model, voice, routine, lock, talk))
+            let page = NSHostingController(rootView: tab.view(model, voice, routine, lock, talk, whatsapp))
             page.title = tab.title
             let item = NSTabViewItem(viewController: page)
             item.label = tab.title
@@ -57,11 +57,11 @@ enum SettingsTab: CaseIterable {
     }
 
     @MainActor @ViewBuilder
-    func view(_ model: AppModel, _ voice: VoiceController, _ routine: RoutineSettings, _ lock: AppLock, _ talk: TalkModel) -> some View {
+    func view(_ model: AppModel, _ voice: VoiceController, _ routine: RoutineSettings, _ lock: AppLock, _ talk: TalkModel, _ whatsapp: WhatsAppCenter) -> some View {
         switch self {
         case .general: GeneralTab(routine: routine)
         case .voice: VoiceTab(voice: voice)
-        case .integrations: IntegrationsTab(model: model)
+        case .integrations: IntegrationsTab(model: model, whatsapp: whatsapp)
         case .privacy: PrivacyTab(model: model, lock: lock, talk: talk)
         case .account: AccountTab(model: model)
         }

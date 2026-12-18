@@ -254,7 +254,7 @@ func temporaryFolder() throws -> URL {
         let session = try await local.jarvisSession()
         #expect(session.instructions.contains("Today is 2026-03-01 in Asia/Kolkata"))
         #expect(session.instructions.contains("<sheet-data-\(session.nonce)>"))
-        #expect(session.tools.count == 19)
+        #expect(session.tools.count == 20)
     }
 
     @Test func marksACopyOlderThanADayAsStale() {

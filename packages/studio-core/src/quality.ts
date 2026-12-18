@@ -16,6 +16,7 @@ const DUPLICATE_KEYS: Record<EntityName, string[]> = {
   Client: ["phone"],
   Booking: ["bookingRef"],
   Event: ["clientName", "date", "start"],
+  TeamMember: ["phone"],
   CrewAssignment: ["eventDate", "crewName", "clientName"],
   Payment: ["clientName", "date", "amount"],
   PaymentMilestone: ["clientName", "name"],

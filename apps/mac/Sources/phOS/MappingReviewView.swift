@@ -163,7 +163,7 @@ private struct TabReviewCard: View {
 }
 
 func entityLabel(_ entity: String) -> String {
-    ["Client": "Clients", "Booking": "Bookings", "Event": "Shoot schedule", "CrewAssignment": "Crew assignments", "Payment": "Payments from clients",
+    ["Client": "Clients", "Booking": "Bookings", "Event": "Shoot schedule", "TeamMember": "Team list (names and phones)", "CrewAssignment": "Crew assignments", "Payment": "Payments from clients",
      "PaymentMilestone": "Instalments due", "Project": "Editing and delivery", "Enquiry": "Enquiries", "Task": "To-do list"][entity] ?? entity
 }
 
@@ -178,6 +178,7 @@ func ownerFieldLabel(_ field: String, entity: String) -> String {
         "PaymentMilestone": ["name": "Instalment name", "amount": "Instalment amount", "dueDate": "Due date"],
         "Client": ["name": "Client's name", "externalRef": "Client ID"],
         "Event": ["type": "Event type", "date": "Shoot date"],
+        "TeamMember": ["name": "Team member", "phone": "WhatsApp number", "role": "Role"],
         "CrewAssignment": ["eventDate": "Shoot date", "crewName": "Crew member", "role": "Role", "callTime": "Reporting time"],
         "Project": ["shootDate": "Shoot date", "backup": "Backup", "selection": "Photo selection", "editing": "Editing", "albumDesign": "Album design",
                     "approval": "Client approval", "printing": "Printing", "delivery": "Delivery", "approvalSentDate": "Sent for approval on",

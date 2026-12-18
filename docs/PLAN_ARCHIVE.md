@@ -579,3 +579,50 @@ Recorded, not changed: a "read as written" column whose header holds an amount w
 **Result (2026-12-17):** DONE. The code tasks were proven here: the six 2026-12-16 review findings are closed (1 to 4 fixed with failing-first tests, 5 already enforced by `scripts/check.sh` failing on tracked `keys/` or `.env.mac`, 6 `PickerWindow.swift` deleted) and `pnpm check` passed (259 TS tests, 203 Mac tests, signed bundle, audit, gitleaks clean). The account, on-screen, voice and real-sheet tasks were run by the owner, who confirmed them on 2026-12-17; their measured figures (speech accuracy on the 30 questions, latency p95s, Full Jarvis RAM, the `eval:ask` score) were not written down, so Q1 records them during the pilot. Production verified 2026-12-17: `/health` 200 and `/ready` `{"status":"ready"}` after the missing production `GOOGLE_WEB_CLIENT_SECRET` was set (a new secret, in production and staging) and the production `/callback` was added to the web client's redirect URIs. Models in use: `gemini-3.8-flash` (text) and Gemini Live with a locked ephemeral token. Deferred to Q1: the Claude and ChatGPT MCP sign-in check, then disabling the old `qLKF` web client secret once it passes
 
 ---
+
+## S2 - WhatsApp gateway
+
+**Goal:** the Worker sends a WhatsApp text through the existing OpenWA gateway (github.com/rmyndharis/OpenWA, MIT, v0.27.1) at sanguvo.clevotics.com, the same way the Clevotics invoice app does, before any WhatsApp feature is built
+**Depends on:** M13
+
+Owner decision (2026-12-18): port the invoice app's `src/lib/whatsapp.ts` as it is, with one gateway session (a studio number the owner adds with New Session in the sanguvo dashboard) set in Worker secrets. Per-studio linking by QR from the Mac app is not built now
+
+**Tasks**
+- [x] Gateway client in `services/tools`, ported from the invoice app: fixed host, key in the `X-API-Key` header never the URL, 15 s timeout, a cut-off reply counted as failed; `WHATSAPP_SESSION_ID` and `WHATSAPP_API_KEY` as Worker secrets
+- [x] `POST /v1/whatsapp/send` (number and text): Google sign-in and access token required, per-studio rate limit, input validated at the boundary, Activity sheet row for every send, gateway reply never passed to the client or logged
+- [x] Not reachable over `/mcp`
+- [x] Tests: sent, gateway refused, gateway unreachable, not set up, invalid number and text, missing Google access, MCP has no WhatsApp tool
+- [ ] (Moved to Q1, account step) Account step, last (owner): new session for the studio number in the sanguvo dashboard, its id and a phOS API key set with `wrangler secret put --env production`, `pnpm deploy:prod`, one real text sent
+
+**Exit criteria**
+- Worker tests cover every path above and `pnpm check` passes
+- Gateway key and session id only in Worker secrets; nothing from the gateway reply reaches the client or logs
+
+**Result (2026-12-18):** DONE. `services/tools/src/whatsapp.ts` (client ported from the invoice app) and `POST /v1/whatsapp/send` (`whatsapp-route.ts`): Google sign-in and access token, allowlist `WHATSAPP_ACCOUNTS` (empty = nobody), own rate limit (10 a minute), strict input (number 11 to 15 digits with the country code, text up to 2,000 characters), Activity row per call, gateway reply never returned or logged. Proven by 17 route tests (sent, refused, no reply, not set up, not enabled, empty allowlist, rate limited, six invalid inputs, missing Google access, missing sign-in) and an MCP test (not listed, refused by name, `/v1/whatsapp/send` refuses an MCP token); `pnpm check` passed (276 Worker tests, Mac tests and signed bundle, audit, gitleaks clean). Review: /code-review found 4; fixed the open sender (allowlist and own rate limit) and the 10-digit number going abroad; recorded in ARCHITECTURE why a send skips `/v1/changes/apply` and why the gateway's 2xx is trusted (OpenWA answers 201 with `messageId`, non-2xx on every failure). /security-review could not run (the skill needs an `origin/HEAD` remote); a manual pass over auth, input, SSRF, secrets, logs and MCP reach found nothing more. Moved to Q1: the account step (session, key, allowlist, deploy, one real text)
+
+---
+
+## M15 - WhatsApp for crew
+
+**Goal:** the owner assigns crew and phOS reminds and checks them in on WhatsApp (PRD 3.18)
+**Depends on:** S2, M13
+
+**Tasks**
+- [x] Per-studio gateway sessions (replaces the S2 single session; owner decision 2026-12-18): when a studio asks for WhatsApp, the operator creates its session in the sanguvo dashboard with an OpenWA key limited to that session (`allowedSessions`), and adds the studio's Google `sub`, session id and key to one Worker secret (`WHATSAPP_STUDIOS`, JSON); the Worker never holds the admin key and never creates sessions. The Worker picks the session from the verified `sub` only; it reads the QR and status, sends, and logs out with that studio's key; a studio reaches only its own session (test, including the denied case); confirm the scoped key can read the QR and log out, and record it
+- [x] WhatsApp card in Integrations per DESIGN.md (link by QR, linked number, status, test message, reconnect, unlink, automation rows, last messages); the gateway session is logged out and deleted by Disconnect and Remove all data
+- [x] Being in `WHATSAPP_STUDIOS` is the gate (replaces `WHATSAPP_ACCOUNTS`); the card's Not bought state shows for other accounts, with how to request it
+- [x] "Assign the Sharma wedding to Sundar": crew phone from the crew mapping, message preview with name and number, Send only on tap; assignment written through the T9 change flow; same-name question; missing phone asked for and offered to be saved
+- [x] Event-day reminders switch; reminder at a set time with event, client, call time, venue map link and on-site contact
+- [x] Check-in at call time ("Reached <venue>?"); arrivals shown to the owner
+- [x] Replies: only replies to phOS's own messages read; only OK, Done and Reached recognised; anything else shown as text, never acted on
+- [x] Paced sending (gap between messages, daily cap) to lower the ban risk; messages missed while the Mac was off or WhatsApp was unlinked listed for the owner
+- [x] Activity sheet row for every message sent and reply read
+- [x] (Moved to Q1, account step) Account step, last: link the real studio SIM and run every flow with two real crew phones
+
+**Exit criteria**
+- A real assignment, event-day reminder and check-in reach two real crew phones, and their replies show for the owner
+- Denied paths tested: unlinked WhatsApp, Mac asleep at reminder time, unknown reply, two crew with the same name, no phone number, sending from MCP refused
+
+**Result (2026-12-18):** DONE. Owner decisions recorded: crew phones from a team tab (`TeamMember` entity, recognised like the others), replies read by the Mac every 3 minutes (nothing stored on phOS's side). studio-core `tools/crew-messages.ts`: team lookup (exact name or unique first name, same-name question, no number), assignment, reminder (call time, venue, map link, client) and check-in texts, event-day plan, reply words OK, Done, Reached only; `draftCrewMessage` tool marked `macOnly`, so MCP never lists or runs it (`MCP_TOOLS`); the model rules pair it with `addCrewAssignment` through the T9 Confirm flow. Worker `/v1/whatsapp/*` per studio from the `WHATSAPP_STUDIOS` secret (operator-made session and session-limited key; no admin key): status, link, QR, unlink, send, replies (paged through the whole window), today. Mac: `WhatsAppCenter` (linking with QR polling, Send from the answer card, event-day reminders at the owner's time and check-ins at call time while the Mac is on, one a minute, 20 s gap, 60 a day, missed and no-number messages listed, arrivals as notifications), WhatsApp card in Integrations, crew message card with Send, team list in the sheet review; Disconnect and Remove all data unlink the number first. Proven by 26 studio-core crew tests, 32 Worker WhatsApp route tests (including another studio's session refused, MCP refused, replies past 100 client messages), 16 Mac tests (schedule, pacer, hashed ledger, cards); `pnpm check` passed (318 studio-core, 294 Worker, 219 Mac tests, signed bundle, audit, gitleaks clean). Review: /code-review found 1 (replies past the first 100 messages lost), fixed with paging and a cursor that moves only after a complete read; /security-review could not run (no `origin/HEAD`), a manual pass found nothing more. Not yet seen on screen: the WhatsApp card and crew card need a signed-in studio with a session, so they are checked in the Q1 account step. Moved to Q1: the real studio SIM and two crew phones
+
+---

@@ -80,7 +80,7 @@ The owner chooses in Settings and can switch at any time:
 - Reminders run while the Mac is on (accepted trade-off)
 
 ### 3.9 Message drafts - must
-- "Draft a polite payment reminder for Priya": copy-ready text the owner sends themselves. phOS never sends messages
+- "Draft a polite payment reminder for Priya": copy-ready text the owner sends themselves. phOS never sends messages to clients on its own; the only messages phOS sends are the crew WhatsApp messages in 3.18 and the booking form link in 3.19, each as described there
 
 ### 3.10 Data-quality report - must
 - Lists gaps that make answers unreliable: bookings with no phone, payments with no date, events with no venue, duplicate clients, unreadable amounts or dates
@@ -115,6 +115,28 @@ The owner chooses in Settings and can switch at any time:
 - Warning at 20% left. phOS never stops in the middle of a conversation; at zero, questions that need no cloud AI keep working (Full Jarvis on-device answers, briefing, reminders), and the talk panel offers Top up
 - Payment outside the App Store (the app ships as a DMG)
 
+### 3.17 Drop anything on the lens - must (decided 2026-12-17)
+- The owner drags a screenshot, photo or PDF onto the floating widget; phOS reads it and shows a proposed change with Confirm (same flow as 3.14), never a silent write
+- A wedding invitation card becomes a booking with every event (date, timing, venue); a UPI or bank payment screenshot becomes "Record ₹20,000 from Priya on 16 Dec?"; a WhatsApp or Instagram enquiry screenshot becomes an enquiry with the date checked against the schedule
+- Unclear text is asked about, never guessed; the file is read once and never stored
+- This is reading documents, not judging photos; photo editing stays out of scope
+
+### 3.18 WhatsApp for crew - must (decided 2026-12-17)
+- Owner only, from the phOS Mac app (never over MCP). Messages go from a separate studio WhatsApp number linked once by QR code, not the owner's personal number and not the official Business API; the owner accepts the risk of WhatsApp banning that number
+- The WhatsApp connection runs on phOS's own WhatsApp gateway (changed 2026-12-18), one session per studio; the owner links and unlinks it from the Mac app, and unlinking deletes the session. Messages go out only while the Mac is on (same trade-off as reminders)
+- **Paid add-on (decided 2026-12-18):** WhatsApp is charged separately from the plan in 3.15, as a monthly add-on priced from the gateway cost per linked number plus margin. Before buying, the owner sees what it does, the price, and that WhatsApp may ban the studio number (an unofficial connection), and accepts that in writing with the refund rule. phOS sets up the studio's WhatsApp connection on request after purchase; the owner then links the number by QR in the app. Without the add-on, or after it lapses, nothing is sent; after a grace period the linked number is unlinked and its session deleted. The owner never sees a key, session id or gateway address
+- **Assign tasks:** "Assign the Sharma wedding to Sundar" finds Sundar's phone on the studio's team tab (name, phone, role; recognised like the other tabs, decided 2026-12-18), shows the message and recipient, and sends only after the owner taps Send. The assignment is also written to the sheet through the 3.14 change flow. Two matching names get a question back; a missing phone number is asked for and offered to be saved to the sheet
+- **Event-day reminders:** once switched on in Settings, each assigned crew member gets an automatic WhatsApp on the event day: event, client, call time, venue map link and the contact person on site
+- **Shoot-day check-in:** at each crew member's call time phOS asks "Reached <venue>?"; the owner sees who has arrived ("3 of 4 at the Taj, Arjun not yet")
+- **Replies:** crew can reply OK, Done or Reached; while the Mac is on it checks for replies every few minutes (decided 2026-12-18; nothing stored on phOS's side); phOS reads only replies to its own messages, recognises only those words, shows anything else to the owner as text and never acts on it (reply text is untrusted, like sheet text)
+- Every message sent and reply read is logged in the Activity sheet
+
+### 3.19 Booking details form - must (decided 2026-12-17)
+- "Send the booking form to Priya" gives the client a link to a short phOS form: event names, dates, timings, venues, contact person, addresses
+- The link is sent from the studio WhatsApp number after the owner taps Send (or copied by the owner)
+- Answers are never written into the studio's records directly: phOS shows them to the owner as a proposed booking with Confirm (3.14 flow)
+- The studio data in the answers is never readable by phOS's server: answers are encrypted in the client's browser to a key held on the owner's Mac and collected by the Mac (phOS holds no Google access when the client submits). Open: needs the owner's sign-off on keeping that ciphertext in Workers KV until collected
+
 ### 3.16 Later
 - Google Calendar: add confirmed shoots automatically
 - WhatsApp briefing and reminders on the phone
@@ -127,8 +149,8 @@ The owner chooses in Settings and can switch at any time:
 | Item | Decided |
 |---|---|
 | Invoices and GST | 2026-12-15 |
-| Sending WhatsApp, SMS or email automatically | 2026-12-15 |
-| Photo editing or image recognition | Blueprint |
+| Sending messages to clients automatically (crew WhatsApp in 3.18 is the only automatic sending) | 2026-12-15, changed 2026-12-17 |
+| Photo editing, or judging photo content (reading documents dropped on the lens is in, 3.17) | Blueprint, changed 2026-12-17 |
 | Equipment tracking, staff salaries | 2026-12-15 |
 | Payment collection | Blueprint |
 | Uncontrolled two-way sync; phOS as master copy of studio data | 2026-12-15 |

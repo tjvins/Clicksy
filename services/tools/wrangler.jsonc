@@ -1,5 +1,5 @@
 {
-  // Secrets (GEMINI_API_KEY, GOOGLE_WEB_CLIENT_SECRET) are set by hand per environment with `wrangler secret put --env <env>`
+  // Secrets (GEMINI_API_KEY, GOOGLE_WEB_CLIENT_SECRET, WHATSAPP_STUDIOS) are set by hand per environment with `wrangler secret put --env <env>`
   // ratelimits and vars do not inherit, so each environment repeats them
   "name": "clicksy-tools",
   "main": "src/index.ts",
@@ -12,7 +12,8 @@
     { "name": "LIVE_TOKEN_RATE_LIMITER", "namespace_id": "1002", "simple": { "limit": 5, "period": 60 } },
       { "name": "TOOLS_RATE_LIMITER", "namespace_id": "1003", "simple": { "limit": 120, "period": 60 } },
     { "name": "OAUTH_RATE_LIMITER", "namespace_id": "1004", "simple": { "limit": 30, "period": 60 } },
-    { "name": "MCP_RATE_LIMITER", "namespace_id": "1005", "simple": { "limit": 120, "period": 60 } }
+    { "name": "MCP_RATE_LIMITER", "namespace_id": "1005", "simple": { "limit": 120, "period": 60 } },
+        { "name": "WHATSAPP_RATE_LIMITER", "namespace_id": "1006", "simple": { "limit": 10, "period": 60 } }
   ],
   "env": {
     "staging": {
@@ -24,7 +25,8 @@
         { "name": "LIVE_TOKEN_RATE_LIMITER", "namespace_id": "2002", "simple": { "limit": 5, "period": 60 } },
       { "name": "TOOLS_RATE_LIMITER", "namespace_id": "2003", "simple": { "limit": 120, "period": 60 } },
         { "name": "OAUTH_RATE_LIMITER", "namespace_id": "2004", "simple": { "limit": 30, "period": 60 } },
-        { "name": "MCP_RATE_LIMITER", "namespace_id": "2005", "simple": { "limit": 120, "period": 60 } }
+        { "name": "MCP_RATE_LIMITER", "namespace_id": "2005", "simple": { "limit": 120, "period": 60 } },
+        { "name": "WHATSAPP_RATE_LIMITER", "namespace_id": "2006", "simple": { "limit": 10, "period": 60 } }
       ]
     },
     "production": {
@@ -36,7 +38,8 @@
         { "name": "LIVE_TOKEN_RATE_LIMITER", "namespace_id": "3002", "simple": { "limit": 5, "period": 60 } },
       { "name": "TOOLS_RATE_LIMITER", "namespace_id": "3003", "simple": { "limit": 120, "period": 60 } },
         { "name": "OAUTH_RATE_LIMITER", "namespace_id": "3004", "simple": { "limit": 30, "period": 60 } },
-        { "name": "MCP_RATE_LIMITER", "namespace_id": "3005", "simple": { "limit": 120, "period": 60 } }
+        { "name": "MCP_RATE_LIMITER", "namespace_id": "3005", "simple": { "limit": 120, "period": 60 } },
+        { "name": "WHATSAPP_RATE_LIMITER", "namespace_id": "3006", "simple": { "limit": 10, "period": 60 } }
       ]
     }
   }

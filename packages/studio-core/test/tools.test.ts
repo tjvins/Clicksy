@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { BookingRecord, CrewRecord, EventRecord, MilestoneRecord, PaymentRecord, ProjectRecord } from "../src/rules/records";
 import { createStudioData, type StudioData } from "../src/tools/data";
-import { findTool, runTool, TOOLS } from "../src/tools/registry";
+import { findTool, MCP_TOOLS, runTool, TOOLS } from "../src/tools/registry";
 
 const TODAY = "2026-03-01";
 
@@ -67,9 +67,14 @@ function run(name: string, input: unknown = {}, data = studio()) {
 }
 
 describe("tool registry", () => {
-  it("lists all 21 read-only tools with unique names", () => {
-    expect(new Set(TOOLS.map((tool) => tool.name)).size).toBe(21);
-    expect(TOOLS).toHaveLength(21);
+  it("lists all 22 read-only tools with unique names", () => {
+    expect(new Set(TOOLS.map((tool) => tool.name)).size).toBe(22);
+    expect(TOOLS).toHaveLength(22);
+  });
+
+  it("keeps the crew WhatsApp message off MCP", () => {
+    expect(MCP_TOOLS.map((tool) => tool.name)).not.toContain("draftCrewMessage");
+    expect(MCP_TOOLS).toHaveLength(21);
   });
 
   it("rejects unknown input fields so an AI cannot smuggle a studio id", () => {

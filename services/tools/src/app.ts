@@ -15,6 +15,7 @@ import { pickerRoute } from "./picker-page";
 import { buildOAuthRoutes } from "./oauth";
 import { signOutRoute } from "./revocation";
 import { toolsRoute } from "./tools-route";
+import { whatsappRoute } from "./whatsapp-route";
 
 export const CORRELATION_HEADER = "X-Correlation-Id";
 
@@ -60,6 +61,8 @@ export function buildApp(getGoogleKey: JWTVerifyGetKey) {
   // Setup asks Gemini to recognise the sheets, so it shares the AI limit with /v1/ask
   app.use("/v1/mapping/*", limitPerStudio("ASK_RATE_LIMITER"));
   app.use("/v1/jarvis/session", limitPerStudio("TOOLS_RATE_LIMITER"));
+  app.use("/v1/whatsapp/send", limitPerStudio("WHATSAPP_RATE_LIMITER"));
+  app.use("/v1/whatsapp/*", limitPerStudio("TOOLS_RATE_LIMITER"));
   app.use("/v1/account/sign-out-everywhere", limitPerStudio("TOOLS_RATE_LIMITER"));
   app.use("/v1/account/ai-apps/*", limitPerStudio("TOOLS_RATE_LIMITER"));
   app.use("/v1/ask", requireGoogleAccess());
@@ -69,6 +72,7 @@ export function buildApp(getGoogleKey: JWTVerifyGetKey) {
   app.use("/v1/changes/*", requireGoogleAccess());
   app.use("/v1/mapping/*", requireGoogleAccess());
   app.use("/v1/jarvis/session", requireGoogleAccess());
+  app.use("/v1/whatsapp/*", requireGoogleAccess());
   app.route("/v1/ask", askRoute);
   app.route("/v1/live/token", liveRoute);
   app.route("/v1/tools", toolsRoute);
@@ -76,6 +80,7 @@ export function buildApp(getGoogleKey: JWTVerifyGetKey) {
   app.route("/v1/changes", changesRoute);
   app.route("/v1/mapping", mappingRoute);
   app.route("/v1/jarvis/session", jarvisRoute);
+  app.route("/v1/whatsapp", whatsappRoute);
   app.route("/v1/account/sign-out-everywhere", signOutRoute);
   app.route("/v1/account/ai-apps", aiAppsRoute);
 

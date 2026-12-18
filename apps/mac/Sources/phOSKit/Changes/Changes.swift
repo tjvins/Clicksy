@@ -33,7 +33,7 @@ public struct Proposal: Decodable, Sendable, Equatable {
         }
     }
 
-    private static let words = ["Event": "shoot", "CrewAssignment": "crew assignment", "Enquiry": "enquiry"]
+    private static let words = ["Event": "shoot", "TeamMember": "team member", "CrewAssignment": "crew assignment", "Enquiry": "enquiry"]
 }
 
 /// A proposal with the tool call that made it: `/v1/changes/apply` plans it again from the same tool and arguments.
@@ -168,7 +168,7 @@ func sheetLink(_ text: String) -> URL? {
 /// Names of the Worker's change tools (studio-core `CHANGE_TOOLS`); a Live call to one goes to `/v1/changes/propose`
 public enum ChangeTools {
     public static let names: Set<String> = [
-        "addBooking", "addPayment", "addClient", "addEnquiry", "addEvent", "addCrewAssignment", "addTask",
+        "addBooking", "addPayment", "addClient", "addEnquiry", "addEvent", "addTeamMember", "addCrewAssignment", "addTask",
         "updateRecord", "updateStage", "cancelRecord", "addRow", "updateRow",
     ]
 }

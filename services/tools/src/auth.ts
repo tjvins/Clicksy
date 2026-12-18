@@ -66,7 +66,7 @@ function isTokenProblem(err: unknown): err is errors.JOSEError {
   return TOKEN_PROBLEMS.some((problem) => err instanceof problem);
 }
 
-export function limitPerStudio(limiter: "ASK_RATE_LIMITER" | "LIVE_TOKEN_RATE_LIMITER" | "TOOLS_RATE_LIMITER") {
+export function limitPerStudio(limiter: "ASK_RATE_LIMITER" | "LIVE_TOKEN_RATE_LIMITER" | "TOOLS_RATE_LIMITER" | "WHATSAPP_RATE_LIMITER") {
   return createMiddleware<AppEnv>(async (c, next) => {
     const { success } = await c.env[limiter].limit({ key: c.get("studioId") });
     if (!success) {

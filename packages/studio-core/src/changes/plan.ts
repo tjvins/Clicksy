@@ -68,6 +68,7 @@ const ENTITY_WORDS: Record<EntityName, string> = {
   Client: "client",
   Booking: "booking",
   Event: "shoot",
+  TeamMember: "team member",
   CrewAssignment: "crew assignment",
   Payment: "payment",
   PaymentMilestone: "payment milestone",

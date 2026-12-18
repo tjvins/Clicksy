@@ -12,7 +12,7 @@ final class TalkPanelController: NSObject, NSWindowDelegate {
     private let placement: () -> (corner: WidgetCorner, screen: NSRect)?
     var onClose: (() -> Void)?
 
-    init(talk: TalkModel, app: AppModel, voice: VoiceController, openSettings: @escaping () -> Void,
+    init(talk: TalkModel, app: AppModel, voice: VoiceController, whatsapp: WhatsAppCenter, openSettings: @escaping () -> Void,
          placement: @escaping () -> (corner: WidgetCorner, screen: NSRect)?) {
         self.placement = placement
         panel = KeyablePanel(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: Self.height),
@@ -28,7 +28,7 @@ final class TalkPanelController: NSObject, NSWindowDelegate {
         panel.isReleasedWhenClosed = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.delegate = self
-        panel.contentView = NSHostingView(rootView: TalkView(talk: talk, app: app, voice: voice, close: { [weak self] in self?.close() }, openSettingsAction: openSettings))
+        panel.contentView = NSHostingView(rootView: TalkView(talk: talk, app: app, voice: voice, close: { [weak self] in self?.close() }, openSettingsAction: openSettings).environment(whatsapp))
     }
 
     var isVisible: Bool { panel.isVisible }

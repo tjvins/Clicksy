@@ -15,8 +15,17 @@ public struct CardDisplay: Sendable, Equatable {
     /// Names to choose between when the result is ambiguous; each becomes a button
     public let choices: [String]
     public let draft: String?
+    /// A crew WhatsApp message the owner can send with one tap (PRD 3.18)
+    public var crewMessage: CrewMessageDraft? = nil
     public let sourceTabs: [String]
     public let needsRemap: Bool
+}
+
+public struct CrewMessageDraft: Sendable, Equatable {
+    public let name: String
+    /// Digits only, country code first
+    public let number: String
+    public let text: String
 }
 
 public enum CardPresenter {
@@ -36,10 +45,17 @@ public enum CardPresenter {
             figures: kind == "ok" || kind == "found" ? figures : [],
             items: kind == "ambiguous" ? [] : items,
             moreCount: kind == "ambiguous" ? 0 : max(0, list.count - maxItems),
-            choices: kind == "ambiguous" ? (result["matches"]?.array ?? []).compactMap(choiceLabel) : [],
+            choices: kind == "ambiguous" ? (result["matches"]?.array ?? []).compactMap { $0.string ?? choiceLabel($0) } : [],
             draft: kind == "draft" ? result["text"]?.string : nil,
+            crewMessage: kind == "crew_message" ? crewMessage(result) : nil,
             sourceTabs: tabs,
             needsRemap: kind == "needs_remap")
+    }
+
+    static func crewMessage(_ result: JSONValue) -> CrewMessageDraft? {
+        guard let name = result["recipient"]?["name"]?.string, let number = result["recipient"]?["number"]?.string,
+              let text = result["text"]?.string else { return nil }
+        return CrewMessageDraft(name: name, number: number, text: text)
     }
 
     /// An answer whose lists are all empty says so in words, so the card is never a bare title
@@ -65,6 +81,9 @@ public enum CardPresenter {
             let changed = tabsNeedingRemap(in: result)
             return "The columns in \(changed.isEmpty ? "a sheet" : changed.joined(separator: ", ")) changed. Review mapping"
         case "nothing_to_send": return result["reason"]?.string ?? "Nothing to send"
+        case "no_phone": return "\(result["name"]?.string ?? "This person") has no phone number on your team list. Tell me the number and I'll add it"
+        case "not_on_team": return "\(result["query"]?.string ?? "That person") isn't on your team list. Add them with their phone number first"
+        case "no_shoot": return "No upcoming shoot found for \(result["clientName"]?.string ?? result["crewName"]?.string ?? "them")"
         default: return nil
         }
     }
@@ -76,7 +95,7 @@ public enum CardPresenter {
             "searchClient": "Client search", "getClientDetails": "Client", "getPendingPayments": "Pending payments",
             "getOverduePayments": "Overdue payments", "getMilestonesDue": "Payments due", "getMonthlyCollections": "Collections",
             "getDeliveryPipeline": "Delivery pipeline", "getPendingDeliveries": "Pending deliveries", "getEnquiries": "Enquiries",
-            "getQuoteFollowups": "Quote follow-ups", "getDailyBriefing": "Briefing", "draftMessage": "Message draft",
+            "getQuoteFollowups": "Quote follow-ups", "getDailyBriefing": "Briefing", "draftMessage": "Message draft", "draftCrewMessage": "WhatsApp to crew",
             "getDataQualityReport": "Data quality",
         ]
         return titles[tool] ?? tool

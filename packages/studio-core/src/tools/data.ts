@@ -6,6 +6,7 @@ import type { RawTab } from "../sheet-map";
 import { viewRecords, type BookingRecord, type CrewRecord, type EnquiryRecord, type EventRecord, type MilestoneRecord, type PaymentRecord, type ProjectRecord } from "../rules/records";
 
 export type ClientRecord = { name: string; phone: string | null; email: string | null; externalRef: string | null };
+export type TeamMemberRecord = { name: string; phone: string | null; role: string | null };
 export type TaskRecord = { title: string; dueDate: string | null; status: "open" | "done" | null; clientName: string | null };
 
 /** `name` is the owner-facing label from `tabLabel` */
@@ -18,6 +19,7 @@ export type StudioData = {
   bookings: BookingRecord[];
   events: EventRecord[];
   crew: CrewRecord[];
+  team: TeamMemberRecord[];
   payments: PaymentRecord[];
   milestones: MilestoneRecord[];
   projects: ProjectRecord[];
@@ -34,6 +36,7 @@ const COLLECTION_OF = {
   Client: "clients",
   Booking: "bookings",
   Event: "events",
+  TeamMember: "team",
   CrewAssignment: "crew",
   Payment: "payments",
   PaymentMilestone: "milestones",
@@ -48,7 +51,7 @@ export function hasSchedule(data: StudioData): boolean {
 }
 
 export function createStudioData(): StudioData {
-  return { clients: [], bookings: [], events: [], crew: [], payments: [], milestones: [], projects: [], enquiries: [], tasks: [], sources: [], quality: [], remap: [], tabs: [] };
+  return { clients: [], bookings: [], events: [], crew: [], team: [], payments: [], milestones: [], projects: [], enquiries: [], tasks: [], sources: [], quality: [], remap: [], tabs: [] };
 }
 
 /** Adds one normalised tab's records to the matching collection and its data-quality issues to the report */

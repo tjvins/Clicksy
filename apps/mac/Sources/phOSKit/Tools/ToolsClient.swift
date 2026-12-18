@@ -111,6 +111,48 @@ public struct ToolsClient: Sendable {
         let _: Reply = try await send("DELETE", "v1/account/ai-apps/\(kind.rawValue)", body: nil as String?)
     }
 
+    /// WhatsApp for crew (PRD 3.18): each studio reaches only its own gateway session, chosen by the service
+    public func whatsappStatus() async throws -> WhatsAppStatus {
+        try await send("GET", "v1/whatsapp/status", body: nil as String?)
+    }
+
+    public func whatsappStartLinking() async throws {
+        struct Reply: Decodable { let started: Bool }
+        let _: Reply = try await post("v1/whatsapp/link", body: [String: String]())
+    }
+
+    /// A PNG data URL, or nil while the QR is not ready yet
+    public func whatsappQR() async throws -> String? {
+        struct Reply: Decodable { let qr: String? }
+        let reply: Reply = try await send("GET", "v1/whatsapp/qr", body: nil as String?)
+        return reply.qr
+    }
+
+    public func whatsappUnlink() async throws {
+        struct Reply: Decodable { let unlinked: Bool }
+        let _: Reply = try await post("v1/whatsapp/unlink", body: [String: String]())
+    }
+
+    /// `number` is digits only, country code first
+    public func sendWhatsApp(number: String, text: String) async throws {
+        struct Reply: Decodable { let sent: Bool }
+        struct Body: Encodable { let number: String; let text: String }
+        let reply: Reply = try await post("v1/whatsapp/send", body: Body(number: number, text: text))
+        guard reply.sent else { throw ToolsError.malformedResponse("whatsapp send not confirmed") }
+    }
+
+    /// `complete` is false when the window held more messages than one read covers; read again from the same `since`
+    public func whatsappReplies(since: Date, numbers: [String]) async throws -> (replies: [CrewReply], complete: Bool) {
+        struct Reply: Decodable { let replies: [CrewReply]; let complete: Bool }
+        struct Body: Encodable { let since: Int64; let numbers: [String] }
+        let reply: Reply = try await post("v1/whatsapp/replies", body: Body(since: Int64(since.timeIntervalSince1970 * 1000), numbers: numbers))
+        return (reply.replies, reply.complete)
+    }
+
+    public func whatsappToday() async throws -> EventDayPlan {
+        try await send("GET", "v1/whatsapp/today", body: nil as String?)
+    }
+
     private func post<Body: Encodable, Reply: Decodable>(_ path: String, body: Body, headers: [String: String] = [:], timeout: TimeInterval = 30) async throws -> Reply {
         try await send("POST", path, body: body, headers: headers, timeout: timeout)
     }

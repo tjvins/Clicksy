@@ -4,6 +4,7 @@ import SwiftUI
 
 struct IntegrationsTab: View {
     @Bindable var model: AppModel
+    @Bindable var whatsapp: WhatsAppCenter
     @State private var review: [TabReview]?
     @State private var isRecognised = true
     @State private var reviewVersion = 0
@@ -21,6 +22,7 @@ struct IntegrationsTab: View {
                 VStack(alignment: .leading, spacing: 14) {
                     driveCard
                     if model.isConnected {
+                        WhatsAppCard(whatsapp: whatsapp)
                         AIAppsCard(model: model)
                     }
                 }

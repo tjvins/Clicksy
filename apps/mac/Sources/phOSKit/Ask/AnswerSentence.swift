@@ -9,6 +9,7 @@ public enum AnswerSentence {
         if QueryCards.isGeneral(card.tool) { return QueryCards.sentence(card) }
         let display = CardPresenter.present(card)
         if let draft = display.draft { return draft }
+        if let message = display.crewMessage { return "Here is the WhatsApp message for \(message.name). Tap Send to send it." }
         let result = card.result
         let kind = result["kind"]?.string ?? "ok"
         if kind == "ok", let isFree = result["isFree"]?.bool { return availabilitySentence(result, isFree: isFree) }

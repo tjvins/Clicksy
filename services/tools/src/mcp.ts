@@ -1,4 +1,4 @@
-import { describeIssues, fenceSheetData, findTool, presentForModel, TOOL_DECLARATIONS, TOOLS } from "@phos/studio-core";
+import { describeIssues, fenceSheetData, MCP_TOOL_DECLARATIONS, MCP_TOOLS, presentForModel } from "@phos/studio-core";
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
@@ -43,7 +43,7 @@ function buildServer(props: GrantProps, ctx: ExecutionContext, correlationId: st
 
   // Only the read-only registry exists; write tools are never listed over MCP
   server.setRequestHandler(ListToolsRequestSchema, () => ({
-    tools: TOOL_DECLARATIONS.map(({ name, description, parametersJsonSchema }) => ({
+    tools: MCP_TOOL_DECLARATIONS.map(({ name, description, parametersJsonSchema }) => ({
       name,
       description,
       inputSchema: { type: "object" as const, ...(parametersJsonSchema as Record<string, unknown>) },
@@ -52,10 +52,10 @@ function buildServer(props: GrantProps, ctx: ExecutionContext, correlationId: st
   }));
 
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
-    const tool = findTool(request.params.name);
+    const tool = MCP_TOOLS.find((item) => item.name === request.params.name);
     if (!tool) {
       log("(unknown tool)", null, new AppError(404, "TOOL_NOT_FOUND", "No such tool"));
-      return textResult(`No such tool. Use one of: ${TOOLS.map((item) => item.name).join(", ")}`, true);
+      return textResult(`No such tool. Use one of: ${MCP_TOOLS.map((item) => item.name).join(", ")}`, true);
     }
     const input = tool.input.safeParse(request.params.arguments ?? {});
     if (!input.success) {

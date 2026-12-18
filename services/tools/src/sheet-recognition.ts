@@ -15,6 +15,7 @@ const ENTITY_MEANINGS: Record<EntityName, string> = {
   Client: "client or customer master list (one row per person)",
   Booking: "booked jobs or orders (one row per booking: client, event date, package or total amount, advance, balance, booking status, often who shoots it)",
   Event: "a schedule of individual shoots or functions (one row per shoot date, often several per booking, sometimes with who shoots it)",
+  TeamMember: "the studio's team or staff list (one row per person: name, phone, role), not tied to a shoot date",
   CrewAssignment: "crew or staff assignments per shoot date (who works which shoot)",
   Payment: "money received from clients (one row per payment received)",
   PaymentMilestone: "planned instalments with due dates (advance, second instalment, final payment)",

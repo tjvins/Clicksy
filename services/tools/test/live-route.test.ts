@@ -68,12 +68,12 @@ describe("POST /v1/live/token", () => {
     expect(setup.systemInstruction.parts[0]?.text).toContain("Never say a change is saved");
   });
 
-  it("locks the phOS prompt, the 21 tools, the change tools and both transcriptions into the token", async () => {
+  it("locks the phOS prompt, the 22 tools, the change tools and both transcriptions into the token", async () => {
     const { body } = await post("/v1/live/token", await signedIn());
     const setup = (google.geminiRequests[0] as unknown as TokenRequest).bidiGenerateContentSetup;
     expect(setup.setup).toBeUndefined();
     expect(setup.model).toBe(`models/${LIVE_MODEL}`);
-    expect(setup.tools[0]?.functionDeclarations).toHaveLength(21 + CHANGE_TOOLS.length);
+    expect(setup.tools[0]?.functionDeclarations).toHaveLength(22 + CHANGE_TOOLS.length);
     expect(setup.inputAudioTranscription).toEqual({});
     expect(setup.outputAudioTranscription).toEqual({});
     const system = setup.systemInstruction.parts[0]?.text ?? "";

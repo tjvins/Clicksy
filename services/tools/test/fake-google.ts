@@ -69,6 +69,7 @@ export const TOOL_INPUTS: Record<string, Record<string, unknown>> = {
   getClientDetails: { query: "Meera" },
   getBookingDetails: { bookingRef: "BK-1" },
   draftMessage: { purpose: "payment_reminder", clientName: "Meera Iyer" },
+  draftCrewMessage: { crewName: "Ravi", clientName: "Rahul Verma" },
   queryRows: { tab: "Payments", groupBy: "Status" },
 };
 

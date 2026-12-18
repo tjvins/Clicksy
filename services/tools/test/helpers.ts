@@ -48,6 +48,7 @@ export function buildEnv(overrides: Partial<Env> = {}): Env {
     ASK_RATE_LIMITER: allowAll(),
     LIVE_TOKEN_RATE_LIMITER: allowAll(),
     TOOLS_RATE_LIMITER: allowAll(),
+    WHATSAPP_RATE_LIMITER: allowAll(),
     OAUTH_KV: createMemoryKV(),
     // Requests sent straight to the app skip the provider, so its helpers are stood in for: no AI app grants
     OAUTH_PROVIDER: { listUserGrants: async () => ({ items: [] }), revokeGrant: async () => undefined } as unknown as OAuthHelpers,

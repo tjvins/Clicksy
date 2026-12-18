@@ -1,4 +1,4 @@
-import { CHANGE_TOOLS, TOOLS } from "@phos/studio-core";
+import { CHANGE_TOOLS, MCP_TOOLS } from "@phos/studio-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { presentForModel } from "@phos/studio-core";
 import { ACCESS_TOKEN_HEADER } from "../src/auth";
@@ -159,11 +159,11 @@ describe("MCP connector", () => {
     expect(stored).not.toContain("112233445566778899000");
   });
 
-  it("lists the 21 read-only tools and no write tool", async () => {
+  it("lists the 21 read-only tools and no write or Mac-only tool", async () => {
     const { access_token: token } = await connect();
     const { result } = await rpc(token, "tools/list");
     const tools = (result?.tools ?? []) as { name: string; annotations: { readOnlyHint: boolean } }[];
-    expect(tools.map((tool) => tool.name).sort()).toEqual(TOOLS.map((tool) => tool.name).sort());
+    expect(tools.map((tool) => tool.name).sort()).toEqual(MCP_TOOLS.map((tool) => tool.name).sort());
     expect(tools.every((tool) => tool.annotations.readOnlyHint)).toBe(true);
     expect(tools.some((tool) => /^(record|update|create|delete|mark)/i.test(tool.name))).toBe(false);
   });
@@ -176,6 +176,17 @@ describe("MCP connector", () => {
     expect(result?.isError).toBe(true);
     expect(String((result?.content as { text: string }[])[0]?.text)).toMatch(/^No such tool/);
     expect(google.writes).toEqual([]);
+  });
+
+  it("lists no WhatsApp sending and refuses it called by name", async () => {
+    const { access_token: token } = await connect();
+    const listed = ((await rpc(token, "tools/list")).result?.tools ?? []) as { name: string }[];
+    expect(listed.some((tool) => /whatsapp/i.test(tool.name))).toBe(false);
+    const { result } = await rpc(token, "tools/call", { name: "sendWhatsAppText", arguments: { number: "919876543210", text: "Hi" } });
+    expect(result?.isError).toBe(true);
+    expect(String((result?.content as { text: string }[])[0]?.text)).toMatch(/^No such tool/);
+    const direct = await send("/v1/whatsapp/send", { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ number: "919876543210", text: "Hi" }) });
+    expect(direct.status).toBe(401);
   });
 
   it("tells the AI app how to use the figures when it connects", async () => {

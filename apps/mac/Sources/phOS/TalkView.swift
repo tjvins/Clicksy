@@ -243,6 +243,9 @@ struct AnswerCardView: View {
                     }
                     .controlSize(.small)
                 }
+                if let message = display.crewMessage {
+                    CrewMessageView(draft: message)
+                }
                 if display.needsRemap {
                     Button("Review mapping", action: reviewMapping).controlSize(.small)
                 }

@@ -56,6 +56,12 @@ export const ENTITY_FIELDS = {
     venue: text(false, "venue", "location", "place", "hall"),
     ...crewColumns(),
   },
+  // The studio's team list: who they are and the number phOS messages on WhatsApp (PRD 3.18)
+  TeamMember: {
+    name: text(true, "name", "team member", "crew", "crew name", "staff", "staff name", "member", "photographer"),
+    phone: phone(),
+    role: text(false, "role", "work", "duty", "position", "designation", "skill"),
+  },
   CrewAssignment: {
     eventDate: date(true, "date", "event date", "shoot date"),
     clientName: clientName(false),

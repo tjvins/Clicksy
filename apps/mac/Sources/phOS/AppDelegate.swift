@@ -7,7 +7,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let lock = AppLock()
     private lazy var talk = TalkModel(app: model, authorizeChange: { [lock] in await lock.authorizeChange() })
     private var statusMenu: StatusMenu?
-    private lazy var settingsWindow = SettingsWindowController(model: model, voice: voice, routine: routine.settings, lock: lock, talk: talk)
+    private lazy var settingsWindow = SettingsWindowController(model: model, voice: voice, routine: routine.settings, lock: lock, talk: talk, whatsapp: whatsapp)
     private lazy var routine = DailyRoutine(app: model, talk: talk, openPanel: { [weak self] speak in self?.showBriefing(speak: speak) },
                                               markWaiting: { [weak self] in
                                                   guard let self, !talkPanel.isVisible else { return }
@@ -18,10 +18,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         .jarvis: HybridVoiceProvider(modeName: "Full Jarvis"),
         .live: GeminiLiveVoiceProvider(tools: { [model] in model.tools }, isAudioWanted: { VoiceController.isSpokenRepliesOn }),
     ], talk: talk)
-    private lazy var talkPanel = TalkPanelController(talk: talk, app: model, voice: voice, openSettings: { [weak self] in self?.showSettings() },
+    private lazy var talkPanel = TalkPanelController(talk: talk, app: model, voice: voice, whatsapp: whatsapp, openSettings: { [weak self] in self?.showSettings() },
                                                      placement: { [weak self] in self?.widget.placement })
     private lazy var widget = FloatingWidget(talk: talk, voice: voice, onClick: { [weak self] in self?.talkByVoice() },
                                              onHide: { WidgetPreference.isShown = false })
+    private lazy var whatsapp = WhatsAppCenter(tools: { [model] in model.tools }, isConnected: { [model] in model.isConnected })
     private var hotKey: HotKey?
     private var widgetObserver: NSObjectProtocol?
 
@@ -42,13 +43,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.voice.endSession()
             self?.talk.clearAll()
             self?.routine.reset()
+            self?.whatsapp.reset()
         }
+        model.beforeDisconnect = { [weak self] in await self?.whatsapp.unlinkBeforeDisconnect() }
         model.onSync = { [weak self] in
             guard let self, let briefing = await talk.refreshBriefing() else { return }
             await routine.checkReminders(briefing: briefing)
         }
         Task { await model.syncAfterLaunch() }
         routine.start()
+        whatsapp.start()
         lock.onLock = { [weak self] in
             guard let self else { return }
             voice.endSession()

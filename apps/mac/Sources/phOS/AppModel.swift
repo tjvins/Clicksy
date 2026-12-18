@@ -124,10 +124,13 @@ final class AppModel {
         guard let account else { return }
         // Rows for answers already given are sent while the sign-in still works; the copy and queue go next
         await flushActivity()
+        // The studio WhatsApp number is unlinked while the sign-in still works, so no session outlives the studio's access
+        let whatsappWarning = await beforeDisconnect?()
         do {
             try await account.disconnect()
             resetAfterDisconnect()
             await wipeLocalCopy()
+            if let whatsappWarning { connection = .failed(whatsappWarning) }
         } catch let error as DisconnectError {
             resetAfterDisconnect()
             await wipeLocalCopy()
@@ -165,6 +168,8 @@ final class AppModel {
 
     /// Clears what other features hold for this account (cache, transcript, reminders)
     var onDisconnect: (() -> Void)?
+    /// Runs before the sign-in is removed; returns a warning for the owner when something could not be undone
+    @ObservationIgnored var beforeDisconnect: (() async -> String?)?
 
     /// For the Picker page only; Drive reads go through the Tools service
     func accessToken() async -> String? {

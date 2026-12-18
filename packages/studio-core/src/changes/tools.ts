@@ -86,6 +86,7 @@ const ADD_WORDS: Partial<Record<EntityName, { name: string; what: string }>> = {
   Client: { name: "addClient", what: "Propose a new client" },
   Enquiry: { name: "addEnquiry", what: "Propose a new enquiry or lead" },
   Event: { name: "addEvent", what: "Propose a new shoot or function" },
+  TeamMember: { name: "addTeamMember", what: "Propose adding a person to the studio team list, with their phone number" },
   CrewAssignment: { name: "addCrewAssignment", what: "Propose assigning a crew member to a shoot" },
   Task: { name: "addTask", what: "Propose a new task or to-do" },
 };
