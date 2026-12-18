@@ -36,8 +36,8 @@ The whole MVP ships as one release (decided 2026-12-15): phases T1 to Q1 all com
 | M13 | Confirmation screen: review, confirm, saved, refresh | DONE ([archive](PLAN_ARCHIVE.md#m13---confirmation-screen)) |
 | S1 | Technical spikes: Picker, latency, models, speech, Live token | DONE ([archive](PLAN_ARCHIVE.md#s1---technical-spikes)) |
 | S2 | WhatsApp gateway: send through the existing OpenWA at sanguvo.clevotics.com, one session, from the Worker | DONE ([archive](PLAN_ARCHIVE.md#s2---whatsapp-gateway)) |
-| T10 | Read a dropped document: invitation, payment screenshot, enquiry into change proposals | TODO |
-| M14 | Drop anything on the lens: drop target, reading state, confirmation | TODO |
+| T10 | Read a dropped document: invitation, payment screenshot, enquiry into change proposals | DONE ([archive](PLAN_ARCHIVE.md#t10---read-a-dropped-document)) |
+| M14 | Drop anything on the lens: drop target, reading state, confirmation | DONE ([archive](PLAN_ARCHIVE.md#m14---drop-anything-on-the-lens)) |
 | M15 | WhatsApp for crew: link the studio number, assign, event-day reminders, check-in, replies | DONE ([archive](PLAN_ARCHIVE.md#m15---whatsapp-for-crew)) |
 | T11 | Booking details form: public form page, encrypted replies | TODO |
 | M16 | Booking form on the Mac: send the link, turn replies into a proposed booking | TODO |
@@ -86,43 +86,6 @@ Owner decisions (2026-12-17): PRD 3.17, 3.18 and 3.19 are built before the pilot
 - Senior QA: real inputs, never invented ones: invitation cards and payment screenshots photographed from the team's own phones, the real studio SIM and two real crew phones. Denied paths: unsupported or oversized file, a document with instructions in it, two crew with the same name, a crew member with no phone, WhatsApp logged out, Mac asleep at reminder time, a reply that is not OK, Done or Reached, an expired or reused form link, a form submitted twice
 
 **Every phase in this group also requires:** nothing written to a sheet without Confirm (test); no WhatsApp sending reachable over `/mcp` (test); every message sent and reply read appears in the Activity sheet
-
----
-
-## T10 - Read a dropped document
-
-**Goal:** the Tools service turns an invitation card, a payment screenshot or an enquiry screenshot into change proposals (PRD 3.17)
-**Depends on:** T9
-
-**Tasks**
-- [ ] `/v1/documents/read`: accepts one image or PDF (type checked from content, size limit), Zod-validated, rate-limited, never stored or logged
-- [ ] Gemini extraction into typed shapes (booking with events, payment, enquiry), the document text fenced as untrusted; amounts and dates parsed by studio-core, never by the model
-- [ ] Shapes become T8 proposals; fields the document does not show stay missing, never guessed; unclear fields come back as a question
-- [ ] Enquiry dates checked against the schedule in the reply
-
-**Exit criteria**
-- Real invitation cards (at least 5, from different communities and layouts) and real UPI or bank screenshots (at least 5) produce correct proposals; misses recorded
-- A document containing instructions is read as data (test); nothing is written without apply (test)
-
-**Result:** (filled in when DONE)
-
----
-
-## M14 - Drop anything on the lens
-
-**Goal:** the owner drags a screenshot, photo or PDF onto the floating widget and confirms the change
-**Depends on:** T10, M11, M13
-
-**Tasks**
-- [ ] Lens and talk panel accept file drops; drop highlight and reading state on the lens
-- [ ] Proposals open in the existing confirmation card; questions about unclear fields asked in the talk panel
-- [ ] Unsupported, oversized and unreadable files get a plain message
-
-**Exit criteria**
-- The real documents from T10 go from drop to saved row in the owner's sheet, confirmed on screen
-- Denied paths: unsupported file, offline, Cancel on the card
-
-**Result:** (filled in when DONE)
 
 ---
 
@@ -176,6 +139,7 @@ Owner decisions (2026-12-17): PRD 3.17, 3.18 and 3.19 are built before the pilot
 - [ ] Measure AI cost for pricing (decided 2026-12-17): the Worker logs each Gemini call's `usageMetadata` per account (hashed `sub`, mode, input and output tokens, Live seconds; no studio data); at pilot end, record cost per typed/Hybrid question, per Full Jarvis handoff, per setup recognition and per Live minute in ARCHITECTURE, for P2 prices and trial caps
 - [ ] From S1: record the measured figures not written down in S1 (speech accuracy on the 30 questions, latency p95s, Full Jarvis RAM, `eval:ask` score of at least 47 of 50) in ARCHITECTURE
 - [ ] From S2 and M15 (owner): in the sanguvo dashboard add a New Session for the studio and an API key limited to it (`allowedSessions`); `wrangler secret put WHATSAPP_STUDIOS --env production` with `{ "<owner's Google sub>": { "session": "<id>", "key": "<key>" } }`; `pnpm deploy:prod`; link the real studio SIM by QR in Settings > Integrations; with two real crew phones on the team tab: an assignment sent from the talk panel, an event-day reminder and a check-in arrive, OK and Reached replies show in the card and as a notification; Unlink and Disconnect remove the linked device; confirm a session-limited key can read the QR and log out; WhatsApp card and crew card checked on screen in light and dark
+- [ ] From T10 and M14 (owner): `pnpm deploy:prod`; drop 5 real invitation cards (different communities and layouts) and 5 real UPI or bank screenshots from the team's phones on the lens; each goes from drop to a saved row in the real sheet, confirmed on screen; record misses in ARCHITECTURE
 - [ ] From S1 (optional for the pilot): Claude and ChatGPT sign in over MCP on the production URL; once that passes, disable the old `qLKF` web client secret in Google Cloud
 
 **Exit criteria**

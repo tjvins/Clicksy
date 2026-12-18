@@ -78,7 +78,7 @@ final class FloatingWidget {
     private var isScreenAsleep = false
     private var pointerMonitors: [Any] = []
 
-    init(talk: TalkModel, voice: VoiceController, onClick: @escaping () -> Void, onHide: @escaping () -> Void) {
+    init(talk: TalkModel, voice: VoiceController, onClick: @escaping () -> Void, onHide: @escaping () -> Void, onDrop: @escaping ([URL]) -> Void) {
         panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: Self.size, height: Self.size),
                         styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         panel.isOpaque = false
@@ -90,7 +90,7 @@ final class FloatingWidget {
         let drag = WidgetDrag(began: { [weak self] in self?.beginDrag() }, moved: { [weak self] in self?.moveDrag() },
                               ended: { [weak self] in self?.endDrag() })
         panel.contentView = NSHostingView(rootView: WidgetView(talk: talk, voice: voice, stage: stage, drag: drag,
-                                                               onClick: onClick, onHide: onHide))
+                                                               onClick: onClick, onHide: onHide, onDrop: onDrop))
         observeVisibility()
     }
 
@@ -297,7 +297,10 @@ private struct WidgetView: View {
     let drag: WidgetDrag
     let onClick: () -> Void
     let onHide: () -> Void
+    let onDrop: ([URL]) -> Void
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// A file is being dragged over the lens (M14)
+    @State private var isDropTargeted = false
 
     @State private var irisOpening: CGFloat = 1
     @State private var pressScale: CGFloat = 1
@@ -325,9 +328,10 @@ private struct WidgetView: View {
     private enum Look { case idle, listening, thinking, speaking, error }
 
     private var look: Look {
-        switch talk.status {
+        if talk.isReadingDocument { return .thinking }
+        return switch talk.status {
         case .listening: .listening
-        case .thinking: .thinking
+        case .thinking, .reading: .thinking
         case .speaking: .speaking
         case .failed: .error
         case .idle: voice.isListening ? .listening : voice.isSpeaking ? .speaking : .idle
@@ -352,7 +356,17 @@ private struct WidgetView: View {
                     .offset(y: Self.dotDrop)
             }
         }
-        .scaleEffect(pressScale * (isHovered && !reduceMotion ? 1.05 : 1))
+        .overlay {
+            // The drop highlight: a full accent ring round the lens, so the owner sees the file will land
+            if isDropTargeted {
+                Circle().strokeBorder(Theme.accent, lineWidth: 3)
+                    .shadow(color: Theme.accent, radius: 8)
+                    .frame(width: Self.ringDiameter + 10, height: Self.ringDiameter + 10)
+                    .offset(y: Self.lensDrop)
+                    .allowsHitTesting(false)
+            }
+        }
+        .scaleEffect(pressScale * ((isHovered || isDropTargeted) && !reduceMotion ? 1.05 : 1))
         .modifier(ShakeEffect(progress: shake))
         .rotation3DEffect(.degrees(reduceMotion ? 0 : stage.tilt), axis: (x: 0, y: 1, z: 0.3))
         .animation(.easeOut(duration: 0.15), value: stage.tilt)
@@ -372,7 +386,13 @@ private struct WidgetView: View {
             drag.ended()
         }
         .onHover { isHovered = $0 }
-        .help("Talk to phOS")
+        .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
+            let deliver = onDrop
+            loadFileURLs(providers) { deliver($0) }
+            return true
+        }
+        .animation(.easeOut(duration: 0.15), value: isDropTargeted)
+        .help("Talk to phOS, or drop an invitation, payment screenshot or PDF here")
         .contextMenu {
             Button("Talk", action: click)
             Button("Hide widget", action: onHide)
@@ -505,7 +525,7 @@ private struct WidgetView: View {
         switch look {
         case .idle: talk.hasSomethingWaiting ? "something waiting" : "idle"
         case .listening: "listening"
-        case .thinking: "thinking"
+        case .thinking: talk.isReadingDocument ? "reading a document" : "thinking"
         case .speaking: "speaking"
         case .error: "needs attention"
         }
@@ -558,5 +578,37 @@ private struct WidgetView: View {
         guard new == .error, old != .error, isAnimating else { return }
         // Each whole step is one shake that ends at rest, so counting up repeats it every time
         withAnimation(.linear(duration: 0.4)) { shake += 1 }
+    }
+}
+
+/// The file URLs of a drop, delivered on the main actor once every provider has answered; a provider that is not a
+/// file is left out, so a dropped text snippet becomes an empty list and is refused
+@MainActor
+func loadFileURLs(_ providers: [NSItemProvider], then deliver: @escaping @MainActor ([URL]) -> Void) {
+    let files = providers.filter { $0.canLoadObject(ofClass: URL.self) }
+    guard !files.isEmpty else { return deliver([]) }
+    let collector = DroppedURLs(expected: files.count, deliver: deliver)
+    for provider in files {
+        _ = provider.loadObject(ofClass: URL.self) { url, _ in
+            Task { @MainActor in collector.add(url) }
+        }
+    }
+}
+
+@MainActor
+private final class DroppedURLs {
+    private var remaining: Int
+    private var urls: [URL] = []
+    private let deliver: @MainActor ([URL]) -> Void
+
+    init(expected: Int, deliver: @escaping @MainActor ([URL]) -> Void) {
+        remaining = expected
+        self.deliver = deliver
+    }
+
+    func add(_ url: URL?) {
+        if let url, url.isFileURL { urls.append(url) }
+        remaining -= 1
+        if remaining == 0 { deliver(urls) }
     }
 }

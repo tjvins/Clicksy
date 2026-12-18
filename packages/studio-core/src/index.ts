@@ -27,3 +27,4 @@ export { planCancel, planCancelRow, planCreate, planCreateRow, planUpdate, planU
 export { CHANGE_TOOL_DECLARATIONS, CHANGE_TOOLS, findChangeTool, planChange, type ChangeTabPlace, type ChangeTabRead, type ChangeTool, type PlannedChange, type ReadChangeTab } from "./changes/tools";
 export { describeChange, findNewRow, findUnconfirmedCells, isSameChange, proposalSchema } from "./changes/apply";
 export { CREW_REPLY_WORDS, findTeamMember, parseCrewReply, planEventDayMessages, whatsappNumber, type CrewMessage, type CrewReplyWord, type EventDayMessage, type TeamLookup } from "./tools/crew-messages";
+export { buildDocumentInstruction, describeDateCheck, detectDocumentType, DOCUMENT_READING_JSON_SCHEMA, documentReadingSchema, planDocumentChanges, readPrintedDate, readPrintedTime, type DocumentChange, type DocumentPlan, type DocumentReading } from "./documents";

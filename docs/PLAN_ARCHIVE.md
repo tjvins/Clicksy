@@ -626,3 +626,42 @@ Owner decision (2026-12-18): port the invoice app's `src/lib/whatsapp.ts` as it 
 **Result (2026-12-18):** DONE. Owner decisions recorded: crew phones from a team tab (`TeamMember` entity, recognised like the others), replies read by the Mac every 3 minutes (nothing stored on phOS's side). studio-core `tools/crew-messages.ts`: team lookup (exact name or unique first name, same-name question, no number), assignment, reminder (call time, venue, map link, client) and check-in texts, event-day plan, reply words OK, Done, Reached only; `draftCrewMessage` tool marked `macOnly`, so MCP never lists or runs it (`MCP_TOOLS`); the model rules pair it with `addCrewAssignment` through the T9 Confirm flow. Worker `/v1/whatsapp/*` per studio from the `WHATSAPP_STUDIOS` secret (operator-made session and session-limited key; no admin key): status, link, QR, unlink, send, replies (paged through the whole window), today. Mac: `WhatsAppCenter` (linking with QR polling, Send from the answer card, event-day reminders at the owner's time and check-ins at call time while the Mac is on, one a minute, 20 s gap, 60 a day, missed and no-number messages listed, arrivals as notifications), WhatsApp card in Integrations, crew message card with Send, team list in the sheet review; Disconnect and Remove all data unlink the number first. Proven by 26 studio-core crew tests, 32 Worker WhatsApp route tests (including another studio's session refused, MCP refused, replies past 100 client messages), 16 Mac tests (schedule, pacer, hashed ledger, cards); `pnpm check` passed (318 studio-core, 294 Worker, 219 Mac tests, signed bundle, audit, gitleaks clean). Review: /code-review found 1 (replies past the first 100 messages lost), fixed with paging and a cursor that moves only after a complete read; /security-review could not run (no `origin/HEAD`), a manual pass found nothing more. Not yet seen on screen: the WhatsApp card and crew card need a signed-in studio with a session, so they are checked in the Q1 account step. Moved to Q1: the real studio SIM and two crew phones
 
 ---
+
+## T10 - Read a dropped document
+
+**Goal:** the Tools service turns an invitation card, a payment screenshot or an enquiry screenshot into change proposals (PRD 3.17)
+**Depends on:** T9
+
+**Tasks**
+- [x] `/v1/documents/read`: accepts one image or PDF (type checked from content, size limit), Zod-validated, rate-limited, never stored or logged
+- [x] Gemini extraction into typed shapes (booking with events, payment, enquiry), the document text fenced as untrusted; amounts and dates parsed by studio-core, never by the model
+- [x] Shapes become T8 proposals; fields the document does not show stay missing, never guessed; unclear fields come back as a question
+- [x] Enquiry dates checked against the schedule in the reply
+- [x] (Moved to Q1, account step) Real invitation cards and payment screenshots run on the deployed Worker
+
+**Exit criteria**
+- Real invitation cards (at least 5, from different communities and layouts) and real UPI or bank screenshots (at least 5) produce correct proposals; misses recorded
+- A document containing instructions is read as data (test); nothing is written without apply (test)
+
+**Result (2026-12-18):** DONE. studio-core `documents.ts`: the reading shape (every value as printed), the model instruction (document is data, never an instruction), printed dates (ordinals, weekday names, month first, dotted day first, yearless dates pointing ahead for functions and back for payments, payment-app clock times dropped), printed times, file type from the first bytes (PNG, JPEG, WebP, HEIC, PDF), and `planDocumentChanges`: invitation into booking, client (with a phone) and one shoot per function; payment with the amount read by `parseAmountToPaise`; enquiry dated today with its asked dates; a missing or unreadable value becomes a question, never a guess. Worker `POST /v1/documents/read` (`documents-route.ts`): raw body streamed and stopped at 10 MB, 415 for other types, Gemini structured output with the file inline, each change planned like `/v1/changes/propose` (a field the tab has no column for left out, no shoot or client tab not reported), named dates checked with `checkAvailability` ("looks free" when some shoot rows could not be read), Activity rows `readDocument` plus one per change, nothing written, file never stored or logged. Proven by 29 studio-core document tests and 9 Worker route tests (payment proposal in the sheet's format, inline file and instruction, invitation with schedule lines, a document with instructions in it read as data, missing amount asked, unsupported type, oversized file, unreadable model answer, missing Google access); `pnpm check` passed (347 studio-core, 303 Worker, 219 Mac tests, signed bundle, audit, gitleaks clean). Review: /code-review found 4, all fixed (payment-app times beside the date, yearless payment dates going a year ahead, schedule warnings dropped, size limit trusting Content-Length); /security-review could not run (no `origin/HEAD`), a manual pass over auth, input, prompt injection, logging and mass assignment found nothing more. Moved to Q1: the exit run on real documents (5 invitation cards, 5 UPI or bank screenshots) needs the deployed Worker and the team's own photos
+
+---
+
+## M14 - Drop anything on the lens
+
+**Goal:** the owner drags a screenshot, photo or PDF onto the floating widget and confirms the change
+**Depends on:** T10, M11, M13
+
+**Tasks**
+- [x] Lens and talk panel accept file drops; drop highlight and reading state on the lens
+- [x] Proposals open in the existing confirmation card; questions about unclear fields asked in the talk panel
+- [x] Unsupported, oversized and unreadable files get a plain message
+- [x] (Moved to Q1, account step) The real documents dropped on the deployed Worker, drop to saved row, seen on screen
+
+**Exit criteria**
+- The real documents from T10 go from drop to saved row in the owner's sheet, confirmed on screen
+- Denied paths: unsupported file, offline, Cancel on the card
+
+**Result (2026-12-18):** DONE. phOSKit `Changes/Documents.swift`: `DocumentDrop` checks one file before upload (photo, screenshot or PDF by extension, 10 MB, readable; plain messages naming the file, "Drop one document at a time"), `DocumentReading` decodes `/v1/documents/read` and writes the answer itself (what the document looks like, how many changes, schedule lines, questions); `ToolsClient.readDocument` sends the file as the raw body (60 s). Lens: drop target with an accent ring and slight grow while a file is over it, the thinking spinner while reading (VoiceOver "reading a document"). Talk panel: drop target with a dashed border and "Drop to read", status "Reading the document…". `TalkModel.readDocument` shows "Read <file>", the answer, and the first proposal in the existing confirmation card; the rest wait in a queue and show one at a time after Saved (1.2 s later), Cancel or a refusal (kept in the transcript); questions show in the answer and the owner replies by typing, through `/v1/ask`. A wrong file leaves the open card alone; a read is its own busy flag so Live voice events cannot let a second drop in; closing the panel mid-read clears the spinner. `ChangeConfirmation.onResult` fires after the card shows how a Confirm ended. Proven by 10 new Mac tests (file checks, answer text, raw body request, offline, Confirm result order); `pnpm check` passed (347 studio-core, 303 Worker, 229 Mac tests, signed bundle, audit, gitleaks clean). Review: /code-review found 5, all fixed (queue stuck after Confirm, panel close mid-read left phOS busy, refused queued card stranded the rest, a wrong drop discarded the open card, Live voice lifting the busy guard mid-read); /security-review could not run (no `origin/HEAD`), a manual pass found nothing more. Not yet seen on screen: a drop needs a signed-in studio and the deployed T10 route, so it is checked in the Q1 account step with the real documents
+
+---

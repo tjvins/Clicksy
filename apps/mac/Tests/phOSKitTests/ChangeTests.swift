@@ -42,6 +42,17 @@ private func makeConfirmation(_ log: ApplyLog, result: ApplyResult = .saved(row:
         #expect(confirmation.state == .review(notice: nil))
     }
 
+    @Test func tellsHowAConfirmEndedOnlyAfterTheCardShowsIt() async throws {
+        let log = ApplyLog()
+        let confirmation = makeConfirmation(log)
+        var seen: [ChangeConfirmation.State] = []
+        confirmation.onSaved = { _ in seen.append(confirmation.state) }
+        confirmation.onResult = { seen.append($0) }
+        confirmation.show(try makeChange(), under: UUID())
+        await confirmation.confirm()
+        #expect(seen == [.applying, .saved(row: 6, link: nil, warnings: [])])
+    }
+
     @Test func confirmTappedTwiceSendsOneApply() async throws {
         let log = ApplyLog()
         let confirmation = makeConfirmation(log)

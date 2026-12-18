@@ -41,13 +41,14 @@ async function callGemini(init: RequestInit, signal: AbortSignal): Promise<Respo
 }
 
 /** One JSON answer shaped by `schema` (structured output). The caller validates it: the schema guides, it does not guarantee */
-export async function generateJson(apiKey: string, request: { system: string; text: string; schema: unknown; signal: AbortSignal }): Promise<unknown> {
+export async function generateJson(apiKey: string, request: { system: string; text: string; schema: unknown; signal: AbortSignal; file?: { mimeType: string; data: string } }): Promise<unknown> {
+  const parts = [...(request.file ? [{ inlineData: request.file }] : []), { text: request.text }];
   const res = await callGemini({
     method: "POST",
     headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: request.system }] },
-      contents: [{ role: "user", parts: [{ text: request.text }] }],
+      contents: [{ role: "user", parts }],
       generationConfig: { temperature: 0, responseMimeType: "application/json", responseJsonSchema: request.schema },
     }),
   }, request.signal);
@@ -57,8 +58,8 @@ export async function generateJson(apiKey: string, request: { system: string; te
     throw new AppError(502, "AI_UNAVAILABLE", "The AI service did not answer. Try again");
   }
   const parsed = responseSchema.safeParse(await res.json());
-  const parts = parsed.success ? (parsed.data.candidates[0]?.content?.parts ?? []) : [];
-  const text = parts.flatMap((part) => (typeof part.text === "string" && part.thought !== true ? [part.text] : [])).join("");
+  const answer = parsed.success ? (parsed.data.candidates[0]?.content?.parts ?? []) : [];
+  const text = answer.flatMap((part) => (typeof part.text === "string" && part.thought !== true ? [part.text] : [])).join("");
   try {
     return JSON.parse(text);
   } catch {

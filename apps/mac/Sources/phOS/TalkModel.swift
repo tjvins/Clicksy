@@ -11,6 +11,8 @@ final class TalkModel {
         case idle
         case listening
         case thinking
+        /// A dropped document is with the Worker (M14)
+        case reading
         case speaking
         case failed(ErrorCopy, retry: String?)
     }
@@ -34,6 +36,9 @@ final class TalkModel {
     /// The confirmation card of the change phOS proposed last (M13)
     let changes: ChangeConfirmation
 
+    /// Proposals from a dropped document still to show, after the one on the card is saved or cancelled
+    private(set) var queuedChanges: [ProposedChange] = []
+
     /// Called with each answer's text, so voice modes can speak it (M4)
     var onAnswer: ((String) -> Void)?
     /// Full Jarvis's rules and warmed-up model for the next question (a JarvisPreparation on macOS 26), made when the
@@ -51,11 +56,89 @@ final class TalkModel {
             },
             authorize: authorizeChange)
         changes.onSaved = { [weak self] _ in await self?.changeSaved() }
+        changes.onResult = { [weak self] state in self?.moveOnFromDocumentChange(state) }
         loadCache()
     }
 
     /// A change being saved holds new questions too, so its Saved result is never replaced by a newer card
-    var isBusy: Bool { status == .thinking || changes.isApplying }
+    /// Kept apart from `status`, which Live voice events also set, so a second drop never starts while one is read
+    private(set) var isReadingDocument = false
+
+    var isBusy: Bool { status == .thinking || status == .reading || isReadingDocument || changes.isApplying }
+
+    /// A file dropped on the lens or the panel: read by the Worker into proposals, each confirmed on the card like a
+    /// typed change. Nothing is written here
+    func readDocument(_ urls: [URL]) async {
+        guard let tools = app.tools, app.isConnected else {
+            return conversation.append(.init(role: .assistant, text: "Connect Google Drive in Settings > Integrations before dropping documents"))
+        }
+        guard !isBusy else {
+            return conversation.append(.init(role: .assistant, text: "phOS is still working on the last request. Drop the document again in a moment"))
+        }
+        let started = generation
+        switch DocumentDrop.load(urls) {
+        case .failure(let problem):
+            // A wrong file leaves the open card and its queue as they were
+            conversation.append(.init(role: .assistant, text: problem.message))
+        case .success(let file):
+            changes.discard()
+            queuedChanges = []
+            conversation.append(.init(role: .user, text: "Read \(file.name)"))
+            status = .reading
+            isReadingDocument = true
+            defer { isReadingDocument = false }
+            do {
+                let reading = try await tools.readDocument(file.data)
+                guard generation == started else { return }
+                let entry = Conversation.Entry(role: .assistant, text: reading.answer)
+                conversation.append(entry)
+                if let first = reading.changes.first {
+                    changes.show(first, under: entry.id)
+                    queuedChanges = Array(reading.changes.dropFirst())
+                }
+                isOffline = false
+                status = .idle
+            } catch {
+                guard generation == started else { return }
+                app.problems.record(error, area: "document")
+                if let error = error as? ToolsError {
+                    app.noteError(error)
+                    isOffline = error == .offline
+                }
+                // Retry asks again by text, which cannot resend the file, so the owner drops it again instead
+                status = .failed(ErrorCopy(error), retry: nil)
+            }
+        }
+    }
+
+    /// After a Confirm: Saved stays on screen a moment before the next card replaces it; a refusal is kept in the
+    /// transcript, since the card that showed it is replaced at once
+    private func moveOnFromDocumentChange(_ state: ChangeConfirmation.State) {
+        guard !queuedChanges.isEmpty else { return }
+        switch state {
+        case .saved:
+            let shown = changes.change?.proposal.id
+            Task {
+                try? await Task.sleep(for: .seconds(1.2))
+                guard changes.change?.proposal.id == shown, case .saved = changes.state else { return }
+                showNextQueued()
+            }
+        case .refused(let refusal):
+            conversation.append(.init(role: .assistant, text: refusal.message))
+            showNextQueued()
+        case .review, .applying:
+            return
+        }
+    }
+
+    /// The next proposal from the same document, under its own line so the owner sees which one the card is for
+    private func showNextQueued() {
+        guard !queuedChanges.isEmpty else { return }
+        let next = queuedChanges.removeFirst()
+        let entry = Conversation.Entry(role: .assistant, text: "Next: \(next.proposal.summary). Tap Confirm to save.")
+        conversation.append(entry)
+        changes.show(next, under: entry.id)
+    }
 
     func ask(_ rawQuestion: String) async {
         let question = rawQuestion.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -63,8 +146,9 @@ final class TalkModel {
         if let smallTalk = SmallTalk.classify(question) { return answerLocally(question, with: smallTalk.reply) }
         let turns = conversation.turns
         let started = generation
-        // A new question leaves the open card unconfirmed
+        // A new question leaves the open card unconfirmed, and the rest of a dropped document's changes with it
         changes.discard()
+        queuedChanges = []
         conversation.append(.init(role: .user, text: String(question.prefix(1000))))
         status = .thinking
         let asked = Date()
@@ -135,7 +219,10 @@ final class TalkModel {
         if case .failed = status { status = .idle }
         // A spoken question drops the open card as a typed one does; one being saved stays so its result shows
         let isSaving = changes.isApplying
-        if !exchange.question.isEmpty, !isSaving { changes.discard() }
+        if !exchange.question.isEmpty, !isSaving {
+            changes.discard()
+            queuedChanges = []
+        }
         if !exchange.question.isEmpty { conversation.append(.init(role: .user, text: exchange.question)) }
         if !exchange.answer.isEmpty || !exchange.cards.isEmpty || exchange.change != nil {
             let entry = Conversation.Entry(role: .assistant, text: exchange.answer, cards: exchange.cards, syncedAt: exchange.syncedAt, refusal: exchange.refusal)
@@ -173,6 +260,7 @@ final class TalkModel {
         changes.discard()
         conversation.append(.init(role: .assistant, text: "Okay, nothing was saved."))
         onAnswer?("Okay, nothing was saved.")
+        showNextQueued()
     }
 
     /// The sheet holds the change now: the local copy and the briefing are read again, so the next answer sees it
@@ -215,6 +303,7 @@ final class TalkModel {
         generation += 1
         jarvisPreparation = nil
         changes.discard()
+        queuedChanges = []
         conversation.clear()
         briefing = nil
         briefingError = nil
@@ -228,8 +317,13 @@ final class TalkModel {
         generation += 1
         jarvisPreparation = nil
         changes.discard()
+        queuedChanges = []
         conversation.clear()
-        if case .failed = status { status = .idle }
+        // An answer or document still in flight is dropped by the generation check, so its spinner must not stay
+        switch status {
+        case .failed, .thinking, .reading: status = .idle
+        default: break
+        }
     }
 
     private func loadCache() {

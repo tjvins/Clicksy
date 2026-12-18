@@ -10,6 +10,7 @@ struct TalkView: View {
     let openSettingsAction: () -> Void
     @State private var question = ""
     @FocusState private var isFieldFocused: Bool
+    @State private var isDropTargeted = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -25,8 +26,29 @@ struct TalkView: View {
         }
         .frame(width: TalkPanelController.width, height: TalkPanelController.height)
         .background(Theme.card)
+        .overlay { if isDropTargeted { dropHighlight } }
+        .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
+            loadFileURLs(providers) { urls in Task { await talk.readDocument(urls) } }
+            return true
+        }
         .ignoresSafeArea(.container, edges: .top)
         .onAppear { isFieldFocused = true }
+    }
+
+    private var dropHighlight: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 10).fill(Theme.accent.opacity(0.08))
+            RoundedRectangle(cornerRadius: 10).strokeBorder(Theme.accent, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+            VStack(spacing: 4) {
+                Image(systemName: "doc.viewfinder").font(.system(size: 22)).foregroundStyle(Theme.accent)
+                Text("Drop to read").font(.system(size: 13, weight: .semibold))
+                Text("Invitation, payment screenshot or enquiry").font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .background(RoundedRectangle(cornerRadius: 8).fill(Theme.card))
+        }
+        .padding(6)
+        .allowsHitTesting(false)
     }
 
     private var header: some View {
@@ -87,7 +109,7 @@ struct TalkView: View {
     private var emptyState: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Ask about your studio").font(.system(size: 15, weight: .semibold))
-            Text(app.isConnected ? "Try \"Who has overdue payments?\" or \"What's shooting tomorrow?\""
+            Text(app.isConnected ? "Try \"Who has overdue payments?\", or drop an invitation or payment screenshot here"
                                  : "Connect Google Drive in Settings > Integrations first")
                 .font(.system(size: 12)).foregroundStyle(.secondary)
         }
@@ -96,6 +118,16 @@ struct TalkView: View {
 
     @ViewBuilder
     private var statusLine: some View {
+        // A Live voice event can change the status while a document is read; the reading row stays until it ends
+        if talk.isReadingDocument {
+            statusRow(symbol: nil, text: "Reading the document…")
+        } else {
+            questionStatusLine
+        }
+    }
+
+    @ViewBuilder
+    private var questionStatusLine: some View {
         switch talk.status {
         case .idle: EmptyView()
         case .listening:
@@ -107,6 +139,8 @@ struct TalkView: View {
             .padding(.horizontal, 14).padding(.vertical, 8)
         case .thinking:
             statusRow(symbol: nil, text: "Checking your sheets…")
+        case .reading:
+            statusRow(symbol: nil, text: "Reading the document…")
         case .speaking:
             statusRow(symbol: "speaker.wave.2.fill", text: "Speaking… talk or press Stop to interrupt")
         case .failed(let copy, let retry):

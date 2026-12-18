@@ -153,11 +153,23 @@ public struct ToolsClient: Sendable {
         try await send("GET", "v1/whatsapp/today", body: nil as String?)
     }
 
+    /// One dropped file, sent as it is; the Worker reads it with the AI and plans each change against a fresh read,
+    /// which can take most of a minute for an invitation with several functions
+    public func readDocument(_ file: Data) async throws -> DocumentReading {
+        try await send("POST", "v1/documents/read", rawBody: file, timeout: 60)
+    }
+
     private func post<Body: Encodable, Reply: Decodable>(_ path: String, body: Body, headers: [String: String] = [:], timeout: TimeInterval = 30) async throws -> Reply {
         try await send("POST", path, body: body, headers: headers, timeout: timeout)
     }
 
     private func send<Body: Encodable, Reply: Decodable>(_ method: String, _ path: String, body: Body?, headers: [String: String] = [:], timeout: TimeInterval = 30) async throws -> Reply {
+        var headers = headers
+        if body != nil { headers["Content-Type"] = "application/json" }
+        return try await send(method, path, rawBody: try body.map { try JSONEncoder().encode($0) }, headers: headers, timeout: timeout)
+    }
+
+    private func send<Reply: Decodable>(_ method: String, _ path: String, rawBody: Data?, headers: [String: String] = [:], timeout: TimeInterval = 30) async throws -> Reply {
         let tokens = try await account.currentTokens()
         var request = URLRequest(url: baseURL.appending(path: path))
         request.httpMethod = method
@@ -165,10 +177,7 @@ public struct ToolsClient: Sendable {
         request.setValue("Bearer \(tokens.idToken)", forHTTPHeaderField: "Authorization")
         request.setValue(tokens.accessToken, forHTTPHeaderField: "X-Google-Access-Token")
         headers.forEach { request.setValue($1, forHTTPHeaderField: $0) }
-        if let body {
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.httpBody = try JSONEncoder().encode(body)
-        }
+        request.httpBody = rawBody
         let (data, response) = try await sendRequest(request, session: session)
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else { throw Self.serviceError(status: status, data: data) }

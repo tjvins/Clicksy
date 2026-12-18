@@ -28,6 +28,8 @@ public final class ChangeConfirmation {
     private let authorize: @MainActor () async -> Bool
     /// The sheet changed: refresh the local copy of that spreadsheet and drop cached answers
     @ObservationIgnored public var onSaved: (@MainActor (_ spreadsheetId: String) async -> Void)?
+    /// The card shows how a Confirm ended (saved, shown again, refused); a dropped document moves on from here
+    @ObservationIgnored public var onResult: (@MainActor (State) -> Void)?
     /// Bumped by show and discard, so a reply for a card that is gone does not reopen it
     private var generation = 0
 
@@ -70,6 +72,7 @@ public final class ChangeConfirmation {
             if result.isWritten { await onSaved?(change.proposal.spreadsheet) }
             guard generation == started else { return }
             show(result, of: change)
+            onResult?(state)
         } catch {
             guard generation == started else { return }
             state = .review(notice: Self.notice(for: error))

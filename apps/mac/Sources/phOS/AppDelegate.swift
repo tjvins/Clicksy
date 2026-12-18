@@ -21,7 +21,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private lazy var talkPanel = TalkPanelController(talk: talk, app: model, voice: voice, whatsapp: whatsapp, openSettings: { [weak self] in self?.showSettings() },
                                                      placement: { [weak self] in self?.widget.placement })
     private lazy var widget = FloatingWidget(talk: talk, voice: voice, onClick: { [weak self] in self?.talkByVoice() },
-                                             onHide: { WidgetPreference.isShown = false })
+                                             onHide: { WidgetPreference.isShown = false },
+                                             onDrop: { [weak self] urls in self?.readDropped(urls) })
     private lazy var whatsapp = WhatsAppCenter(tools: { [model] in model.tools }, isConnected: { [model] in model.isConnected })
     private var hotKey: HotKey?
     private var widgetObserver: NSObjectProtocol?
@@ -97,6 +98,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if isOpening { openTalk() }
             guard model.isConnected else { return }
             if isOpening { voice.greetThenListen() } else { voice.startListening() }
+        }
+    }
+
+    /// A file dropped on the lens opens the panel, where the reading and its confirmation card show
+    private func readDropped(_ urls: [URL]) {
+        Task {
+            guard await lock.unlock() else { return }
+            if !talkPanel.isVisible { openTalk() }
+            await talk.readDocument(urls)
         }
     }
 
