@@ -262,6 +262,43 @@ nonisolated(unsafe) let suggestionJSON: [String: Any] = [
         #expect(choice.skipped.map(\.reason) == ["over_limit", "over_limit"])
     }
 
+    @Test func setsUpAgainWhenADocumentIsAddedToTheFolder() {
+        let settings = StudioSettings(folder: PickedFile(id: "folder01", name: "Studio"), pickedFiles: [bookings], mappingConfirmedAt: Date())
+        #expect(settings.needsSetup(for: [bookings], documents: [FolderDocument(id: "docPackages0001", name: "Packages.docx", kind: "word")]))
+        #expect(!settings.needsSetup(for: [bookings], documents: []))
+    }
+
+    @Test func savesTheFoldersDocumentsInTheProfile() throws {
+        let response = try JSONDecoder().decode(MappingSuggestionResponse.self, from: phOSKitTests.json(suggestionJSON))
+        let packages = FolderDocument(id: "docPackages0001", name: "Packages.docx", kind: "word")
+        let setup = try MappingReview.automaticProfile(from: response, documents: [packages], timezone: "Asia/Kolkata")
+        let profile = try JSONSerialization.jsonObject(with: setup.profile) as? [String: Any]
+        #expect((profile?["documents"] as? [[String: String]]) == [["id": "docPackages0001", "name": "Packages.docx", "kind": "word"]])
+    }
+
+    @Test func setsUpAFolderThatHoldsOnlyDocuments() throws {
+        let packages = FolderDocument(id: "docPackages0001", name: "Packages.docx", kind: "word")
+        let profile = try JSONSerialization.jsonObject(with: MappingReview.automaticProfile(from: nil, documents: [packages], timezone: "Asia/Kolkata").profile) as? [String: Any]
+        #expect((profile?["sheets"] as? [Any])?.isEmpty == true)
+        #expect((profile?["documents"] as? [Any])?.count == 1)
+    }
+
+    @Test func swapsOnlyTheDocumentsInASavedProfile() throws {
+        let response = try JSONDecoder().decode(MappingSuggestionResponse.self, from: phOSKitTests.json(suggestionJSON))
+        let saved = try MappingReview.automaticProfile(from: response, documents: [FolderDocument(id: "docOld00000001", name: "Old.docx", kind: "word")], timezone: "Asia/Kolkata").profile
+        let updated = try MappingReview.replacingDocuments(in: saved, with: [FolderDocument(id: "docNew00000001", name: "New.pdf", kind: "pdf")])
+        let profile = try JSONSerialization.jsonObject(with: updated) as? [String: Any]
+        #expect((profile?["documents"] as? [[String: String]]) == [["id": "docNew00000001", "name": "New.pdf", "kind": "pdf"]])
+        #expect((profile?["sheets"] as? [[String: Any]])?.first?["entity"] as? String == "Payment")
+    }
+
+    @Test func decodesAListingFromAServiceWithoutDocuments() throws {
+        let listing = try JSONDecoder().decode(FolderSheetsResponse.self, from: phOSKitTests.json([
+            "folder": ["id": "folder01", "name": "Studio"], "sheets": [["id": "sheetBookings01", "name": "Bookings"]], "skipped": [],
+        ]))
+        #expect(listing.documents.isEmpty)
+    }
+
     @Test func readsSettingsSavedBeforeFolders() throws {
         let saved = Data(#"{"version":1,"pickedFiles":[{"id":"sheetBookings01","name":"Bookings"}]}"#.utf8)
         let settings = try JSONDecoder().decode(StudioSettings.self, from: saved)
@@ -272,9 +309,11 @@ nonisolated(unsafe) let suggestionJSON: [String: Any] = [
     @Test func decodesTheFolderListing() throws {
         let listing = try JSONDecoder().decode(FolderSheetsResponse.self, from: phOSKitTests.json([
             "folder": ["id": "folder01", "name": "Studio"], "sheets": [["id": "sheetBookings01", "name": "Bookings"]],
+            "documents": [["id": "docPackages0001", "name": "Packages.docx", "kind": "word"]],
             "skipped": [["id": "excelLedger01", "name": "Ledger.xlsx", "reason": "not_google_sheet"]],
         ]))
         #expect(listing.sheets == [bookings])
+        #expect(listing.documents == [FolderDocument(id: "docPackages0001", name: "Packages.docx", kind: "word")])
         #expect(listing.skipped.first?.note == "Ledger.xlsx: open it in Google Sheets and save it as a Google Sheet so phOS can read it")
     }
 }

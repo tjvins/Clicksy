@@ -1,7 +1,7 @@
 export { DATE_FORMATS, parseStudioDate, parseTimeOfDay, type CalendarDate, type DateFormat } from "./dates";
 export { ENTITY_FIELDS, ENTITY_NAMES, getFieldSpecs, type EntityName, type FieldSpec } from "./entities";
 export { addUnmappedCrewColumns, detectHeaderRow, suggestMapping, type FieldSuggestion, type MappingSuggestion } from "./headers";
-export { MAX_OTHER_TABS, mappingProfileSchema, otherTabSchema, tabLabel, tabMappingSchema, type MappingProfile, type OtherTab, type TabMapping } from "./mapping-profile";
+export { DOCUMENT_KINDS, documentRefSchema, MAX_DOCUMENTS, MAX_OTHER_TABS, mappingProfileSchema, otherTabSchema, tabLabel, tabMappingSchema, type DocumentRef, type MappingProfile, type OtherTab, type TabMapping } from "./mapping-profile";
 export { buildRawTab, buildSheetMap, detectKind, type ColumnKind, type RawTab, type SheetMapColumn, type SheetMapTab } from "./sheet-map";
 export { formatRupees, parseAmountToPaise } from "./money";
 export { normaliseTab, type ClearedValue, type FieldValue, type NormalisedRecord, type NormalisedTab, type RejectedRow } from "./normalise";

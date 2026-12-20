@@ -50,6 +50,12 @@ describe("mapping profile", () => {
     expect(mappingProfileSchema.safeParse(profile).success).toBe(true);
   });
 
+  it("accepts the folder's documents and refuses a document id that is not a Drive id", async () => {
+    const base = { version: 1, sheets: [await buildPaymentsTab()], timezone: "Asia/Kolkata" };
+    expect(mappingProfileSchema.safeParse({ ...base, documents: [{ id: "docPackages0001", name: "Packages.docx", kind: "word" }] }).success).toBe(true);
+    expect(mappingProfileSchema.safeParse({ ...base, documents: [{ id: "../files", name: "x", kind: "word" }] }).success).toBe(false);
+  });
+
   it("rejects an unknown time zone, so today is never computed from it", async () => {
     const profile = { version: 1, sheets: [await buildPaymentsTab()], timezone: "Mars/Olympus" };
     expect(mappingProfileSchema.safeParse(profile).success).toBe(false);

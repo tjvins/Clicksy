@@ -1,9 +1,9 @@
-import { detectHeaderRow, ENTITY_NAMES, getFieldSpecs, hashHeaderRow, STATUS_SETS, suggestMapping, type Cell, type EntityName, type MappingSuggestion } from "@phos/studio-core";
+import { detectHeaderRow, ENTITY_NAMES, MAX_DOCUMENTS, getFieldSpecs, hashHeaderRow, STATUS_SETS, suggestMapping, type Cell, type EntityName, type MappingSuggestion } from "@phos/studio-core";
 import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "./env";
 import { AppError, buildErrorBody } from "./errors";
-import { batchReadRanges, listFolderSheets, readSpreadsheetInfo, SPREADSHEET_ID, tabRows } from "./google";
+import { batchReadRanges, DOCUMENT_MIMES, listFolderSheets, readSpreadsheetInfo, SPREADSHEET_ID, tabRows } from "./google";
 import { writeLog } from "./log";
 import { recogniseTabs, type Recognition, type TabSample } from "./sheet-recognition";
 
@@ -20,17 +20,23 @@ export const mappingRoute = new Hono<AppEnv>();
 
 const folderInput = z.strictObject({ folderId: z.string().regex(SPREADSHEET_ID) });
 
-// Every Google Sheet in the owner's folder, newest first; the Mac app chooses the 10 it reads, keeping the ones it already
+// Every Google Sheet in the owner's folder, newest first, and its 20 newest documents; the Mac app chooses the 10 it reads, keeping the ones it already
 // reads. Files that are not Google Sheets are named so the owner knows what phOS cannot read
 mappingRoute.post("/folder-sheets", async (c) => {
   const input = folderInput.safeParse(await c.req.json().catch(() => null));
   if (!input.success) return c.json(buildErrorBody("INVALID_INPUT", "Send folderId: the picked folder's id", c.get("correlationId")), 400);
   const folder = await listFolderSheets(c.get("googleAccessToken"), input.data.folderId);
-  const named = ({ id, name }: { id: string; name: string }) => ({ id, name: name.slice(0, 200) });
+  // Cut by characters, not UTF-16 units, so an emoji at the cut is never split into an invalid half
+  const named = ({ id, name }: { id: string; name: string }) => ({ id, name: Array.from(name).slice(0, 200).join("") });
   return c.json({
-    folder: { id: input.data.folderId, name: folder.name.slice(0, 200) },
+    folder: { id: input.data.folderId, name: Array.from(folder.name).slice(0, 200).join("") },
     sheets: folder.sheets.map(named),
-    skipped: folder.otherSpreadsheets.map((file) => ({ ...named(file), reason: "not_google_sheet" })),
+    documents: folder.documents.slice(0, MAX_DOCUMENTS).map((file) => ({ ...named(file), kind: DOCUMENT_MIMES[file.mimeType] })),
+    skipped: [
+      ...folder.otherSpreadsheets.map((file) => ({ ...named(file), reason: "not_google_sheet" })),
+      ...folder.documents.slice(MAX_DOCUMENTS).map((file) => ({ ...named(file), reason: "documents_over_limit" })),
+      ...folder.oldWordFiles.map((file) => ({ ...named(file), reason: "old_word" })),
+    ],
   });
 });
 

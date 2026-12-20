@@ -313,6 +313,7 @@ final class AppModel {
         updated.pickedFiles = []
         updated.skippedFiles = nil
         updated.tabsNotRead = nil
+        updated.documents = nil
         updated.mappingConfirmedAt = nil
         do {
             try await saveSettings(updated)
@@ -347,23 +348,33 @@ final class AppModel {
             let sheets = updated.sheetsToRead(from: listing.sheets)
             updated.folder = listing.folder
             updated.skippedFiles = sheets.skipped + listing.skipped
-            guard !sheets.read.isEmpty else {
+            guard !sheets.read.isEmpty || !listing.documents.isEmpty else {
                 updated.pickedFiles = []
+                updated.documents = nil
                 updated.mappingConfirmedAt = nil
                 try await saveSettings(updated)
-                settingsError = "There are no Google Sheets in \(listing.folder.name) yet. Add your studio sheets to it, then press Sync now"
+                settingsError = "There are no Google Sheets or documents in \(listing.folder.name) yet. Add your studio files to it, then press Sync now"
                 return
             }
-            guard force || updated.needsSetup(for: sheets.read) else {
+            guard force || updated.needsSetup(for: sheets.read, documents: listing.documents) else {
                 if updated != settings { try await saveSettings(updated) }
                 return
             }
-            let response = try await tools.suggestMapping(spreadsheetIds: sheets.read.map(\.id))
-            let setup = try MappingReview.automaticProfile(from: response, timezone: TimeZone.current.identifier)
+            // Same sheets, new document list: the saved profile only gets the documents, with no sheet recognition
+            if !force, !updated.needsSetup(for: sheets.read, documents: updated.documents ?? []), let saved = try await drive.read(mappingFileName) {
+                try await drive.write(mappingFileName, data: MappingReview.replacingDocuments(in: saved, with: listing.documents))
+                updated.documents = listing.documents
+                try await saveSettings(updated)
+                return
+            }
+            // A folder of documents only needs no sheet recognition
+            let response = sheets.read.isEmpty ? nil : try await tools.suggestMapping(spreadsheetIds: sheets.read.map(\.id))
+            let setup = try MappingReview.automaticProfile(from: response, documents: listing.documents, timezone: TimeZone.current.identifier)
             // The owner may have chosen another folder while this one was read; that folder's setup runs next
             guard settings?.folder?.id == folder.id else { return }
             try await drive.write(mappingFileName, data: setup.profile)
             updated.pickedFiles = sheets.read
+            updated.documents = listing.documents
             updated.tabsNotRead = setup.tabsNotRead
             updated.mappingConfirmedAt = Date()
             try await saveSettings(updated)
@@ -372,7 +383,7 @@ final class AppModel {
             // The copy holds the old setup, so it is read again now rather than at the next 15-minute refresh
             Task { await self.refreshLocalCopy(force: false) }
         } catch MappingReviewError.nothingSelected {
-            settingsError = "phOS found no tables with a header row in the sheets in \(folder.name)"
+            settingsError = "phOS found no tables with a header row in the sheets in \(folder.name), and no documents"
         } catch {
             problems.record(error, area: "setup")
             if let error = error as? ToolsError { noteError(error) }

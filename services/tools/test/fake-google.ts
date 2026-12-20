@@ -107,6 +107,9 @@ export type FakeGoogle = {
   /** Drive folder tree: folder id -> its name and children, as `files.list` with "in parents" returns them */
   folders: Map<string, { name: string; children: { id: string; name: string; mimeType: string; modifiedTime: string }[] }>;
   folderListCount: number;
+  /** Folder documents by id: their bytes (or a Google Doc's exported text), Drive type and last change */
+  documents: Map<string, { bytes: Uint8Array; mimeType: string; modifiedTime: string }>;
+  documentDownloads: number;
   activityId: string | null;
   appended: string[][];
   /** Rows of the Activity sheet as written so far (header included), read back by apply's double-tap check */
@@ -170,6 +173,8 @@ export async function createFakeGoogle(realFetch: typeof fetch = fetch): Promise
     tokenScope: ALL_SCOPES,
     folders: new Map(),
     folderListCount: 0,
+    documents: new Map(),
+    documentDownloads: 0,
     activityId: null,
     appended: [],
     activityRows: [],
@@ -221,7 +226,22 @@ export async function createFakeGoogle(realFetch: typeof fetch = fetch): Promise
         return json({ files: fake.activityId ? [{ id: fake.activityId }] : [] });
       }
       if (url.pathname === `/drive/v3/files/${SPREADSHEET}` && url.searchParams.get("fields") === "modifiedTime") return json({ modifiedTime: fake.sheetModifiedTime });
+      const exported = /^\/drive\/v3\/files\/([A-Za-z0-9_-]+)\/export$/.exec(url.pathname)?.[1];
+      if (exported) {
+        const doc = fake.documents.get(exported);
+        if (!doc || doc.mimeType !== "application/vnd.google-apps.document") return json({ error: { code: 404 } }, 404);
+        fake.documentDownloads += 1;
+        return new Response(doc.bytes);
+      }
       const fileId = /^\/drive\/v3\/files\/([A-Za-z0-9_-]+)$/.exec(url.pathname)?.[1];
+      const document = fileId ? fake.documents.get(fileId) : undefined;
+      if (document && url.searchParams.get("fields") === "size,modifiedTime") {
+        return json({ modifiedTime: document.modifiedTime, ...(document.mimeType.startsWith("application/vnd.google-apps") ? {} : { size: String(document.bytes.length) }) });
+      }
+      if (document && url.searchParams.get("alt") === "media") {
+        fake.documentDownloads += 1;
+        return new Response(document.bytes);
+      }
       if (fileId && url.searchParams.get("fields") === "name,mimeType") {
         const folder = fake.folders.get(fileId);
         if (folder) return json({ name: folder.name, mimeType: "application/vnd.google-apps.folder" });

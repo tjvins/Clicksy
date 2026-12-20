@@ -57,15 +57,28 @@ export const otherTabSchema = z.object({
   dateFormat: z.enum(DATE_FORMATS),
 });
 
+export const MAX_DOCUMENTS = 20;
+export const DOCUMENT_KINDS = ["google_doc", "word", "pdf", "text"] as const;
+
+/** A document in the owner's studio folder, read on demand for questions (M18); optional because older setups have none */
+export const documentRefSchema = z.object({
+  id: z.string().regex(/^[A-Za-z0-9_-]{10,128}$/),
+  // 200 characters, which is up to 400 UTF-16 units when a name holds emoji
+  name: z.string().min(1).max(400),
+  kind: z.enum(DOCUMENT_KINDS),
+});
+
 export const mappingProfileSchema = z.object({
   version: z.literal(1),
   sheets: z.array(tabMappingSchema),
   otherTabs: z.array(otherTabSchema).max(MAX_OTHER_TABS).optional(),
+  documents: z.array(documentRefSchema).max(MAX_DOCUMENTS).optional(),
   timezone: z.string().refine(isKnownTimeZone, "timezone must be an IANA zone such as Asia/Kolkata"),
 });
 
 export type TabMapping = z.infer<typeof tabMappingSchema>;
 export type OtherTab = z.infer<typeof otherTabSchema>;
+export type DocumentRef = z.infer<typeof documentRefSchema>;
 type TabPlace = Pick<TabMapping, "spreadsheetId" | "spreadsheetTitle" | "tab">;
 
 /** What the owner sees for a tab: the spreadsheet's name, plus the tab only when that spreadsheet has several mapped tabs */

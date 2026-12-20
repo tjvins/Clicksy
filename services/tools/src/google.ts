@@ -96,6 +96,28 @@ export async function downloadFile(token: string, id: string): Promise<string> {
   return (await callGoogle({ token, url: `${DRIVE}/files/${encodeURIComponent(id)}?alt=media` })).text();
 }
 
+function documentNotAccessible(): AppError {
+  return new AppError(404, "DOCUMENT_NOT_ACCESSIBLE", "phOS cannot open that document. Check it is still in your studio folder");
+}
+
+/** A document's size and last change, so an oversized file is refused before it is downloaded */
+export async function readDocumentInfo(token: string, id: string): Promise<{ size: number | null; modifiedTime: string | null }> {
+  const url = `${DRIVE}/files/${encodeURIComponent(id)}?fields=size,modifiedTime&supportsAllDrives=true`;
+  const body = await readJson<{ size?: string; modifiedTime?: string }>(await callGoogle({ token, url, notFound: documentNotAccessible() }));
+  return { size: body.size && /^\d+$/.test(body.size) ? Number(body.size) : null, modifiedTime: body.modifiedTime ?? null };
+}
+
+export async function downloadBytes(token: string, id: string): Promise<Uint8Array> {
+  const url = `${DRIVE}/files/${encodeURIComponent(id)}?alt=media&supportsAllDrives=true`;
+  return new Uint8Array(await (await callGoogle({ token, url, notFound: documentNotAccessible() })).arrayBuffer());
+}
+
+/** A Google Doc as plain text (Drive's export, capped by Google at 10 MB) */
+export async function exportGoogleDocText(token: string, id: string): Promise<string> {
+  const url = `${DRIVE}/files/${encodeURIComponent(id)}/export?mimeType=text%2Fplain`;
+  return (await callGoogle({ token, url, notFound: documentNotAccessible() })).text();
+}
+
 /** Drive's last-change time of a picked spreadsheet, used to skip re-reading one that has not changed */
 export async function readModifiedTime(token: string, spreadsheetId: string): Promise<string | null> {
   const url = `${DRIVE}/files/${encodeURIComponent(spreadsheetId)}?fields=modifiedTime`;
@@ -145,15 +167,24 @@ const OTHER_SPREADSHEET_MIMES = new Set([
   "text/csv",
   "application/vnd.oasis.opendocument.spreadsheet",
 ]);
+/** Documents phOS reads for questions (M18), by Drive type */
+export const DOCUMENT_MIMES: Record<string, "google_doc" | "word" | "pdf" | "text"> = {
+  "application/vnd.google-apps.document": "google_doc",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document": "word",
+  "application/pdf": "pdf",
+  "text/plain": "text",
+};
+// Old binary Word files cannot be read; named so the owner can save them as .docx
+const OLD_WORD_MIME = "application/msword";
 const MAX_FOLDER_DEPTH = 3;
 const MAX_FOLDER_ENTRIES = 200;
 
 export type DriveEntry = { id: string; name: string; mimeType: string; modifiedTime: string };
-export type FolderContents = { name: string; sheets: DriveEntry[]; otherSpreadsheets: DriveEntry[] };
+export type FolderContents = { name: string; sheets: DriveEntry[]; otherSpreadsheets: DriveEntry[]; documents: DriveEntry[]; oldWordFiles: DriveEntry[] };
 
 /**
- * Google Sheets in a folder and its subfolders (up to 3 levels, 200 entries), newest first. Excel, CSV and ODS files are
- * returned apart, since only Google Sheets can be read. Photos, videos and other files are never listed, so a folder full
+ * Google Sheets and documents in a folder and its subfolders (up to 3 levels, 200 entries), newest first. Excel, CSV and
+ * ODS files and old .doc files are returned apart, since they cannot be read. Photos, videos and other files are never listed, so a folder full
  * of shoot images cannot crowd the sheets out. A file id that is not a folder is refused
  */
 export async function listFolderSheets(token: string, folderId: string): Promise<FolderContents> {
@@ -173,12 +204,14 @@ export async function listFolderSheets(token: string, folderId: string): Promise
     name: folder.name ?? "",
     sheets: entries.filter((entry) => entry.mimeType === SHEET_MIME).sort(newestFirst),
     otherSpreadsheets: entries.filter((entry) => OTHER_SPREADSHEET_MIMES.has(entry.mimeType)).sort(newestFirst),
+    documents: entries.filter((entry) => Object.hasOwn(DOCUMENT_MIMES, entry.mimeType)).sort(newestFirst),
+    oldWordFiles: entries.filter((entry) => entry.mimeType === OLD_WORD_MIME).sort(newestFirst),
   };
 }
 
 // Parents per query: one Drive call covers many subfolders, so a folder with a subfolder per shoot stays a handful of calls
 const PARENTS_PER_QUERY = 40;
-const LISTED_MIMES = [FOLDER_MIME, SHEET_MIME, ...OTHER_SPREADSHEET_MIMES];
+const LISTED_MIMES = [FOLDER_MIME, SHEET_MIME, ...OTHER_SPREADSHEET_MIMES, ...Object.keys(DOCUMENT_MIMES), OLD_WORD_MIME];
 
 /** Folders and spreadsheet files directly inside these folders, one query per 40 parents, following Drive's pages */
 async function listChildren(token: string, folderIds: readonly string[], limit: number): Promise<DriveEntry[]> {

@@ -233,15 +233,16 @@ describe("POST /v1/mapping/folder-sheets", () => {
   const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
   const file = (id: string, name: string, mimeType: string, day: number) => ({ id, name, mimeType, modifiedTime: `2026-02-${String(day).padStart(2, "0")}T10:00:00.000Z` });
 
-  it("lists Google Sheets in the folder and its subfolders, newest first, naming Excel files it cannot read", async () => {
-    google.folders.set("folderStudio01", { name: "Studio", children: [file("sheetBookings01", "Bookings", SHEET, 3), file("folder2026sub", "2026", FOLDER, 1), file("photoFile0001", "cover.jpg", "image/jpeg", 1), file("excelLedger01", "Ledger.xlsx", XLSX, 2)] });
+  it("lists sheets and Word documents in the folder and its subfolders, newest first, naming files it cannot read", async () => {
+    google.folders.set("folderStudio01", { name: "Studio", children: [file("sheetBookings01", "Bookings", SHEET, 3), file("folder2026sub", "2026", FOLDER, 1), file("photoFile0001", "cover.jpg", "image/jpeg", 1), file("excelLedger01", "Ledger.xlsx", XLSX, 2), file("docPackages0001", "Packages.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", 4), file("docOldQuote001", "Quote.doc", "application/msword", 1)] });
     google.folders.set("folder2026sub", { name: "2026", children: [file("sheetPayments1", "Payments", SHEET, 9)] });
     const { status, body } = await call("/v1/mapping/folder-sheets", { folderId: "folderStudio01" });
     expect(status).toBe(200);
     expect(body).toEqual({
       folder: { id: "folderStudio01", name: "Studio" },
       sheets: [{ id: "sheetPayments1", name: "Payments" }, { id: "sheetBookings01", name: "Bookings" }],
-      skipped: [{ id: "excelLedger01", name: "Ledger.xlsx", reason: "not_google_sheet" }],
+      documents: [{ id: "docPackages0001", name: "Packages.docx", kind: "word" }],
+      skipped: [{ id: "excelLedger01", name: "Ledger.xlsx", reason: "not_google_sheet" }, { id: "docOldQuote001", name: "Quote.doc", reason: "old_word" }],
     });
   });
 
@@ -262,6 +263,13 @@ describe("POST /v1/mapping/folder-sheets", () => {
     expect(body.sheets).toEqual([{ id: "sheetShoot0007", name: "Shoot 7 crew" }]);
     // Level 1: 30 folders over 15 pages of two; level 2: one query for all 30 subfolders
     expect(google.folderListCount).toBe(16);
+  });
+
+  it("cuts a long name by characters, never splitting an emoji", async () => {
+    const name = `${"a".repeat(199)}📸 shoot`;
+    google.folders.set("folderStudio01", { name: "Studio", children: [file("docLongName001", name, "application/pdf", 1)] });
+    const { body } = await call("/v1/mapping/folder-sheets", { folderId: "folderStudio01" });
+    expect((body.documents as { name: string }[])[0]?.name).toBe(`${"a".repeat(199)}📸`);
   });
 
   it("refuses a file that is not a folder", async () => {

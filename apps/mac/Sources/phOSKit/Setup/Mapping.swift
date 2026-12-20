@@ -151,14 +151,14 @@ public enum MappingReview {
     }
 
     /// The profile shape validated by studio-core's `mappingProfileSchema`
-    public static func profile(from tabs: [TabReview], timezone: String) throws -> Data {
+    public static func profile(from tabs: [TabReview], documents: [FolderDocument] = [], timezone: String) throws -> Data {
         let chosen = tabs.filter { $0.entity != nil && $0.headerRow != nil && $0.structureHash != nil }
         // A tab with headers but none of the fixed record kinds is still read for general questions (M12)
         let others = tabs.filter { $0.entity == nil && $0.headerRow != nil }.prefix(maxOtherTabs).map { tab in
             OtherTab(spreadsheetId: tab.spreadsheetId, spreadsheetTitle: String(tab.spreadsheetTitle.prefix(200)), tab: tab.tab,
                      headerRow: tab.headerRow ?? 1, dateFormat: tab.dateFormat.rawValue)
         }
-        guard !chosen.isEmpty || !others.isEmpty else { throw MappingReviewError.nothingSelected }
+        guard !chosen.isEmpty || !others.isEmpty || !documents.isEmpty else { throw MappingReviewError.nothingSelected }
         if let incomplete = chosen.first(where: { !$0.unmappedRequired.isEmpty }) {
             throw MappingReviewError.unmappedRequired(tab: incomplete.spreadsheetTitle, fields: incomplete.unmappedRequired)
         }
@@ -169,20 +169,21 @@ public enum MappingReview {
         }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
-        return try encoder.encode(Profile(version: 1, sheets: sheets, otherTabs: Array(others), timezone: timezone))
+        return try encoder.encode(Profile(version: 1, sheets: sheets, otherTabs: Array(others),
+                                          documents: documents.isEmpty ? nil : Array(documents.prefix(maxDocuments)), timezone: timezone))
     }
 
     /// Setup with no review: the recognised kind of each tab is taken as is. A tab missing a required column is read as
     /// written (M12) instead of blocking setup, so every sheet in the owner's folder can still be asked about
-    public static func automaticProfile(from response: MappingSuggestionResponse, timezone: String) throws -> (profile: Data, tabsNotRead: [String]) {
-        let tabs = self.tabs(from: response).map { tab in
+    public static func automaticProfile(from response: MappingSuggestionResponse?, documents: [FolderDocument] = [], timezone: String) throws -> (profile: Data, tabsNotRead: [String]) {
+        let tabs = (response.map { self.tabs(from: $0) } ?? []).map { tab in
             var tab = tab
             if !tab.unmappedRequired.isEmpty { tab.choose(entity: nil) }
             return tab
         }
         let others = tabs.filter { $0.entity == nil && $0.headerRow != nil }
         let notRead = others.dropFirst(maxOtherTabs).map { "\($0.spreadsheetTitle) › \($0.tab)" }
-        return (try profile(from: tabs, timezone: timezone), notRead)
+        return (try profile(from: tabs, documents: documents, timezone: timezone), notRead)
     }
 
     /// studio-core's `MAX_OTHER_TABS`
@@ -196,10 +197,23 @@ public enum MappingReview {
         return "phOS reads up to \(maxOtherTabs) tabs set to Other. Not read: \(left.joined(separator: ", "))"
     }
 
+    /// Only the folder's documents changed: the saved profile keeps its sheets and gets the new document list, so no sheet
+    /// is recognised again when the owner edits an older document
+    public static func replacingDocuments(in profile: Data, with documents: [FolderDocument]) throws -> Data {
+        guard var object = try JSONSerialization.jsonObject(with: profile) as? [String: Any] else { throw MappingReviewError.nothingSelected }
+        let kept = documents.prefix(maxDocuments).map { ["id": $0.id, "name": $0.name, "kind": $0.kind] }
+        object["documents"] = kept.isEmpty ? nil : kept
+        return try JSONSerialization.data(withJSONObject: object, options: .sortedKeys)
+    }
+
+    /// studio-core's `MAX_DOCUMENTS`
+    static let maxDocuments = 20
+
     struct Profile: Encodable {
         let version: Int
         let sheets: [ProfileSheet]
         let otherTabs: [OtherTab]
+        let documents: [FolderDocument]?
         let timezone: String
     }
 
@@ -249,6 +263,8 @@ public struct StudioSettings: Codable, Sendable, Equatable {
     public var pickedFiles: [PickedFile] = []
     /// Files in the folder that were not read (not Google Sheets, or over the limit)
     public var skippedFiles: [SkippedFile]?
+    /// Word files, Google Docs, PDFs and text files in the folder, read when a question needs them (M18)
+    public var documents: [FolderDocument]?
     /// Tabs past studio-core's limit of 20 read-as-written tabs, named so a missing tab is never a silent gap
     public var tabsNotRead: [String]?
     public var mappingConfirmedAt: Date?
@@ -272,9 +288,10 @@ public struct StudioSettings: Codable, Sendable, Equatable {
     /// `/v1/mapping/suggest` takes at most 10 spreadsheets
     public static let maxSheets = 10
 
-    /// The folder's sheets differ from what the last setup read: added, removed or never set up
-    public func needsSetup(for sheets: [PickedFile]) -> Bool {
+    /// The folder's sheets or documents differ from what the last setup read: added, removed or never set up
+    public func needsSetup(for sheets: [PickedFile], documents folderDocuments: [FolderDocument] = []) -> Bool {
         mappingConfirmedAt == nil || Set(sheets.map(\.id)) != Set(pickedFiles.map(\.id))
+            || Set(folderDocuments.map(\.id)) != Set((documents ?? []).map(\.id))
     }
 }
 
@@ -282,7 +299,32 @@ public struct StudioSettings: Codable, Sendable, Equatable {
 public struct FolderSheetsResponse: Codable, Sendable, Equatable {
     public let folder: PickedFile
     public let sheets: [PickedFile]
+    public let documents: [FolderDocument]
     public let skipped: [SkippedFile]
+
+    enum CodingKeys: String, CodingKey { case folder, sheets, documents, skipped }
+
+    /// A service from before documents (M18) sends none; its sheets still set up
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        folder = try container.decode(PickedFile.self, forKey: .folder)
+        sheets = try container.decode([PickedFile].self, forKey: .sheets)
+        documents = try container.decodeIfPresent([FolderDocument].self, forKey: .documents) ?? []
+        skipped = try container.decode([SkippedFile].self, forKey: .skipped)
+    }
+}
+
+/// A document in the studio folder; `kind` is "google_doc", "word", "pdf" or "text"
+public struct FolderDocument: Codable, Sendable, Equatable, Hashable, Identifiable {
+    public let id: String
+    public let name: String
+    public let kind: String
+
+    public init(id: String, name: String, kind: String) {
+        self.id = id
+        self.name = name
+        self.kind = kind
+    }
 }
 
 public struct SkippedFile: Codable, Sendable, Equatable, Hashable {
@@ -298,7 +340,12 @@ public struct SkippedFile: Codable, Sendable, Equatable, Hashable {
     }
 
     public var note: String {
-        reason == "over_limit" ? "\(name): phOS reads up to 10 sheets, so this one is left out" : "\(name): open it in Google Sheets and save it as a Google Sheet so phOS can read it"
+        switch reason {
+        case "over_limit": "\(name): phOS reads up to 10 sheets, so this one is left out"
+        case "documents_over_limit": "\(name): phOS reads the 20 newest documents, so this one is left out"
+        case "old_word": "\(name): open it in Word and save it as .docx so phOS can read it"
+        default: "\(name): open it in Google Sheets and save it as a Google Sheet so phOS can read it"
+        }
     }
 }
 

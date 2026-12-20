@@ -31,7 +31,7 @@ struct IntegrationsTab: View {
 
     @ViewBuilder
     private var driveCard: some View {
-        SettingsCard(title: "Google Drive", description: "phOS reads every Google Sheet in the folder you choose. It never changes a sheet without your Confirm") {
+        SettingsCard(title: "Google Drive", description: "phOS reads the sheets and documents in the folder you choose. It never changes a sheet without your Confirm") {
             switch model.connection {
             case .notConfigured:
                 CardRow(title: "Google sign-in is missing from this copy of phOS",
@@ -56,7 +56,7 @@ struct IntegrationsTab: View {
             }
             VStack(alignment: .leading, spacing: 8) {
                 guideStep(1, "Sign in with Google in your browser")
-                guideStep(2, "Choose the folder that holds your studio sheets")
+                guideStep(2, "Choose the folder that holds your studio sheets and documents")
                 guideStep(3, "phOS reads them by itself. Ask your first question")
             }
             .padding(.horizontal, 16).padding(.vertical, 12)
@@ -117,10 +117,13 @@ struct IntegrationsTab: View {
                     RoundedRectangle(cornerRadius: 4).fill(Theme.neutralPill).frame(width: 220, height: 12)
                 }
             } else if settings?.folder == nil {
-                Text("No folder chosen yet. Choose the folder with your studio sheets to start").font(.system(size: 13))
+                Text("No folder chosen yet. Choose the folder with your studio sheets and documents to start").font(.system(size: 13))
             } else {
                 ForEach(settings?.pickedFiles ?? []) { file in
                     Label(file.name, systemImage: "tablecells").font(.system(size: 13))
+                }
+                ForEach(settings?.documents ?? []) { document in
+                    Label(document.name, systemImage: document.kind == "pdf" ? "doc.richtext" : "doc.text").font(.system(size: 13))
                 }
                 ForEach(settings?.skippedFiles ?? [], id: \.self) { file in
                     Label(file.note, systemImage: "minus.circle").font(.system(size: 12)).foregroundStyle(.secondary)

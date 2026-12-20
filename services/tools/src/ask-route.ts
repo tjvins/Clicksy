@@ -29,6 +29,7 @@ import { generateContent, type GeminiContent, type GeminiPart } from "./gemini";
 import { describeForModel, linkRefusal, proposeChange } from "./changes-route";
 import { loadStudioData, readMappingProfile } from "./studio-data";
 import { logToolCall } from "./tools-route";
+import { DOCUMENT_RULES, DOCUMENT_TOOL_DECLARATIONS, isDocumentTool, runDocumentTool } from "./document-tools";
 
 const GENERAL_TOOL_NAMES = new Set(["getSheetMap", "queryRows"]);
 
@@ -58,20 +59,27 @@ askRoute.post("/", async (c) => {
   const syncedAt = new Date();
   // Read before the first model turn: the sheet map in the prompt lets the model name the owner's own tabs and columns
   const data = await loadStudioData(token, profile, ENTITY_NAMES, undefined, true);
-  const session = new AskSession(c, { today: todayInTimeZone(profile.timezone, syncedAt) }, data, profile);
-  const system = buildSystemInstruction(session.nonce, session.ctx.today, profile.timezone, buildSheetMap(data.tabs)) + CHANGE_RULES;
+  // One deadline for the whole answer, inside the Mac app's 30 s wait; a PDF read inside it shares the same deadline
+  const signal = AbortSignal.timeout(ASK_DEADLINE_MS);
+  const session = new AskSession(c, { today: todayInTimeZone(profile.timezone, syncedAt) }, data, profile, signal);
+  const documents = profile.documents ?? [];
+  const system = buildSystemInstruction(session.nonce, session.ctx.today, profile.timezone, buildSheetMap(data.tabs)) + CHANGE_RULES +
+    (documents.length > 0 ? DOCUMENT_RULES(session.nonce, documents) : "");
   // A question naming one of the owner's own columns that no named tool reads can only be answered from the rows, so
   // the model is given only the general tools: it cannot reach for an unrelated named tool (M12, seen 2026-12-16)
   const isGeneral = needsGeneralTools(input.data.question, findGeneralWords(profile, data.tabs));
   // Change tools stay declared either way: "mark editing done for Meera" names a column too
-  const tools = [...(isGeneral ? TOOL_DECLARATIONS.filter((tool) => GENERAL_TOOL_NAMES.has(tool.name)) : TOOL_DECLARATIONS), ...CHANGE_TOOL_DECLARATIONS];
+  const tools = [
+    ...(isGeneral ? TOOL_DECLARATIONS.filter((tool) => GENERAL_TOOL_NAMES.has(tool.name)) : TOOL_DECLARATIONS),
+    ...CHANGE_TOOL_DECLARATIONS,
+    // Documents answer what no sheet holds (packages, contracts, policies), so they stay declared for general questions too
+    ...(documents.length > 0 ? DOCUMENT_TOOL_DECLARATIONS : []),
+  ];
   const contents: GeminiContent[] = [
     ...input.data.turns.map((turn): GeminiContent => ({ role: turn.role === "user" ? "user" : "model", parts: [{ text: turn.text }] })),
     { role: "user", parts: [{ text: input.data.question }] },
   ];
 
-  // One deadline for the whole answer, inside the Mac app's 30 s wait
-  const signal = AbortSignal.timeout(ASK_DEADLINE_MS);
   for (let round = 0; round < MAX_ROUNDS; round += 1) {
     const reply = await generateContent(apiKey, { system, contents, tools, signal });
     contents.push(reply);
@@ -109,12 +117,14 @@ class AskSession {
     readonly ctx: ToolContext,
     private readonly data: StudioData,
     private readonly profile: MappingProfile,
+    private readonly signal: AbortSignal,
   ) {}
 
   /** Returns what the model sees. Refusals are explained to the model so it can correct itself or tell the owner */
   async callTool(name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
     this.callCount += 1;
     if (this.callCount > MAX_TOOL_CALLS) return { error: `Tool call limit of ${MAX_TOOL_CALLS} reached. Answer from the results you have.` };
+    if (isDocumentTool(name)) return this.readDocument(name, args);
     const change = findChangeTool(name);
     if (change) return this.proposeChange(change, args);
     const tool = findTool(name);
@@ -134,6 +144,20 @@ class AskSession {
       return { result: fenceSheetData(this.nonce, presentForModel(card.result)), warnings: card.warnings };
     } catch (err) {
       logToolCall(this.c, tool.name, null, err);
+      throw err;
+    }
+  }
+
+  /** A failed read goes back to the model as a sentence, so it can tell the owner which document could not be opened */
+  private async readDocument(name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const documents = this.profile.documents ?? [];
+    try {
+      const result = await runDocumentTool(name, args, { token: this.c.get("googleAccessToken"), apiKey: this.c.env.GEMINI_API_KEY ?? "", documents, signal: this.signal });
+      logToolCall(this.c, name, result.logged);
+      return { result: fenceSheetData(this.nonce, result.forModel) };
+    } catch (err) {
+      logToolCall(this.c, name, null, err);
+      if (err instanceof AppError && err.code !== "GOOGLE_TOKEN_INVALID") return { error: err.message };
       throw err;
     }
   }
