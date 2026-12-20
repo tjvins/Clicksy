@@ -57,6 +57,7 @@ async function pdfText(apiKey: string, bytes: Uint8Array, answerSignal: AbortSig
     text: "Copy out this document's text.",
     schema: PDF_TEXT_SCHEMA,
     file: { mimeType: "application/pdf", data: encodeBase64(bytes) },
+    skipThinking: true,
     signal,
   }).catch((err: unknown) => {
     // Only this read's own deadline: when the whole answer's time is up, its own error stands

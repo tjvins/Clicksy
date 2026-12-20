@@ -40,8 +40,11 @@ async function callGemini(init: RequestInit, signal: AbortSignal): Promise<Respo
   }
 }
 
-/** One JSON answer shaped by `schema` (structured output). The caller validates it: the schema guides, it does not guarantee */
-export async function generateJson(apiKey: string, request: { system: string; text: string; schema: unknown; signal: AbortSignal; file?: { mimeType: string; data: string } }): Promise<unknown> {
+/**
+ * One JSON answer shaped by `schema` (structured output). The caller validates it: the schema guides, it does not guarantee.
+ * `skipThinking` is for plain extraction from a file: with thinking on, a detailed invitation photo ran past the read deadline
+ */
+export async function generateJson(apiKey: string, request: { system: string; text: string; schema: unknown; signal: AbortSignal; file?: { mimeType: string; data: string }; skipThinking?: boolean }): Promise<unknown> {
   const parts = [...(request.file ? [{ inlineData: request.file }] : []), { text: request.text }];
   const res = await callGemini({
     method: "POST",
@@ -49,7 +52,12 @@ export async function generateJson(apiKey: string, request: { system: string; te
     body: JSON.stringify({
       systemInstruction: { parts: [{ text: request.system }] },
       contents: [{ role: "user", parts }],
-      generationConfig: { temperature: 0, responseMimeType: "application/json", responseJsonSchema: request.schema },
+      generationConfig: {
+        temperature: 0,
+        responseMimeType: "application/json",
+        responseJsonSchema: request.schema,
+        ...(request.skipThinking ? { thinkingConfig: { thinkingBudget: 0 } } : {}),
+      },
     }),
   }, request.signal);
   if (!res.ok) {

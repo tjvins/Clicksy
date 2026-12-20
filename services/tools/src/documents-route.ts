@@ -52,6 +52,7 @@ documentsRoute.post("/read", async (c) => {
     text: "Read the attached document.",
     file: { mimeType, data: encodeBase64(bytes) },
     schema: DOCUMENT_READING_JSON_SCHEMA,
+    skipThinking: true,
     signal: AbortSignal.timeout(READ_DEADLINE_MS),
   });
   const reading = documentReadingSchema.safeParse(answer);
