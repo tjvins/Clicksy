@@ -3,6 +3,7 @@ import { CLIENT_ID, STUDIO_ID } from "./helpers";
 
 export const ACCESS_TOKEN = "ya29.test-access-token";
 export const SPREADSHEET = "sheetStudio2026";
+export const ALL_SCOPES = "openid https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/spreadsheets";
 
 type FixtureTab = { tab: string; entity: EntityName; headerRow: number; columns: Record<string, string>; rows: Cell[][] };
 
@@ -101,6 +102,11 @@ export type FakeGoogle = {
   /** Drive's last-change time of the mapping file; a test that saves a new mapping bumps it */
   mappingModifiedTime: string;
   tokenSub: string;
+  /** Scopes the access token carries, as tokeninfo reports them */
+  tokenScope: string;
+  /** Drive folder tree: folder id -> its name and children, as `files.list` with "in parents" returns them */
+  folders: Map<string, { name: string; children: { id: string; name: string; mimeType: string; modifiedTime: string }[] }>;
+  folderListCount: number;
   activityId: string | null;
   appended: string[][];
   /** Rows of the Activity sheet as written so far (header included), read back by apply's double-tap check */
@@ -161,6 +167,9 @@ export async function createFakeGoogle(realFetch: typeof fetch = fetch): Promise
     mapping: JSON.stringify(await buildMappingProfile()),
     mappingModifiedTime: "2026-02-01T10:00:00.000Z",
     tokenSub: STUDIO_ID,
+    tokenScope: ALL_SCOPES,
+    folders: new Map(),
+    folderListCount: 0,
     activityId: null,
     appended: [],
     activityRows: [],
@@ -192,15 +201,33 @@ export async function createFakeGoogle(realFetch: typeof fetch = fetch): Promise
         if (token !== ACCESS_TOKEN) return json({ error: "invalid_token" }, 400);
         fake.tokenInfoCount += 1;
         const exp = String(Math.floor(Date.now() / 1000) + 3600);
-        return json({ sub: fake.tokenSub, azp: CLIENT_ID, exp, scope: "openid https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.appdata" });
+        return json({ sub: fake.tokenSub, azp: CLIENT_ID, exp, scope: fake.tokenScope });
       }
       const auth = new Headers(init?.headers).get("Authorization");
       if (auth !== `Bearer ${ACCESS_TOKEN}`) return json({}, 401);
       if (url.pathname === "/drive/v3/files" && method === "GET") {
+        const q = url.searchParams.get("q") ?? "";
+        const parents = [...q.matchAll(/'([A-Za-z0-9_-]+)' in parents/g)].map((match) => match[1] ?? "");
+        if (parents.length > 0) {
+          fake.folderListCount += 1;
+          const kinds = [...q.matchAll(/mimeType = '([^']+)'/g)].map((match) => match[1]);
+          const files = parents.flatMap((parent) => fake.folders.get(parent)?.children ?? []).filter((file) => kinds.includes(file.mimeType));
+          // Two files a page, so a test sees the Worker follow nextPageToken
+          const offset = Number(url.searchParams.get("pageToken") ?? "0");
+          const next = offset + 2 < files.length ? String(offset + 2) : undefined;
+          return json({ files: files.slice(offset, offset + 2), ...(next ? { nextPageToken: next } : {}) });
+        }
         if (url.searchParams.get("spaces") === "appDataFolder") return json({ files: fake.mapping ? [{ id: "mapping-file", modifiedTime: fake.mappingModifiedTime }] : [] });
         return json({ files: fake.activityId ? [{ id: fake.activityId }] : [] });
       }
       if (url.pathname === `/drive/v3/files/${SPREADSHEET}` && url.searchParams.get("fields") === "modifiedTime") return json({ modifiedTime: fake.sheetModifiedTime });
+      const fileId = /^\/drive\/v3\/files\/([A-Za-z0-9_-]+)$/.exec(url.pathname)?.[1];
+      if (fileId && url.searchParams.get("fields") === "name,mimeType") {
+        const folder = fake.folders.get(fileId);
+        if (folder) return json({ name: folder.name, mimeType: "application/vnd.google-apps.folder" });
+        if (fileId === SPREADSHEET) return json({ name: "Studio 2026", mimeType: "application/vnd.google-apps.spreadsheet" });
+        return json({ error: { code: 404, message: "File not found" } }, 404);
+      }
       if (url.pathname === "/drive/v3/files/mapping-file") return new Response(fake.mapping ?? "", { status: fake.mapping ? 200 : 404 });
       if (url.pathname === "/drive/v3/files" && method === "POST") {
         fake.createdCount += 1;

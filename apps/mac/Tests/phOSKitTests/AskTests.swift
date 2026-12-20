@@ -98,7 +98,7 @@ private func card(_ tool: String, _ result: JSONValue, tab: String = "Payments",
             "kind": .string("needs_remap"), "tabs": .array([.object(["tab": .string("Payments")])]),
         ])))
         #expect(display.needsRemap)
-        #expect(display.message == "The columns in Payments changed. Review mapping")
+        #expect(display.message == "The columns in Payments changed. phOS is reading it again, so ask again in a minute")
     }
 
     @Test func showsADraftAsWritten() {
@@ -200,10 +200,10 @@ private func card(_ tool: String, _ result: JSONValue, tab: String = "Payments",
         #expect(copy.correlationId == "c-9")
     }
 
-    @Test func sendsTheOwnerToMappingReviewWhenColumnsChanged() {
+    @Test func tellsTheOwnerPhOSIsReadingAgainWhenColumnsChanged() {
         let copy = ErrorCopy(ToolsError.service(status: 409, code: "MAPPING_INVALID", message: "x", correlationId: nil))
-        #expect(copy.opensMappingReview)
-        #expect(!copy.canRetry)
+        #expect(copy.message.contains("reading your folder again"))
+        #expect(copy.canRetry)
     }
 
     @Test func keepsTheWorkersOwnerFacingMessage() {

@@ -5,7 +5,7 @@ import type { AppEnv } from "./env";
  * Google Picker page the Mac app opens in the system sign-in browser, where the owner's Google session lives
  * (an embedded web view has no Google session, so the Picker refuses there). Settings arrive in the URL fragment,
  * which browsers never send to the server, so the owner's Google token never reaches this Worker or its logs.
- * The page only ever redirects to the Mac app's own scheme, with the picked file ids and names
+ * The page only ever redirects to the Mac app's own scheme, with the picked folder's id and name
  */
 export const pickerRoute = new Hono<AppEnv>();
 
@@ -33,7 +33,7 @@ pickerRoute.get("/", () => {
 });
 
 function renderPickerPage(nonce: string): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Pick your studio sheets</title>
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Choose your studio folder</title>
 <style>body{font:14px -apple-system,system-ui,sans-serif;margin:0;display:flex;align-items:center;justify-content:center;height:100vh;color:#57606a}</style></head>
 <body><p id="status">Opening Google Picker…</p>
 <script nonce="${nonce}">
@@ -50,9 +50,11 @@ function renderPickerPage(nonce: string): string {
   function finish(docs) { location.href = cfg.scheme + ":/picked?files=" + encodeURIComponent(JSON.stringify(docs)); }
   function openPicker() {
     try {
-      var view = new google.picker.DocsView(google.picker.ViewId.SPREADSHEETS).setIncludeFolders(true).setSelectFolderEnabled(false);
+      // Folders only: phOS reads every Google Sheet inside the one the owner chooses
+      var view = new google.picker.DocsView(google.picker.ViewId.FOLDERS).setIncludeFolders(true).setSelectFolderEnabled(true)
+        .setMimeTypes("application/vnd.google-apps.folder");
       new google.picker.PickerBuilder()
-        .addView(view).enableFeature(google.picker.Feature.MULTISELECT_ENABLED)
+        .addView(view).setTitle("Choose the folder with your studio sheets")
         .setOAuthToken(cfg.token).setDeveloperKey(cfg.key).setAppId(cfg.appId).setOrigin(location.origin)
         .setCallback(function (data) {
           if (data.action === google.picker.Action.PICKED) finish(data.docs.map(function (d) { return { id: d.id, name: d.name }; }));

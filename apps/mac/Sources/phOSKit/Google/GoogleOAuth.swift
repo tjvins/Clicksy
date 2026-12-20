@@ -38,8 +38,12 @@ public struct phOSConfig: Sendable {
 public enum GoogleScope {
     public static let driveFile = "https://www.googleapis.com/auth/drive.file"
     public static let driveAppData = "https://www.googleapis.com/auth/drive.appdata"
-    /// ARCHITECTURE section 6: never full Drive or Sheets scopes
-    public static let all = ["openid", "email", driveFile, driveAppData]
+    /// Lists and reads every sheet in the folder the owner chooses (a folder picked under `drive.file` shows none of its files)
+    public static let driveReadOnly = "https://www.googleapis.com/auth/drive.readonly"
+    /// Writes the changes the owner confirms into their sheets
+    public static let spreadsheets = "https://www.googleapis.com/auth/spreadsheets"
+    public static let required = [driveFile, driveAppData, driveReadOnly, spreadsheets]
+    public static let all = ["openid", "email"] + required
 }
 
 public enum GoogleAuthError: Error, Equatable, CustomStringConvertible {
@@ -55,7 +59,7 @@ public enum GoogleAuthError: Error, Equatable, CustomStringConvertible {
         case .cancelled: "Sign-in was cancelled"
         case .stateMismatch: "Sign-in response did not match this request. Try again"
         case .denied(let reason): "Google refused sign-in (\(reason))"
-        case .missingScopes: "Allow phOS to see the files you pick and to keep its settings in your Drive, then try again"
+        case .missingScopes: "Allow phOS to read your studio folder, update your sheets and keep its settings in your Drive, then try again"
         case .tokenEndpoint(let status, let code): "Google sign-in failed (\(status) \(code)). Try again"
         case .malformedResponse(let detail): "Google sent an unexpected sign-in response: \(detail)"
         }
@@ -161,7 +165,7 @@ public struct GoogleTokenClient: Sendable {
         }
         guard let idToken = body.id_token else { throw GoogleAuthError.malformedResponse("no ID token") }
         let granted = Set((body.scope ?? "").split(separator: " ").map(String.init))
-        let missing = [GoogleScope.driveFile, GoogleScope.driveAppData].filter { !granted.contains($0) }
+        let missing = GoogleScope.required.filter { !granted.contains($0) }
         guard missing.isEmpty else { throw GoogleAuthError.missingScopes(missing) }
         return GoogleTokens(accessToken: body.access_token, idToken: idToken,
                             expiresAt: now.addingTimeInterval(TimeInterval(body.expires_in)), refreshToken: body.refresh_token)

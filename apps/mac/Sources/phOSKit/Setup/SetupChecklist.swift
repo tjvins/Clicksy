@@ -1,12 +1,12 @@
 import Foundation
 
-/// PRD 3.1: connected, sheets picked, columns confirmed, fast answers decided, first question asked. Each step ticks
+/// PRD 3.1: connected, folder chosen, sheets read, fast answers decided, first question asked. Each step ticks
 /// itself from real state
 public struct SetupChecklist: Sendable, Equatable {
     public enum Step: String, CaseIterable, Sendable {
         case connected = "Connect Google Drive"
-        case picked = "Pick your studio sheets"
-        case confirmed = "Confirm columns"
+        case picked = "Choose your studio folder"
+        case confirmed = "phOS reads your sheets"
         case fastAnswers = "Choose fast answers"
         case firstQuestion = "Ask your first question"
     }
@@ -18,12 +18,12 @@ public struct SetupChecklist: Sendable, Equatable {
     /// `localCopy` is the owner's answer to keeping an encrypted copy on this Mac; either answer completes the step
     public init(connection: ConnectionState, settings: StudioSettings?, firstQuestionAsked: Bool, remapNeeded: Bool, localCopy: LocalCopyConsent?) {
         let isConnected = connection != .notConnected
-        let hasPicked = isConnected && !(settings?.pickedFiles.isEmpty ?? true)
+        let hasPicked = isConnected && settings?.folder != nil
         let isConfirmed = hasPicked && settings?.mappingConfirmedAt != nil
         statuses = [
             .connected: isConnected ? .done : .pending,
             .picked: hasPicked ? .done : .pending,
-            .confirmed: remapNeeded && isConfirmed ? .failed("A sheet's columns changed. Review mapping") : isConfirmed ? .done : .pending,
+            .confirmed: remapNeeded && isConfirmed ? .failed("A sheet changed. phOS is reading it again") : isConfirmed ? .done : .pending,
             .fastAnswers: isConfirmed && localCopy != nil ? .done : .pending,
             .firstQuestion: isConfirmed && firstQuestionAsked ? .done : .pending,
         ]

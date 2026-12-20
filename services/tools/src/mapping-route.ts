@@ -3,7 +3,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "./env";
 import { AppError, buildErrorBody } from "./errors";
-import { batchReadRanges, readSpreadsheetInfo, SPREADSHEET_ID, tabRows } from "./google";
+import { batchReadRanges, listFolderSheets, readSpreadsheetInfo, SPREADSHEET_ID, tabRows } from "./google";
 import { writeLog } from "./log";
 import { recogniseTabs, type Recognition, type TabSample } from "./sheet-recognition";
 
@@ -17,6 +17,22 @@ const MAX_CANDIDATES = 3;
 const suggestInput = z.strictObject({ spreadsheetIds: z.array(z.string().regex(SPREADSHEET_ID)).min(1).max(10) });
 
 export const mappingRoute = new Hono<AppEnv>();
+
+const folderInput = z.strictObject({ folderId: z.string().regex(SPREADSHEET_ID) });
+
+// Every Google Sheet in the owner's folder, newest first; the Mac app chooses the 10 it reads, keeping the ones it already
+// reads. Files that are not Google Sheets are named so the owner knows what phOS cannot read
+mappingRoute.post("/folder-sheets", async (c) => {
+  const input = folderInput.safeParse(await c.req.json().catch(() => null));
+  if (!input.success) return c.json(buildErrorBody("INVALID_INPUT", "Send folderId: the picked folder's id", c.get("correlationId")), 400);
+  const folder = await listFolderSheets(c.get("googleAccessToken"), input.data.folderId);
+  const named = ({ id, name }: { id: string; name: string }) => ({ id, name: name.slice(0, 200) });
+  return c.json({
+    folder: { id: input.data.folderId, name: folder.name.slice(0, 200) },
+    sheets: folder.sheets.map(named),
+    skipped: folder.otherSpreadsheets.map((file) => ({ ...named(file), reason: "not_google_sheet" })),
+  });
+});
 
 // Suggests, never saves: the owner confirms the mapping in the Mac app, which writes it to Drive app data.
 // Gemini recognises each tab from its names, headers and sample values; header-word matching is the fallback

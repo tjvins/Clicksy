@@ -33,7 +33,7 @@ beforeEach(async () => {
     googleTokenCalls.push(fields);
     if (fields.get("client_secret") !== "test-web-client-secret") return Response.json({ error: "invalid_client" }, { status: 401 });
     const idToken = await signIdToken({ aud: WEB_CLIENT_ID });
-    const scope = "openid email https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.appdata";
+    const scope = "openid email https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/spreadsheets";
     return Response.json({ access_token: ACCESS_TOKEN, expires_in: 3599, refresh_token: "1//google-refresh", id_token: idToken, scope });
   });
 });

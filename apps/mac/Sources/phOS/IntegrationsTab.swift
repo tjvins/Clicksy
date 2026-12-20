@@ -5,18 +5,14 @@ import SwiftUI
 struct IntegrationsTab: View {
     @Bindable var model: AppModel
     @Bindable var whatsapp: WhatsAppCenter
-    @State private var review: [TabReview]?
-    @State private var isRecognised = true
-    @State private var reviewVersion = 0
-    @State private var reviewError: String?
-    @State private var isLoadingReview = false
+    @State private var pickerError: String?
 
     var body: some View {
         SettingsPage(title: "Integrations") {
-            if !model.remapTabs.isEmpty {
+            if !model.remapTabs.isEmpty && model.settings?.folder == nil {
                 Banner(symbol: "exclamationmark.triangle.fill",
-                       text: "The columns in \(model.remapTabs.joined(separator: ", ")) changed. phOS won't answer from them until you review the mapping",
-                       actionTitle: "Review mapping") { Task { await openReview() } }
+                       text: "The columns in \(model.remapTabs.joined(separator: ", ")) changed. Choose your studio folder and phOS will read every sheet in it by itself",
+                       actionTitle: "Choose folder") { Task { await pickFolder() } }
             }
             HStack(alignment: .top, spacing: 14) {
                 VStack(alignment: .leading, spacing: 14) {
@@ -31,19 +27,11 @@ struct IntegrationsTab: View {
                 }
             }
         }
-        .sheet(isPresented: Binding(get: { review != nil }, set: { if !$0 { review = nil } })) {
-            MappingReviewView(tabs: review ?? [], isRecognised: isRecognised, confirm: { tabs in
-                try await model.confirmMapping(tabs)
-                review = nil
-            }, retry: { await openReview() }, cancel: { review = nil })
-            // A new reading replaces the screen's edited copy of the tabs
-            .id(reviewVersion)
-        }
     }
 
     @ViewBuilder
     private var driveCard: some View {
-        SettingsCard(title: "Google Drive", description: "phOS reads only the sheets you pick. Nothing else in your Drive is opened") {
+        SettingsCard(title: "Google Drive", description: "phOS reads every Google Sheet in the folder you choose. It never changes a sheet without your Confirm") {
             switch model.connection {
             case .notConfigured:
                 CardRow(title: "Google sign-in is missing from this copy of phOS",
@@ -68,11 +56,11 @@ struct IntegrationsTab: View {
             }
             VStack(alignment: .leading, spacing: 8) {
                 guideStep(1, "Sign in with Google in your browser")
-                guideStep(2, "Pick your bookings, payments and other studio sheets")
-                guideStep(3, "Check which column means what, then ask your first question")
+                guideStep(2, "Choose the folder that holds your studio sheets")
+                guideStep(3, "phOS reads them by itself. Ask your first question")
             }
             .padding(.horizontal, 16).padding(.vertical, 12)
-            CardFooter(status: "Takes about 5 minutes") {
+            CardFooter(status: "Takes about 2 minutes") {
                 Button("Connect Google Drive") { Task { await model.connect() } }
                     .buttonStyle(.borderedProminent).tint(Theme.accent)
             }
@@ -89,7 +77,7 @@ struct IntegrationsTab: View {
 
     private func connected(email: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            CardRow(title: email.isEmpty ? "Google account" : email, detail: "Access: only the files you pick") {
+            CardRow(title: email.isEmpty ? "Google account" : email, detail: "Access: reads your studio folder") {
                 Pill(text: "Connected", tone: .success)
             }
             Divider().padding(.leading, 16)
@@ -98,72 +86,69 @@ struct IntegrationsTab: View {
             }
             Divider().padding(.leading, 16)
             filesSection
-            if let error = model.settingsError ?? reviewError {
+            if let error = model.settingsError ?? pickerError {
                 Banner(symbol: "exclamationmark.triangle.fill", text: error).padding(.horizontal, 16).padding(.bottom, 10)
             }
             CardFooter(status: nil) {
                 Button("Disconnect", role: .destructive) { Task { await model.disconnect() } }
                     .foregroundStyle(Theme.danger)
                 Spacer()
-                Button("Sync now") { Task { await model.syncNow() } }.disabled(model.isSyncing)
-                Button(isLoadingReview ? "Checking sheets…" : "Review mapping") { Task { await openReview() } }
-                    .disabled(model.settings?.pickedFiles.isEmpty ?? true || isLoadingReview)
-                Button("Add files") { Task { await pickFiles() } }
+                Button("Sync now") { Task { await model.syncNow() } }.disabled(model.isSyncing || model.isSettingUp)
+                Button(model.settings?.folder == nil ? "Choose folder" : "Change folder") { Task { await pickFolder() } }
                     .buttonStyle(.borderedProminent).tint(Theme.accent)
-                    .disabled(model.settings == nil)
+                    .disabled(model.settings == nil || model.isSettingUp)
             }
         }
     }
 
     @ViewBuilder
     private var filesSection: some View {
-        let files = model.settings?.pickedFiles ?? []
+        let settings = model.settings
         VStack(alignment: .leading, spacing: 6) {
-            Text("Picked files").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
-            if model.settings == nil && model.settingsError == nil {
+            HStack(spacing: 6) {
+                Text(settings?.folder.map { "Folder: \($0.name)" } ?? "Studio folder").font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+                if model.isSettingUp {
+                    ProgressView().controlSize(.mini)
+                    Text("Reading your sheets…").font(.system(size: 12)).foregroundStyle(.secondary)
+                }
+            }
+            if settings == nil && model.settingsError == nil {
                 ForEach(0..<2, id: \.self) { _ in
                     RoundedRectangle(cornerRadius: 4).fill(Theme.neutralPill).frame(width: 220, height: 12)
                 }
-            } else if files.isEmpty {
-                Text("No files picked yet. Add your studio sheets to start").font(.system(size: 13))
+            } else if settings?.folder == nil {
+                Text("No folder chosen yet. Choose the folder with your studio sheets to start").font(.system(size: 13))
             } else {
-                ForEach(files) { file in
+                ForEach(settings?.pickedFiles ?? []) { file in
                     Label(file.name, systemImage: "tablecells").font(.system(size: 13))
+                }
+                ForEach(settings?.skippedFiles ?? [], id: \.self) { file in
+                    Label(file.note, systemImage: "minus.circle").font(.system(size: 12)).foregroundStyle(.secondary)
+                }
+                if let tabs = settings?.tabsNotRead, !tabs.isEmpty {
+                    Label("phOS reads up to 20 other tabs. Not read: \(tabs.joined(separator: ", "))", systemImage: "minus.circle")
+                        .font(.system(size: 12)).foregroundStyle(.secondary)
                 }
             }
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
     }
 
-    private func pickFiles() async {
+    private func pickFolder() async {
         guard let config = model.config, let token = await model.accessToken() else { return }
-        let files: [PickedFile]
+        let picked: [PickedFile]
         do {
             let redirect = try await GoogleSignIn.run(url: StudioSheetPicker.pageURL(config: config, accessToken: token), callbackScheme: config.redirectScheme)
-            files = StudioSheetPicker.files(from: redirect)
+            picked = StudioSheetPicker.files(from: redirect)
         } catch GoogleAuthError.cancelled {
             return
         } catch {
-            reviewError = "Google Picker didn't open. \(error)"
+            pickerError = "Google Picker didn't open. \(error)"
             return
         }
-        guard !files.isEmpty else { return }
-        await model.addPickedFiles(files)
-        await openReview()
-    }
-
-    private func openReview() async {
-        isLoadingReview = true
-        defer { isLoadingReview = false }
-        do {
-            let suggested = try await model.suggestMapping()
-            review = suggested.tabs
-            isRecognised = suggested.isRecognised
-            reviewVersion += 1
-            reviewError = nil
-        } catch {
-            reviewError = "phOS couldn't read your picked sheets. \(error)"
-        }
+        guard let folder = picked.first else { return }
+        pickerError = nil
+        await model.chooseFolder(folder)
     }
 }
 

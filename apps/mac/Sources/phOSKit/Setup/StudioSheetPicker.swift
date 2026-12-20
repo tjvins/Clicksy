@@ -1,7 +1,7 @@
 import Foundation
 
 /// Google Picker runs on the Tools service's `/picker` page in the system sign-in browser, which holds the owner's
-/// Google session; the page returns the picks to `<redirect scheme>:/picked?files=<JSON>`
+/// Google session; the page returns the chosen folder to `<redirect scheme>:/picked?files=<JSON>` as a one-item list
 public enum StudioSheetPicker {
     /// Settings go in the fragment, which browsers never send to a server, so the Google token stays on this Mac and in the browser
     public static func pageURL(config: phOSConfig, accessToken: String) -> URL {

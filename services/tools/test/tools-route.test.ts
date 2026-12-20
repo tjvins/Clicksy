@@ -226,3 +226,57 @@ describe("POST /v1/mapping/suggest", () => {
     expect((await call("/v1/mapping/suggest", { spreadsheetIds: ["../../files"] })).status).toBe(400);
   });
 });
+
+describe("POST /v1/mapping/folder-sheets", () => {
+  const SHEET = "application/vnd.google-apps.spreadsheet";
+  const FOLDER = "application/vnd.google-apps.folder";
+  const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  const file = (id: string, name: string, mimeType: string, day: number) => ({ id, name, mimeType, modifiedTime: `2026-02-${String(day).padStart(2, "0")}T10:00:00.000Z` });
+
+  it("lists Google Sheets in the folder and its subfolders, newest first, naming Excel files it cannot read", async () => {
+    google.folders.set("folderStudio01", { name: "Studio", children: [file("sheetBookings01", "Bookings", SHEET, 3), file("folder2026sub", "2026", FOLDER, 1), file("photoFile0001", "cover.jpg", "image/jpeg", 1), file("excelLedger01", "Ledger.xlsx", XLSX, 2)] });
+    google.folders.set("folder2026sub", { name: "2026", children: [file("sheetPayments1", "Payments", SHEET, 9)] });
+    const { status, body } = await call("/v1/mapping/folder-sheets", { folderId: "folderStudio01" });
+    expect(status).toBe(200);
+    expect(body).toEqual({
+      folder: { id: "folderStudio01", name: "Studio" },
+      sheets: [{ id: "sheetPayments1", name: "Payments" }, { id: "sheetBookings01", name: "Bookings" }],
+      skipped: [{ id: "excelLedger01", name: "Ledger.xlsx", reason: "not_google_sheet" }],
+    });
+  });
+
+  it("returns every sheet in the folder, following Drive's pages, never crowded out by photos", async () => {
+    const photos = Array.from({ length: 250 }, (_, i) => file(`photoNumber${String(i).padStart(4, "0")}`, `IMG_${i}.jpg`, "image/jpeg", 1));
+    const sheets = Array.from({ length: 12 }, (_, i) => file(`sheetNumber${String(i).padStart(3, "0")}`, `Sheet ${i}`, SHEET, i + 1));
+    google.folders.set("folderStudio01", { name: "Studio", children: [...photos, ...sheets] });
+    const { body } = await call("/v1/mapping/folder-sheets", { folderId: "folderStudio01" });
+    expect((body.sheets as { id: string }[]).map((sheet) => sheet.id)).toEqual(sheets.map((sheet) => sheet.id).reverse());
+  });
+
+  it("lists many subfolders in one Drive query per level, not one call each", async () => {
+    const subfolders = Array.from({ length: 30 }, (_, i) => file(`folderShoot${String(i).padStart(3, "0")}`, `Shoot ${i}`, FOLDER, 1));
+    google.folders.set("folderStudio01", { name: "Studio", children: subfolders });
+    for (const folder of subfolders) google.folders.set(folder.id, { name: folder.name, children: [] });
+    google.folders.set("folderShoot007", { name: "Shoot 7", children: [file("sheetShoot0007", "Shoot 7 crew", SHEET, 5)] });
+    const { body } = await call("/v1/mapping/folder-sheets", { folderId: "folderStudio01" });
+    expect(body.sheets).toEqual([{ id: "sheetShoot0007", name: "Shoot 7 crew" }]);
+    // Level 1: 30 folders over 15 pages of two; level 2: one query for all 30 subfolders
+    expect(google.folderListCount).toBe(16);
+  });
+
+  it("refuses a file that is not a folder", async () => {
+    const { status, body } = await call("/v1/mapping/folder-sheets", { folderId: SPREADSHEET });
+    expect(status).toBe(422);
+    expect(body.error).toMatchObject({ code: "NOT_A_FOLDER" });
+  });
+
+  it("refuses a folder id that is not a Drive id", async () => {
+    expect((await call("/v1/mapping/folder-sheets", { folderId: "x' or name contains '" })).status).toBe(400);
+  });
+
+  it("refuses a Google token granted before folder reading (old scopes), so the owner reconnects", async () => {
+    google.tokenScope = "openid https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/drive.appdata";
+    const { status } = await call("/v1/mapping/folder-sheets", { folderId: "folderStudio01" });
+    expect(status).toBe(401);
+  });
+});

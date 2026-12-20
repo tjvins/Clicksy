@@ -16,12 +16,12 @@ import Testing
 @Suite struct AuthorizationRequestTests {
     let request = AuthorizationRequest(config: testConfig, pkce: PKCE(verifier: "v".padding(toLength: 43, withPad: "v", startingAt: 0)), state: "state-1")
 
-    @Test func asksOnlyForPickedFilesAndAppDataScopes() throws {
+    @Test func asksToReadTheFolderAndWriteSheetsButNeverToChangeAllOfDrive() throws {
         let items = URLComponents(url: request.url, resolvingAgainstBaseURL: false)?.queryItems ?? []
         let scope = try #require(items.first { $0.name == "scope" }?.value)
         #expect(Set(scope.split(separator: " ").map(String.init)) == Set(GoogleScope.all))
-        #expect(!scope.contains("auth/drive "))
-        #expect(!scope.contains("spreadsheets"))
+        // Full Drive could delete or move any file; phOS only reads Drive and writes into sheets
+        #expect(!scope.split(separator: " ").contains("https://www.googleapis.com/auth/drive"))
         #expect(items.first { $0.name == "code_challenge_method" }?.value == "S256")
         #expect(items.first { $0.name == "redirect_uri" }?.value == "com.googleusercontent.apps.1234-abc:/oauth2redirect")
     }
@@ -63,7 +63,7 @@ import Testing
         let keychain = makeKeychain()
         let account = GoogleAccount(keychain: keychain, client: GoogleTokenClient(config: testConfig, session: network.session))
 
-        await #expect(throws: GoogleAuthError.missingScopes([GoogleScope.driveFile, GoogleScope.driveAppData])) {
+        await #expect(throws: GoogleAuthError.missingScopes(GoogleScope.required)) {
             try await account.connect(code: "c", verifier: "v")
         }
         #expect(try await account.state() == .notConnected)

@@ -172,6 +172,19 @@ public enum MappingReview {
         return try encoder.encode(Profile(version: 1, sheets: sheets, otherTabs: Array(others), timezone: timezone))
     }
 
+    /// Setup with no review: the recognised kind of each tab is taken as is. A tab missing a required column is read as
+    /// written (M12) instead of blocking setup, so every sheet in the owner's folder can still be asked about
+    public static func automaticProfile(from response: MappingSuggestionResponse, timezone: String) throws -> (profile: Data, tabsNotRead: [String]) {
+        let tabs = self.tabs(from: response).map { tab in
+            var tab = tab
+            if !tab.unmappedRequired.isEmpty { tab.choose(entity: nil) }
+            return tab
+        }
+        let others = tabs.filter { $0.entity == nil && $0.headerRow != nil }
+        let notRead = others.dropFirst(maxOtherTabs).map { "\($0.spreadsheetTitle) › \($0.tab)" }
+        return (try profile(from: tabs, timezone: timezone), notRead)
+    }
+
     /// studio-core's `MAX_OTHER_TABS`
     static let maxOtherTabs = 20
 
@@ -216,7 +229,7 @@ public enum MappingReview {
 public let mappingFileName = "clicksy-mapping.json"
 public let settingsFileName = "clicksy-settings.json"
 
-/// A file the owner picked in Google Picker; with `drive.file` these are the only files phOS can open
+/// A Drive file or folder, by id and name
 public struct PickedFile: Codable, Sendable, Equatable, Hashable, Identifiable {
     public let id: String
     public let name: String
@@ -229,21 +242,63 @@ public struct PickedFile: Codable, Sendable, Equatable, Hashable, Identifiable {
 
 /// Settings kept in Drive app data so they survive a reinstall or a second Mac
 public struct StudioSettings: Codable, Sendable, Equatable {
-    /// `/v1/mapping/suggest` takes at most 10 spreadsheets, so a mapping can never cover more
-    public static let maxPickedFiles = 10
-
     public var version = 1
+    /// The folder the owner chose; every Google Sheet in it is read
+    public var folder: PickedFile?
+    /// The sheets the last setup read from the folder
     public var pickedFiles: [PickedFile] = []
+    /// Files in the folder that were not read (not Google Sheets, or over the limit)
+    public var skippedFiles: [SkippedFile]?
+    /// Tabs past studio-core's limit of 20 read-as-written tabs, named so a missing tab is never a silent gap
+    public var tabsNotRead: [String]?
     public var mappingConfirmedAt: Date?
 
-    public init(pickedFiles: [PickedFile] = [], mappingConfirmedAt: Date? = nil) {
+    public init(folder: PickedFile? = nil, pickedFiles: [PickedFile] = [], mappingConfirmedAt: Date? = nil) {
+        self.folder = folder
         self.pickedFiles = pickedFiles
         self.mappingConfirmedAt = mappingConfirmedAt
     }
 
-    /// Adds newly picked files, keeping earlier ones and never listing a file twice
-    public mutating func add(_ files: [PickedFile]) {
-        for file in files where !pickedFiles.contains(where: { $0.id == file.id }) { pickedFiles.append(file) }
+    /// phOS reads at most 10 sheets. Sheets the last setup read stay while they are in the folder, and free places go to the
+    /// most recently changed, so editing an old sheet never pushes out one that was being read
+    public func sheetsToRead(from folderSheets: [PickedFile]) -> (read: [PickedFile], skipped: [SkippedFile]) {
+        let kept = folderSheets.filter { sheet in pickedFiles.contains { $0.id == sheet.id } }.prefix(Self.maxSheets)
+        let added = folderSheets.filter { sheet in !kept.contains(sheet) }.prefix(Self.maxSheets - kept.count)
+        let read = Array(kept) + Array(added)
+        let skipped = folderSheets.filter { !read.contains($0) }.map { SkippedFile(id: $0.id, name: $0.name, reason: "over_limit") }
+        return (read, skipped)
+    }
+
+    /// `/v1/mapping/suggest` takes at most 10 spreadsheets
+    public static let maxSheets = 10
+
+    /// The folder's sheets differ from what the last setup read: added, removed or never set up
+    public func needsSetup(for sheets: [PickedFile]) -> Bool {
+        mappingConfirmedAt == nil || Set(sheets.map(\.id)) != Set(pickedFiles.map(\.id))
+    }
+}
+
+/// `POST /v1/mapping/folder-sheets` response
+public struct FolderSheetsResponse: Codable, Sendable, Equatable {
+    public let folder: PickedFile
+    public let sheets: [PickedFile]
+    public let skipped: [SkippedFile]
+}
+
+public struct SkippedFile: Codable, Sendable, Equatable, Hashable {
+    public let id: String
+    public let name: String
+    /// "not_google_sheet" or "over_limit"
+    public let reason: String
+
+    public init(id: String, name: String, reason: String) {
+        self.id = id
+        self.name = name
+        self.reason = reason
+    }
+
+    public var note: String {
+        reason == "over_limit" ? "\(name): phOS reads up to 10 sheets, so this one is left out" : "\(name): open it in Google Sheets and save it as a Google Sheet so phOS can read it"
     }
 }
 

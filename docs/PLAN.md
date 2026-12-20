@@ -39,6 +39,7 @@ The whole MVP ships as one release (decided 2026-12-15): phases T1 to Q1 all com
 | T10 | Read a dropped document: invitation, payment screenshot, enquiry into change proposals | DONE ([archive](PLAN_ARCHIVE.md#t10---read-a-dropped-document)) |
 | M14 | Drop anything on the lens: drop target, reading state, confirmation | DONE ([archive](PLAN_ARCHIVE.md#m14---drop-anything-on-the-lens)) |
 | M15 | WhatsApp for crew: link the studio number, assign, event-day reminders, check-in, replies | DONE ([archive](PLAN_ARCHIVE.md#m15---whatsapp-for-crew)) |
+| M17 | Pick a folder: read every sheet in it, set up by itself with no mapping review | DONE ([archive](PLAN_ARCHIVE.md#m17---pick-a-folder)) |
 | T11 | Booking details form: public form page, encrypted replies | TODO |
 | M16 | Booking form on the Mac: send the link, turn replies into a proposed booking | TODO |
 | Q1 | Pilot release: notarized DMG, legal pages, reconciliation | TODO |
@@ -140,6 +141,7 @@ Owner decisions (2026-12-17): PRD 3.17, 3.18 and 3.19 are built before the pilot
 - [ ] From S1: record the measured figures not written down in S1 (speech accuracy on the 30 questions, latency p95s, Full Jarvis RAM, `eval:ask` score of at least 47 of 50) in ARCHITECTURE
 - [ ] From S2 and M15 (owner): in the sanguvo dashboard add a New Session for the studio and an API key limited to it (`allowedSessions`); `wrangler secret put WHATSAPP_STUDIOS --env production` with `{ "<owner's Google sub>": { "session": "<id>", "key": "<key>" } }`; `pnpm deploy:prod`; link the real studio SIM by QR in Settings > Integrations; with two real crew phones on the team tab: an assignment sent from the talk panel, an event-day reminder and a check-in arrive, OK and Reached replies show in the card and as a notification; Unlink and Disconnect remove the linked device; confirm a session-limited key can read the QR and log out; WhatsApp card and crew card checked on screen in light and dark
 - [ ] From T10 and M14 (owner): `pnpm deploy:prod`; drop 5 real invitation cards (different communities and layouts) and 5 real UPI or bank screenshots from the team's phones on the lens; each goes from drop to a saved row in the real sheet, confirmed on screen; record misses in ARCHITECTURE
+- [ ] From M17 (owner): in Google Cloud > Google Auth Platform > Data access add `drive.readonly` and `spreadsheets`; while restricted-scope verification is pending, add the pilot accounts as test users (unverified apps are capped at 100 users) and start verification plus the CASA security assessment before a public launch; `pnpm deploy:prod`; reconnect Google on the Mac (old grants are refused), choose a real studio folder holding sheets, a subfolder and an Excel file: every sheet is read, the Excel file is named as skipped, a question is answered; add a new sheet to the folder and press Sync now: it is read with no review
 - [ ] From S1 (optional for the pilot): Claude and ChatGPT sign in over MCP on the production URL; once that passes, disable the old `qLKF` web client secret in Google Cloud
 
 **Exit criteria**

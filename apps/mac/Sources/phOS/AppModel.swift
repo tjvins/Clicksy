@@ -26,6 +26,10 @@ final class AppModel {
     var settings: StudioSettings?
     var settingsError: String?
     var remapTabs: [String] = []
+    /// Reading the folder and recognising its sheets, which can take up to a minute
+    var isSettingUp = false
+    @ObservationIgnored private var isSetupQueued = false
+    @ObservationIgnored private var lastAutomaticSetup: Date?
     var lastSync: Date?
     var syncError: String?
     var isSyncing = false
@@ -92,12 +96,29 @@ final class AppModel {
         do {
             if case .connected(let email) = try await account.state() {
                 connection = .connected(email: email)
+                guard await hasCurrentScopes(account) else { return }
                 await loadSettings()
                 await loadLocalCopyState()
             }
         } catch {
             connection = .failed("phOS couldn't read its sign-in from the Keychain: \(error)")
         }
+    }
+
+    static let reconnectForFolder = "phOS now reads your whole studio folder. Connect Google Drive again and allow it"
+
+    /// A sign-in from before folder reading lacks the new scopes, and Google repeats the old grant on every refresh, so the
+    /// owner is asked to connect again instead of every call failing. Offline, the saved sign-in is kept as it is
+    private func hasCurrentScopes(_ account: GoogleAccount) async -> Bool {
+        do {
+            _ = try await account.currentTokens()
+        } catch GoogleAuthError.missingScopes {
+            connection = .failed(Self.reconnectForFolder)
+            return false
+        } catch {
+            return true
+        }
+        return true
     }
 
     // MARK: Google connection
@@ -171,10 +192,13 @@ final class AppModel {
     /// Runs before the sign-in is removed; returns a warning for the owner when something could not be undone
     @ObservationIgnored var beforeDisconnect: (() async -> String?)?
 
-    /// For the Picker page only; Drive reads go through the Tools service
+    /// For the folder Picker page only; Drive reads go through the Tools service
     func accessToken() async -> String? {
         do {
             return try await account?.currentTokens().accessToken
+        } catch GoogleAuthError.missingScopes {
+            connection = .failed(Self.reconnectForFolder)
+            return nil
         } catch {
             connection = .failed("phOS couldn't refresh your Google sign-in. Disconnect and connect again. \(error)")
             return nil
@@ -269,7 +293,7 @@ final class AppModel {
         }
     }
 
-    // MARK: Picked files and mapping
+    // MARK: Studio folder and setup
 
     func loadSettings() async {
         guard let drive else { return }
@@ -282,43 +306,78 @@ final class AppModel {
         }
     }
 
-    /// Refused until the saved list has loaded, so a failed read can never be overwritten with only the new files
-    func addPickedFiles(_ files: [PickedFile]) async {
+    /// Refused until the saved settings have loaded, so a failed read is never overwritten
+    func chooseFolder(_ folder: PickedFile) async {
         guard var updated = settings else { return }
-        let before = updated.pickedFiles.count
-        updated.add(files)
-        if updated.pickedFiles.count > StudioSettings.maxPickedFiles {
-            settingsError = "phOS reads up to \(StudioSettings.maxPickedFiles) sheets. Pick fewer, or combine tabs into one sheet"
-            return
-        }
-        guard updated.pickedFiles.count > before else { return }
-        // New sheets are not in the confirmed mapping until the owner reviews them
+        updated.folder = folder
+        updated.pickedFiles = []
+        updated.skippedFiles = nil
+        updated.tabsNotRead = nil
         updated.mappingConfirmedAt = nil
         do {
             try await saveSettings(updated)
         } catch {
-            settingsError = "phOS couldn't save your picked sheets to Google Drive. \(error)"
+            settingsError = "phOS couldn't save your folder to Google Drive. \(error)"
+            return
         }
+        await setUpFromFolder(force: true)
     }
 
-    /// The tabs to review, and whether phOS really read them (false: Gemini was unavailable and these are header matches)
-    func suggestMapping() async throws -> (tabs: [TabReview], isRecognised: Bool) {
-        guard let tools, let files = settings?.pickedFiles, !files.isEmpty else { return ([], true) }
-        let response = try await tools.suggestMapping(spreadsheetIds: files.map(\.id))
-        return (MappingReview.tabs(from: response), response.isRecognised)
-    }
-
-    /// Throws on any failed write, so the review stays open with the error instead of reporting a confirmation that was not saved
-    func confirmMapping(_ tabs: [TabReview]) async throws {
-        guard let drive, var updated = settings else { return }
-        let profile = try MappingReview.profile(from: tabs, timezone: TimeZone.current.identifier)
-        try await drive.write(mappingFileName, data: profile)
-        updated.mappingConfirmedAt = Date()
-        try await saveSettings(updated)
-        remapTabs = []
-        startCopyRefresher()
-        // The copy holds the old mapping, so it is read again now rather than at the next 15-minute refresh
-        Task { await self.refreshLocalCopy(force: false) }
+    /// Lists the folder's Google Sheets and, when they changed since the last setup (or `force`), has the service recognise
+    /// every tab and saves that setup with no review. Runs on choosing the folder, at launch, on Sync now and when a sheet's
+    /// columns changed
+    func setUpFromFolder(force: Bool) async {
+        guard let tools, let drive, let folder = settings?.folder else { return }
+        // A folder chosen while another setup runs is set up straight after it, never dropped
+        guard !isSettingUp else {
+            if force { isSetupQueued = true }
+            return
+        }
+        isSettingUp = true
+        defer {
+            isSettingUp = false
+            if isSetupQueued {
+                isSetupQueued = false
+                Task { await self.setUpFromFolder(force: true) }
+            }
+        }
+        do {
+            let listing = try await tools.folderSheets(folderId: folder.id)
+            guard var updated = settings, updated.folder?.id == folder.id else { return }
+            let sheets = updated.sheetsToRead(from: listing.sheets)
+            updated.folder = listing.folder
+            updated.skippedFiles = sheets.skipped + listing.skipped
+            guard !sheets.read.isEmpty else {
+                updated.pickedFiles = []
+                updated.mappingConfirmedAt = nil
+                try await saveSettings(updated)
+                settingsError = "There are no Google Sheets in \(listing.folder.name) yet. Add your studio sheets to it, then press Sync now"
+                return
+            }
+            guard force || updated.needsSetup(for: sheets.read) else {
+                if updated != settings { try await saveSettings(updated) }
+                return
+            }
+            let response = try await tools.suggestMapping(spreadsheetIds: sheets.read.map(\.id))
+            let setup = try MappingReview.automaticProfile(from: response, timezone: TimeZone.current.identifier)
+            // The owner may have chosen another folder while this one was read; that folder's setup runs next
+            guard settings?.folder?.id == folder.id else { return }
+            try await drive.write(mappingFileName, data: setup.profile)
+            updated.pickedFiles = sheets.read
+            updated.tabsNotRead = setup.tabsNotRead
+            updated.mappingConfirmedAt = Date()
+            try await saveSettings(updated)
+            remapTabs = []
+            startCopyRefresher()
+            // The copy holds the old setup, so it is read again now rather than at the next 15-minute refresh
+            Task { await self.refreshLocalCopy(force: false) }
+        } catch MappingReviewError.nothingSelected {
+            settingsError = "phOS found no tables with a header row in the sheets in \(folder.name)"
+        } catch {
+            problems.record(error, area: "setup")
+            if let error = error as? ToolsError { noteError(error) }
+            settingsError = "phOS couldn't read your studio folder. \(ErrorCopy(error).message)"
+        }
     }
 
     private func saveSettings(_ updated: StudioSettings) async throws {
@@ -435,6 +494,8 @@ final class AppModel {
         guard let tools, isConnected, !isSyncing else { return }
         isSyncing = true
         defer { isSyncing = false }
+        // Sheets added to or removed from the folder are set up before the reload reads them
+        await setUpFromFolder(force: false)
         // The copy reads alongside the report, so Reload costs one wait, not two
         async let copy: Void = refreshLocalCopy(force: true)
         do {
@@ -454,10 +515,11 @@ final class AppModel {
         await copy
     }
 
-    /// Every launch reloads Google data once the saved sign-in is back; skipped until sheets are picked and their mapping confirmed
+    /// Every launch reloads Google data once the saved sign-in is back; skipped until a folder is chosen
     func syncAfterLaunch() async {
         await restoring?.value
-        guard let settings, !settings.pickedFiles.isEmpty, settings.mappingConfirmedAt != nil else { return }
+        // A chosen folder is always re-checked; a setup from before folders keeps working on its saved sheets
+        guard let settings, settings.folder != nil || (!settings.pickedFiles.isEmpty && settings.mappingConfirmedAt != nil) else { return }
         startCopyRefresher()
         await syncNow()
     }
@@ -468,6 +530,16 @@ final class AppModel {
     func noteResult(_ result: JSONValue) {
         let tabs = tabsNeedingRemap(in: result)
         if result["kind"]?.string == "needs_remap" || result["needsRemap"] != nil { remapTabs = tabs }
+        if !tabs.isEmpty { setUpAgain() }
+    }
+
+    /// A sheet's columns changed: phOS reads the folder again by itself, never asking the owner to map anything. At most once
+    /// in 10 minutes, so a sheet that still does not match after a fresh setup never sets up again and again
+    private func setUpAgain() {
+        guard !isSettingUp, settings?.folder != nil else { return }
+        if let last = lastAutomaticSetup, Date().timeIntervalSince(last) < 10 * 60 { return }
+        lastAutomaticSetup = Date()
+        Task { await self.setUpFromFolder(force: true) }
     }
 
     func noteError(_ error: ToolsError) {
@@ -476,6 +548,8 @@ final class AppModel {
             Task { await forgetSignIn() }
             return
         }
-        if error.needsMappingReview, remapTabs.isEmpty { remapTabs = ["your sheets"] }
+        guard error.needsMappingReview else { return }
+        if remapTabs.isEmpty { remapTabs = ["your sheets"] }
+        setUpAgain()
     }
 }

@@ -190,22 +190,104 @@ nonisolated(unsafe) let suggestionJSON: [String: Any] = [
         #expect(others?.first?["spreadsheetTitle"] as? String == "Studio 2026")
     }
 
-    @Test func addingPickedFilesNeverListsAFileTwice() {
-        var settings = StudioSettings(pickedFiles: [PickedFile(id: "a", name: "Bookings")])
-        settings.add([PickedFile(id: "a", name: "Bookings"), PickedFile(id: "b", name: "Payments")])
-        #expect(settings.pickedFiles.map(\.id) == ["a", "b"])
+    @Test func savesTheRecognisedSetupWithNoReview() throws {
+        let setup = try MappingReview.automaticProfile(from: response, timezone: "Asia/Kolkata")
+        #expect(setup.tabsNotRead.isEmpty)
+        let profile = try JSONSerialization.jsonObject(with: setup.profile) as? [String: Any]
+        let sheets = profile?["sheets"] as? [[String: Any]]
+        #expect(sheets?.first?["entity"] as? String == "Payment")
+        #expect((sheets?.first?["columns"] as? [String: String]) == ["clientName": "Client", "amount": "Amount Paid"])
+    }
+
+    @Test func readsATabMissingARequiredColumnAsWrittenInsteadOfBlockingSetup() throws {
+        var json = suggestionJSON
+        var sheets = json["spreadsheets"] as! [[String: Any]]
+        var tabs = sheets[0]["tabs"] as! [[String: Any]]
+        var payments = tabs[0]
+        var candidate = (payments["candidates"] as! [[String: Any]])[0]
+        candidate["suggestions"] = [["field": "clientName", "header": "Client", "confidence": "high"]]
+        payments["candidates"] = [candidate]
+        payments["recommended"] = ["entity": "Payment", "statusWords": []]
+        tabs[0] = payments
+        sheets[0]["tabs"] = tabs
+        json["spreadsheets"] = sheets
+        let incomplete = try JSONDecoder().decode(MappingSuggestionResponse.self, from: phOSKitTests.json(json))
+
+        let profile = try JSONSerialization.jsonObject(with: MappingReview.automaticProfile(from: incomplete, timezone: "Asia/Kolkata").profile) as? [String: Any]
+
+        #expect((profile?["sheets"] as? [Any])?.isEmpty == true)
+        let others = profile?["otherTabs"] as? [[String: Any]]
+        #expect(others?.map { $0["tab"] as? String } == ["Payments"])
+    }
+}
+
+@Suite struct StudioFolderTests {
+    let bookings = PickedFile(id: "sheetBookings01", name: "Bookings")
+    let payments = PickedFile(id: "sheetPayments01", name: "Payments")
+
+    @Test func setsUpAgainWhenASheetIsAddedToTheFolder() {
+        let settings = StudioSettings(folder: PickedFile(id: "folder01", name: "Studio"), pickedFiles: [bookings], mappingConfirmedAt: Date())
+        #expect(settings.needsSetup(for: [payments, bookings]))
+    }
+
+    @Test func setsUpAgainWhenASheetIsRemovedFromTheFolder() {
+        let settings = StudioSettings(folder: PickedFile(id: "folder01", name: "Studio"), pickedFiles: [bookings, payments], mappingConfirmedAt: Date())
+        #expect(settings.needsSetup(for: [bookings]))
+    }
+
+    @Test func keepsTheSetupWhenTheFolderIsUnchangedInAnotherOrder() {
+        let settings = StudioSettings(folder: PickedFile(id: "folder01", name: "Studio"), pickedFiles: [bookings, payments], mappingConfirmedAt: Date())
+        #expect(!settings.needsSetup(for: [payments, bookings]))
+    }
+
+    @Test func setsUpWhenTheLastSetupNeverFinished() {
+        let settings = StudioSettings(folder: PickedFile(id: "folder01", name: "Studio"), pickedFiles: [bookings])
+        #expect(settings.needsSetup(for: [bookings]))
+    }
+
+    @Test func keepsTheSheetsItReadsWhenAnOlderSheetIsEditedInAFullFolder() {
+        let sheets = (0..<12).map { PickedFile(id: "sheetNumber\(String(format: "%03d", $0))", name: "Sheet \($0)") }
+        // The last setup read sheets 0 to 9; sheet 11 was just edited, so Drive lists it first
+        let settings = StudioSettings(folder: PickedFile(id: "folder01", name: "Studio"), pickedFiles: Array(sheets[0..<10]), mappingConfirmedAt: Date())
+        let choice = settings.sheetsToRead(from: [sheets[11]] + sheets[0..<11])
+        #expect(Set(choice.read) == Set(sheets[0..<10]))
+        #expect(choice.skipped.map(\.id) == [sheets[11].id, sheets[10].id])
+        #expect(!settings.needsSetup(for: choice.read))
+    }
+
+    @Test func fillsFreePlacesWithTheNewestSheets() {
+        let sheets = (0..<12).map { PickedFile(id: "sheetNumber\(String(format: "%03d", $0))", name: "Sheet \($0)") }
+        let choice = StudioSettings(folder: PickedFile(id: "folder01", name: "Studio")).sheetsToRead(from: sheets)
+        #expect(choice.read == Array(sheets[0..<10]))
+        #expect(choice.skipped.map(\.reason) == ["over_limit", "over_limit"])
+    }
+
+    @Test func readsSettingsSavedBeforeFolders() throws {
+        let saved = Data(#"{"version":1,"pickedFiles":[{"id":"sheetBookings01","name":"Bookings"}]}"#.utf8)
+        let settings = try JSONDecoder().decode(StudioSettings.self, from: saved)
+        #expect(settings.folder == nil)
+        #expect(settings.pickedFiles == [bookings])
+    }
+
+    @Test func decodesTheFolderListing() throws {
+        let listing = try JSONDecoder().decode(FolderSheetsResponse.self, from: phOSKitTests.json([
+            "folder": ["id": "folder01", "name": "Studio"], "sheets": [["id": "sheetBookings01", "name": "Bookings"]],
+            "skipped": [["id": "excelLedger01", "name": "Ledger.xlsx", "reason": "not_google_sheet"]],
+        ]))
+        #expect(listing.sheets == [bookings])
+        #expect(listing.skipped.first?.note == "Ledger.xlsx: open it in Google Sheets and save it as a Google Sheet so phOS can read it")
     }
 }
 
 @Suite struct SetupChecklistTests {
     @Test func ticksEachStepFromState() {
-        let settings = StudioSettings(pickedFiles: [PickedFile(id: "a", name: "Bookings")], mappingConfirmedAt: Date())
+        let settings = StudioSettings(folder: PickedFile(id: "f", name: "Studio"), pickedFiles: [PickedFile(id: "a", name: "Bookings")], mappingConfirmedAt: Date())
         let checklist = SetupChecklist(connection: .connected(email: "o@s.test"), settings: settings, firstQuestionAsked: true, remapNeeded: false, localCopy: .on)
         #expect(checklist.isComplete)
     }
 
     @Test func countsEitherAnswerAboutTheLocalCopyAsDone() {
-        let settings = StudioSettings(pickedFiles: [PickedFile(id: "a", name: "Bookings")], mappingConfirmedAt: Date())
+        let settings = StudioSettings(folder: PickedFile(id: "f", name: "Studio"), pickedFiles: [PickedFile(id: "a", name: "Bookings")], mappingConfirmedAt: Date())
         let declined = SetupChecklist(connection: .connected(email: ""), settings: settings, firstQuestionAsked: true, remapNeeded: false, localCopy: .off)
         let unasked = SetupChecklist(connection: .connected(email: ""), settings: settings, firstQuestionAsked: true, remapNeeded: false, localCopy: nil)
         #expect(declined.isComplete)
@@ -214,15 +296,15 @@ nonisolated(unsafe) let suggestionJSON: [String: Any] = [
     }
 
     @Test func startsAllPendingWhenNotConnected() {
-        let checklist = SetupChecklist(connection: .notConnected, settings: StudioSettings(pickedFiles: [PickedFile(id: "a", name: "B")]),
+        let checklist = SetupChecklist(connection: .notConnected, settings: StudioSettings(folder: PickedFile(id: "f", name: "Studio"), pickedFiles: [PickedFile(id: "a", name: "B")]),
                                        firstQuestionAsked: true, remapNeeded: false, localCopy: .on)
         #expect(SetupChecklist.Step.allCases.allSatisfy { checklist.status(of: $0) == .pending })
     }
 
     @Test func marksConfirmedFailedWhenASheetNeedsRemapping() {
-        let settings = StudioSettings(pickedFiles: [PickedFile(id: "a", name: "B")], mappingConfirmedAt: Date())
+        let settings = StudioSettings(folder: PickedFile(id: "f", name: "Studio"), pickedFiles: [PickedFile(id: "a", name: "B")], mappingConfirmedAt: Date())
         let checklist = SetupChecklist(connection: .connected(email: ""), settings: settings, firstQuestionAsked: false, remapNeeded: true, localCopy: nil)
-        #expect(checklist.status(of: .confirmed) == .failed("A sheet's columns changed. Review mapping"))
+        #expect(checklist.status(of: .confirmed) == .failed("A sheet changed. phOS is reading it again"))
     }
 }
 

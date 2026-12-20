@@ -79,7 +79,7 @@ public enum CardPresenter {
         case "ambiguous": return "More than one match. Which one do you mean?"
         case "needs_remap":
             let changed = tabsNeedingRemap(in: result)
-            return "The columns in \(changed.isEmpty ? "a sheet" : changed.joined(separator: ", ")) changed. Review mapping"
+            return "The columns in \(changed.isEmpty ? "a sheet" : changed.joined(separator: ", ")) changed. phOS is reading it again, so ask again in a minute"
         case "nothing_to_send": return result["reason"]?.string ?? "Nothing to send"
         case "no_phone": return "\(result["name"]?.string ?? "This person") has no phone number on your team list. Tell me the number and I'll add it"
         case "not_on_team": return "\(result["query"]?.string ?? "That person") isn't on your team list. Add them with their phone number first"

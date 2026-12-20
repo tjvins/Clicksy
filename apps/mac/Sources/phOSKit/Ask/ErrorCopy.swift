@@ -4,7 +4,8 @@ import Foundation
 public struct ErrorCopy: Sendable, Equatable {
     public let message: String
     public let canRetry: Bool
-    public let opensMappingReview: Bool
+    /// Setup is not finished: the owner chooses their studio folder in Settings
+    public let opensSettings: Bool
     public let correlationId: String?
 
     public static let serviceDown = "phOS can't reach its service right now. Your data is safe in Google Sheets"
@@ -33,9 +34,9 @@ public struct ErrorCopy: Sendable, Equatable {
     private init(copyFor code: String, status: Int, message: String, correlationId: String?) {
         switch code {
         case "MAPPING_MISSING":
-            self.init(message: "Finish setup: confirm which sheets phOS reads", canRetry: false, opensMappingReview: true, correlationId: correlationId)
+            self.init(message: "Finish setup: choose your studio folder in Settings > Integrations", canRetry: false, opensSettings: true, correlationId: correlationId)
         case "MAPPING_INVALID", "SHEET_STRUCTURE_CHANGED":
-            self.init(message: "Your sheet's columns changed. Review mapping", canRetry: false, opensMappingReview: true, correlationId: correlationId)
+            self.init(message: "One of your sheets changed. phOS is reading your folder again, so try again in a minute", canRetry: true, correlationId: correlationId)
         case "RATE_LIMITED", "AI_BUSY":
             self.init(message: "phOS is busy. Try again in a minute", canRetry: true, correlationId: correlationId)
         case "UNAUTHENTICATED", "GOOGLE_TOKEN_INVALID", "GOOGLE_ACCESS_MISSING":
@@ -51,10 +52,10 @@ public struct ErrorCopy: Sendable, Equatable {
         }
     }
 
-    public init(message: String, canRetry: Bool, opensMappingReview: Bool = false, correlationId: String? = nil) {
+    public init(message: String, canRetry: Bool, opensSettings: Bool = false, correlationId: String? = nil) {
         self.message = message
         self.canRetry = canRetry
-        self.opensMappingReview = opensMappingReview
+        self.opensSettings = opensSettings
         self.correlationId = correlationId
     }
 }

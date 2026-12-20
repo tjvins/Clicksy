@@ -112,7 +112,8 @@ private struct MenuHeaderView: View {
     }
 
     private var statusText: String {
-        if !model.remapTabs.isEmpty { return "Sheet columns changed. Review mapping" }
+        if model.isSettingUp { return "Reading your studio folder…" }
+        if !model.remapTabs.isEmpty { return model.settings?.folder == nil ? "Sheets changed. Choose your studio folder" : "A sheet changed. Reading it again…" }
         if model.isSyncing { return "Syncing Google data…" }
         switch model.connection {
         case .connected: return model.syncError == nil ? syncedText(model.lastSync) : "Last sync failed"

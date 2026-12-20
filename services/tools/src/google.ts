@@ -8,7 +8,16 @@ const DRIVE = "https://www.googleapis.com/drive/v3";
 const SHEETS = "https://sheets.googleapis.com/v4/spreadsheets";
 const TOKEN_INFO = "https://oauth2.googleapis.com/tokeninfo";
 
-export const REQUIRED_SCOPES = ["https://www.googleapis.com/auth/drive.file", "https://www.googleapis.com/auth/drive.appdata"];
+/**
+ * `drive.readonly` lists and reads every file in the folder the owner picks (a picked folder under `drive.file` would show
+ * none of its files); `spreadsheets` writes confirmed changes into those sheets; `drive.file` creates the Activity sheet
+ */
+export const REQUIRED_SCOPES = [
+  "https://www.googleapis.com/auth/drive.file",
+  "https://www.googleapis.com/auth/drive.appdata",
+  "https://www.googleapis.com/auth/drive.readonly",
+  "https://www.googleapis.com/auth/spreadsheets",
+];
 
 /** Picker ids are base64url-like; anything else is refused before it reaches a Google URL */
 export const SPREADSHEET_ID = /^[A-Za-z0-9_-]{10,128}$/;
@@ -127,7 +136,78 @@ export async function readSpreadsheetInfo(token: string, spreadsheetId: string):
   return { title: body.properties?.title ?? "", tabs };
 }
 
-/** Oldest spreadsheet phOS created with this role tag; drive.file only shows files phOS made or the owner picked */
+const FOLDER_MIME = "application/vnd.google-apps.folder";
+const SHEET_MIME = "application/vnd.google-apps.spreadsheet";
+// Spreadsheet files the Sheets API cannot read; named to the owner so a missing Excel register is never a silent gap
+const OTHER_SPREADSHEET_MIMES = new Set([
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.ms-excel",
+  "text/csv",
+  "application/vnd.oasis.opendocument.spreadsheet",
+]);
+const MAX_FOLDER_DEPTH = 3;
+const MAX_FOLDER_ENTRIES = 200;
+
+export type DriveEntry = { id: string; name: string; mimeType: string; modifiedTime: string };
+export type FolderContents = { name: string; sheets: DriveEntry[]; otherSpreadsheets: DriveEntry[] };
+
+/**
+ * Google Sheets in a folder and its subfolders (up to 3 levels, 200 entries), newest first. Excel, CSV and ODS files are
+ * returned apart, since only Google Sheets can be read. Photos, videos and other files are never listed, so a folder full
+ * of shoot images cannot crowd the sheets out. A file id that is not a folder is refused
+ */
+export async function listFolderSheets(token: string, folderId: string): Promise<FolderContents> {
+  const notFound = new AppError(404, "FOLDER_NOT_ACCESSIBLE", "phOS cannot open that folder. Choose it again in Settings");
+  const url = `${DRIVE}/files/${encodeURIComponent(folderId)}?fields=name,mimeType&supportsAllDrives=true`;
+  const folder = await readJson<{ name?: string; mimeType?: string }>(await callGoogle({ token, url, notFound }));
+  if (folder.mimeType !== FOLDER_MIME) throw new AppError(422, "NOT_A_FOLDER", "Choose a folder, not a file");
+  const entries: DriveEntry[] = [];
+  let level = [folderId];
+  for (let depth = 0; depth < MAX_FOLDER_DEPTH && level.length > 0 && entries.length < MAX_FOLDER_ENTRIES; depth += 1) {
+    const found = await listChildren(token, level, MAX_FOLDER_ENTRIES - entries.length);
+    entries.push(...found);
+    level = found.filter((entry) => entry.mimeType === FOLDER_MIME).map((entry) => entry.id);
+  }
+  const newestFirst = (a: DriveEntry, b: DriveEntry) => b.modifiedTime.localeCompare(a.modifiedTime);
+  return {
+    name: folder.name ?? "",
+    sheets: entries.filter((entry) => entry.mimeType === SHEET_MIME).sort(newestFirst),
+    otherSpreadsheets: entries.filter((entry) => OTHER_SPREADSHEET_MIMES.has(entry.mimeType)).sort(newestFirst),
+  };
+}
+
+// Parents per query: one Drive call covers many subfolders, so a folder with a subfolder per shoot stays a handful of calls
+const PARENTS_PER_QUERY = 40;
+const LISTED_MIMES = [FOLDER_MIME, SHEET_MIME, ...OTHER_SPREADSHEET_MIMES];
+
+/** Folders and spreadsheet files directly inside these folders, one query per 40 parents, following Drive's pages */
+async function listChildren(token: string, folderIds: readonly string[], limit: number): Promise<DriveEntry[]> {
+  const entries: DriveEntry[] = [];
+  for (let start = 0; start < folderIds.length && entries.length < limit; start += PARENTS_PER_QUERY) {
+    // Folder ids are Drive's own (checked against SPREADSHEET_ID: letters, digits, - and _), so they are safe in the query
+    const parents = folderIds.slice(start, start + PARENTS_PER_QUERY).map((id) => `'${id}' in parents`).join(" or ");
+    const kinds = LISTED_MIMES.map((mime) => `mimeType = '${mime}'`).join(" or ");
+    let pageToken: string | undefined;
+    do {
+      const query = new URLSearchParams({
+        q: `(${parents}) and (${kinds}) and trashed = false`,
+        fields: "nextPageToken,files(id,name,mimeType,modifiedTime)",
+        pageSize: String(MAX_FOLDER_ENTRIES),
+        supportsAllDrives: "true",
+        includeItemsFromAllDrives: "true",
+        ...(pageToken ? { pageToken } : {}),
+      });
+      const list = await readJson<{ nextPageToken?: string; files?: Partial<DriveEntry>[] }>(await callGoogle({ token, url: `${DRIVE}/files?${query}` }));
+      for (const file of list.files ?? []) {
+        if (file.id && SPREADSHEET_ID.test(file.id)) entries.push({ id: file.id, name: file.name ?? "Untitled", mimeType: file.mimeType ?? "", modifiedTime: file.modifiedTime ?? "" });
+      }
+      pageToken = list.nextPageToken;
+    } while (pageToken && entries.length < limit);
+  }
+  return entries.slice(0, limit);
+}
+
+/** Oldest spreadsheet phOS created with this role tag (a `drive.file` file, so only phOS's own) */
 export async function findTaggedSpreadsheet(token: string, role: string): Promise<string | null> {
   const query = new URLSearchParams({
     q: `appProperties has { key='clicksyRole' and value='${role}' } and mimeType = 'application/vnd.google-apps.spreadsheet' and trashed = false`,

@@ -81,7 +81,7 @@ struct TalkView: View {
                     }
                     ForEach(talk.conversation.entries) { entry in
                         EntryView(entry: entry, choose: { choice in Task { await talk.choose(choice) } },
-                                  reviewMapping: { openSettings() }, reload: { Task { await app.syncNow() } })
+                                  reload: { Task { await app.syncNow() } })
                             .id(entry.id)
                         if talk.changes.entryId == entry.id {
                             ChangeCardView(changes: talk.changes, cancel: { talk.cancelChange() },
@@ -92,7 +92,7 @@ struct TalkView: View {
                         UserBubble(text: voice.liveTranscript).opacity(0.7)
                     }
                     if !voice.liveReply.isEmpty {
-                        EntryView(entry: .init(role: .assistant, text: voice.liveReply), choose: { _ in }, reviewMapping: {}, reload: {}).opacity(0.7)
+                        EntryView(entry: .init(role: .assistant, text: voice.liveReply), choose: { _ in }, reload: {}).opacity(0.7)
                     }
                     Color.clear.frame(height: 1).id("bottom")
                 }
@@ -146,8 +146,8 @@ struct TalkView: View {
         case .failed(let copy, let retry):
             VStack(alignment: .leading, spacing: 6) {
                 Banner(symbol: "exclamationmark.triangle.fill", text: copy.message, tone: copy.canRetry ? .warning : .danger,
-                       actionTitle: copy.opensMappingReview ? "Review mapping" : retry != nil && copy.canRetry ? "Retry" : nil) {
-                    if copy.opensMappingReview { openSettings() } else { Task { await talk.retry() } }
+                       actionTitle: copy.opensSettings ? "Open Settings" : retry != nil && copy.canRetry ? "Retry" : nil) {
+                    if copy.opensSettings { openSettings() } else { Task { await talk.retry() } }
                 }
                 if let id = copy.correlationId {
                     Text("Reference \(id)").font(.system(size: 11)).foregroundStyle(.secondary).textSelection(.enabled)
@@ -219,7 +219,6 @@ private struct UserBubble: View {
 private struct EntryView: View {
     let entry: Conversation.Entry
     let choose: (String) -> Void
-    let reviewMapping: () -> Void
     let reload: () -> Void
 
     var body: some View {
@@ -229,7 +228,7 @@ private struct EntryView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(entry.text).font(.system(size: 13)).textSelection(.enabled)
                 ForEach(Array(entry.cards.enumerated()), id: \.offset) { _, card in
-                    AnswerCardView(display: CardPresenter.present(card), syncedAt: entry.syncedAt, choose: choose, reviewMapping: reviewMapping, reload: reload)
+                    AnswerCardView(display: CardPresenter.present(card), syncedAt: entry.syncedAt, choose: choose, reload: reload)
                 }
                 if let refusal = entry.refusal { ChangeRefusalView(refusal: refusal, choose: choose) }
             }
@@ -241,7 +240,6 @@ struct AnswerCardView: View {
     let display: CardDisplay
     let syncedAt: Date?
     let choose: (String) -> Void
-    let reviewMapping: () -> Void
     let reload: () -> Void
 
     var body: some View {
@@ -279,9 +277,6 @@ struct AnswerCardView: View {
                 }
                 if let message = display.crewMessage {
                     CrewMessageView(draft: message)
-                }
-                if display.needsRemap {
-                    Button("Review mapping", action: reviewMapping).controlSize(.small)
                 }
                 Text(sourceLine).font(.system(size: 11)).foregroundStyle(.secondary)
                 if let syncedAt, syncedAt.addingTimeInterval(StudioCopy.staleAfter) < Date() {

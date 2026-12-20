@@ -100,7 +100,7 @@ func fakeIDToken(email: String) -> String {
 let testConfig = phOSConfig(toolsURL: URL(string: "https://tools.example.test")!,
                                googleClientID: "1234-abc.apps.googleusercontent.com", pickerAPIKey: "", pickerAppID: "")
 
-let fullScope = "openid email \(GoogleScope.driveFile) \(GoogleScope.driveAppData)"
+let fullScope = (["openid", "email"] + GoogleScope.required).joined(separator: " ")
 
 func tokenReply(refresh: String? = "refresh-1", access: String = "access-1", scope: String = fullScope) -> Data {
     var body: [String: Any] = ["access_token": access, "expires_in": 3600, "id_token": fakeIDToken(email: "owner@studio.test"), "scope": scope]

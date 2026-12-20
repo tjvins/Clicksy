@@ -15,7 +15,7 @@ public enum ToolsError: Error, Equatable, CustomStringConvertible {
         }
     }
 
-    /// The owner must review the mapping before answers from those sheets come back
+    /// The saved setup no longer matches the sheets; phOS sets itself up again from the folder
     public var needsMappingReview: Bool {
         ["MAPPING_MISSING", "MAPPING_INVALID", "SHEET_STRUCTURE_CHANGED"].contains(code)
     }
@@ -41,6 +41,11 @@ public struct ToolsClient: Sendable {
         self.baseURL = baseURL
         self.account = account
         self.session = session
+    }
+
+    /// The Google Sheets setup reads from the owner's folder, and the files it leaves out
+    public func folderSheets(folderId: String) async throws -> FolderSheetsResponse {
+        try await post("v1/mapping/folder-sheets", body: ["folderId": folderId], timeout: 30)
     }
 
     /// Setup reads every picked sheet and asks the AI to recognise them, so it may take up to a minute

@@ -80,7 +80,7 @@ The widget is a camera lens and moves like one (owner decision 2026-12-16). Iris
 - macOS Reduce Motion: no scaling, shake, tilt, rotation, idle moves or pointer watching; states show as a still ring colour and the dot stays lit without blinking
 - Hidden widget or a hidden screen runs no animation
 - Settings window opens at 920 x 540 (min 760 x 420), resizable, titled by the selected tab, toolbar tabs centred; cards fill the width (no fixed width caps); two-column card grids where rows are short; Integrations puts the Setup steps in a 260 pt side panel beside the Drive card
-- First run: welcome, then Connect Google Drive, pick sheets, review mapping, first question; microphone permission is asked at the first Talk, not during setup
+- First run: welcome, then Connect Google Drive, choose the studio folder (phOS reads it by itself), first question; microphone permission is asked at the first Talk, not during setup
 
 ## 4. Copy Rules
 

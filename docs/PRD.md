@@ -31,7 +31,7 @@ phOS is an AI studio assistant for photography studio owners that lives in the m
 All "must" items ship in the first release (full MVP, decided 2026-12-15)
 
 ### 3.1 Setup and data connection - must
-- Sign in with Google; connect Google Drive; pick the studio's sheets and docs (phOS can open only the files picked)
+- Sign in with Google; connect Google Drive; choose the studio's folder; phOS reads every Google Sheet in it and sets itself up with no column mapping
 - phOS works out what each sheet, column and status word means, whatever the studio calls them (bookings, events, crew, clients, payments, projects, enquiries, or not used); the owner confirms in plain words with a few clicks
 - A setup checklist that ticks itself: connected, sheets picked, columns confirmed, first question asked
 - Re-mapping prompt when a sheet's structure changes, instead of answering wrongly
@@ -86,7 +86,7 @@ The owner chooses in Settings and can switch at any time:
 - Lists gaps that make answers unreliable: bookings with no phone, payments with no date, events with no venue, duplicate clients, unreadable amounts or dates
 
 ### 3.11 Use from Claude and ChatGPT - must
-- Owners add phOS as a connector in Claude or ChatGPT and sign in with Google; the same read-only questions work there with the same numbers, including questions about any column of the picked sheets
+- Owners add phOS as a connector in Claude or ChatGPT and sign in with Google; the same read-only questions work there with the same numbers, including questions about any column of the folder's sheets
 - Each connected AI app is listed in Settings and can be disconnected
 
 ### 3.12 Trust, privacy and control - must
