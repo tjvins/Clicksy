@@ -107,13 +107,34 @@ The owner chooses in Settings and can switch at any time:
 - Cancel marks the record cancelled (bookings) or lost (enquiries); phOS never removes a row. Records that cannot be cancelled open in Google Sheets
 - Only from the phOS Mac app; Claude and ChatGPT stay read-only
 
-### 3.15 Plans, free trial and AI usage - must before the first paying studio (decided 2026-12-17)
-- phOS supplies the AI. The owner never enters a Gemini, OpenRouter or any other AI key; the studio pays phOS, and AI usage is phOS's main revenue
-- Low-priced plan: a small monthly fee with a fair-use number of questions included, plus top-up packs. The monthly fee also covers studios that mostly ask from Claude or ChatGPT, where phOS pays for no AI. Prices are set from the cost per question measured in the pilot
-- Free trial: 3 days or a question cap, whichever ends first, on the same AI as paid plans (never a weaker or free model, so the trial shows the real product and studio data never goes to a provider that may train on it). Gemini Live is limited in the trial
-- The owner sees usage in their own words, never "tokens": questions left, Live voice minutes left, renewal date, in Settings and in the talk panel when running low
-- Warning at 20% left. phOS never stops in the middle of a conversation; at zero, questions that need no cloud AI keep working (Full Jarvis on-device answers, briefing, reminders), and the talk panel offers Top up
-- Payment outside the App Store (the app ships as a DMG)
+### 3.15 Plans, free trial and AI usage - must before the first paying studio (decided 2026-12-17, yearly plan and prices 2026-12-20)
+- phOS supplies the AI. The owner never enters a Gemini, OpenRouter or any other AI key; the studio pays phOS. The yearly fee is the base revenue and recharge packs are the usage revenue
+- **One yearly plan: ₹4,999 a year, GST included, paid once** (owner decision 2026-12-20: South Indian studio owners will not pay a monthly fee). No monthly fee anywhere in the product. No auto-debit: the owner renews by hand, reminded 30, 7 and 1 days before
+- **Included every month**, reset on the same date each month from the purchase date (the last day of a shorter month when that date does not exist), unused allowance not carried over:
+  - 75 questions, typed or spoken in normal voice (Hybrid, and Full Jarvis questions handed to the cloud)
+  - Each dropped photo, screenshot or PDF counts as 2 questions
+  - 10 Gemini Live voice minutes
+  - A question that reads a long PDF from the studio folder counts by its real AI cost when that is over 3 normal questions (the extra is named in the answer)
+- **Never counted:** morning briefing, reminders, Full Jarvis on-device answers, small talk, setup, and questions from Claude or ChatGPT over MCP. A failed answer (timeout, AI error, nothing read) is never counted
+- **Recharge packs** (GST included), used only after the month's allowance is gone, kept while the plan is active and carried into the next year on renewal; lost only when the plan is not renewed by the end of its 3-day grace:
+
+| Pack | Gives |
+|---|---|
+| ₹99 | 30 questions |
+| ₹199 | 70 questions |
+| ₹99 | 10 Live minutes |
+| ₹199 | 20 Live minutes |
+| ₹499 | 60 Live minutes |
+| ₹499 Season pack | 150 questions + 20 Live minutes |
+
+- **Free trial:** 3 days, or 20 questions and 5 Live minutes, whichever ends first, once per Google account, on the same AI as paid plans (never a weaker or free model, so the trial shows the real product and studio data never goes to a provider that may train on it)
+- The owner sees usage only as questions and Live minutes, never "tokens", in a **Usage** tab and a **Subscription** tab in Settings (DESIGN.md)
+- Warning in the talk panel at 20% left (allowance plus packs). phOS never stops in the middle of an answer. At zero questions the talk panel says so and offers Recharge; at zero Live minutes the conversation finishes its reply, switches to normal voice (which uses questions) and offers a ₹99 voice pack
+- **Plan ended, 3-day grace (owner decision 2026-12-20):** for 3 days after the end date the owner has 5 questions in total (a drop counts as 2) and 5 Live minutes in total; briefing, reminders and Claude or ChatGPT keep working. The talk panel says "Your plan ended today. You have 5 questions and 5 voice minutes for the next 3 days. Renew to keep asking", then "4 of 5 grace questions left · Renew" and "3 of 5 grace minutes left · Renew"; when the grace minutes are used the reply finishes and phOS switches to normal voice. After the 5 questions or the 3 days, everything stops with "Renew to keep using phOS" until renewal. Renewing before or during grace extends from the original end date, never from today. A trial that ends has no grace
+- Refunds: the yearly plan within 7 days of purchase if fewer than 10 questions were used; packs are not refundable; the WhatsApp add-on follows 3.18
+- Payment by UPI, cards or net banking on a Razorpay page outside the app (the app ships as a DMG, no App Store); every payment has a downloadable GST invoice
+- **Every number here is set by the operator** in the Operator Console (3.20) without a release: plan price and allowance, drop weight, folder-PDF threshold, packs (add, edit, switch off), trial, grace days, grace questions, grace Live minutes, refund window, WhatsApp add-on price. A plan keeps the terms it was bought with for its whole year; changes apply to new purchases and renewals only
+- Allowance and pack sizes rest on ~24k tokens a question on Gemini 3.5 Flash (₹1.50 with caching, ₹5 a Live minute); the pilot measures the real figure and the 75 comes down before launch if it is higher
 
 ### 3.17 Drop anything on the lens - must (decided 2026-12-17)
 - The owner drags a screenshot, photo or PDF onto the floating widget; phOS reads it and shows a proposed change with Confirm (same flow as 3.14), never a silent write
@@ -124,7 +145,7 @@ The owner chooses in Settings and can switch at any time:
 ### 3.18 WhatsApp for crew - must (decided 2026-12-17)
 - Owner only, from the phOS Mac app (never over MCP). Messages go from a separate studio WhatsApp number linked once by QR code, not the owner's personal number and not the official Business API; the owner accepts the risk of WhatsApp banning that number
 - The WhatsApp connection runs on phOS's own WhatsApp gateway (changed 2026-12-18), one session per studio; the owner links and unlinks it from the Mac app, and unlinking deletes the session. Messages go out only while the Mac is on (same trade-off as reminders)
-- **Paid add-on (decided 2026-12-18):** WhatsApp is charged separately from the plan in 3.15, as a monthly add-on priced from the gateway cost per linked number plus margin. Before buying, the owner sees what it does, the price, and that WhatsApp may ban the studio number (an unofficial connection), and accepts that in writing with the refund rule. phOS sets up the studio's WhatsApp connection on request after purchase; the owner then links the number by QR in the app. Without the add-on, or after it lapses, nothing is sent; after a grace period the linked number is unlinked and its session deleted. The owner never sees a key, session id or gateway address
+- **Paid add-on (decided 2026-12-18):** WhatsApp is charged separately from the plan in 3.15, as a yearly add-on (changed 2026-12-20: no monthly fees), bought in the Subscription tab and priced from the gateway cost per linked number plus margin. Before buying, the owner sees what it does, the price, and that WhatsApp may ban the studio number (an unofficial connection), and accepts that in writing with the refund rule. phOS sets up the studio's WhatsApp connection on request after purchase; the owner then links the number by QR in the app. Without the add-on, or after it lapses, nothing is sent; after a grace period the linked number is unlinked and its session deleted. The owner never sees a key, session id or gateway address
 - **Assign tasks:** "Assign the Sharma wedding to Sundar" finds Sundar's phone on the studio's team tab (name, phone, role; recognised like the other tabs, decided 2026-12-18), shows the message and recipient, and sends only after the owner taps Send. The assignment is also written to the sheet through the 3.14 change flow. Two matching names get a question back; a missing phone number is asked for and offered to be saved to the sheet
 - **Event-day reminders:** once switched on in Settings, each assigned crew member gets an automatic WhatsApp on the event day: event, client, call time, venue map link and the contact person on site
 - **Shoot-day check-in:** at each crew member's call time phOS asks "Reached <venue>?"; the owner sees who has arrived ("3 of 4 at the Taj, Arjun not yet")
@@ -136,6 +157,16 @@ The owner chooses in Settings and can switch at any time:
 - The link is sent from the studio WhatsApp number after the owner taps Send (or copied by the owner)
 - Answers are never written into the studio's records directly: phOS shows them to the owner as a proposed booking with Confirm (3.14 flow)
 - The studio data in the answers is never readable by phOS's server: answers are encrypted in the client's browser to a key held on the owner's Mac and collected by the Mac (phOS holds no Google access when the client submits). Open: needs the owner's sign-off on keeping that ciphertext in Workers KV until collected
+
+### 3.20 Operator Console - must before the first paying studio (decided 2026-12-20)
+- A private web page for the phOS operator only, never for studio owners: change prices and rules (3.15) and Razorpay keys without a release, and look after studios
+- **Configure:** yearly plan (price, questions and Live minutes a month), counting rules (questions per drop, folder-PDF threshold, grace days, grace questions, grace Live minutes, refund window), recharge packs (add, edit, switch on or off: name, price, questions, Live minutes), free trial (days, question cap, Live minute cap), WhatsApp add-on price, Razorpay key id, key secret and webhook secret (write-only: once saved only the last 4 characters show)
+- **Studios:** find by owner email; see plan, usage and payments; grant or extend a plan (the pilot), add a pack, record a refund, suspend or reactivate
+- **Safe changes:** every value has limits (a price from ₹1 to ₹50,000, never ₹0); before saving the console shows old and new values and asks the operator to type CONFIRM; every change and studio action is in an audit log with who, when and from where, and any earlier version can be restored in one click; each change sends a WhatsApp alert to the operator's own number
+- **Team accounts (owner decision 2026-12-20):** the operator adds a teammate by Google email (before or after their first sign-in) and switches Billing off for them, with an optional end date. A team account has no limits, trial, grace or payment prompts; the WhatsApp add-on is included (set up on request). Usage is still counted: the Usage tab shows "Team account · no limits" and the Subscription tab only "Team account, provided by phOS". A WhatsApp alert goes to the operator when one team account's AI cost passes a monthly amount (default ₹1,000), without cutting access. On the end date, or when switched back on, the account starts a fresh trial (or the operator grants a plan); nothing used while off is ever charged. Team accounts are listed separately and left out of payments and Reconcile
+- **Billing enforcement switch:** one switch for everyone. Off = nobody is blocked by limits, trial end or plan end, while usage is still counted (for the pilot or a Razorpay outage); a WhatsApp reminder goes to the operator every 7 days while it stays off
+- Both are settings in the console, never code: no release is needed to add a teammate or switch enforcement
+- **Reconcile:** compare Razorpay payments for a date range with phOS's records and list any missing or extra (team accounts left out)
 
 ### 3.16 Later
 - Google Calendar: add confirmed shoots automatically

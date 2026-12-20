@@ -29,7 +29,8 @@ export function buildApp(getGoogleKey: JWTVerifyGetKey) {
     const startedAt = Date.now();
     c.set("correlationId", correlationId);
     await next();
-    c.header(CORRELATION_HEADER, correlationId);
+    // A 101 carries the Live relay's socket; rebuilding the response to add a header could lose it
+    if (c.res.status !== 101) c.header(CORRELATION_HEADER, correlationId);
     writeLog("info", "request", {
       correlationId,
       method: c.req.method,
@@ -55,7 +56,7 @@ export function buildApp(getGoogleKey: JWTVerifyGetKey) {
 
   app.use("/v1/*", requireGoogleUser(getGoogleKey));
   app.use("/v1/ask", limitPerStudio("ASK_RATE_LIMITER"));
-  app.use("/v1/live/token", limitPerStudio("LIVE_TOKEN_RATE_LIMITER"));
+  app.use("/v1/live/*", limitPerStudio("LIVE_TOKEN_RATE_LIMITER"));
   app.use("/v1/tools/*", limitPerStudio("TOOLS_RATE_LIMITER"));
   app.use("/v1/activity", limitPerStudio("TOOLS_RATE_LIMITER"));
   app.use("/v1/changes/*", limitPerStudio("TOOLS_RATE_LIMITER"));
@@ -68,7 +69,7 @@ export function buildApp(getGoogleKey: JWTVerifyGetKey) {
   app.use("/v1/account/sign-out-everywhere", limitPerStudio("TOOLS_RATE_LIMITER"));
   app.use("/v1/account/ai-apps/*", limitPerStudio("TOOLS_RATE_LIMITER"));
   app.use("/v1/ask", requireGoogleAccess());
-  app.use("/v1/live/token", requireGoogleAccess());
+  app.use("/v1/live/*", requireGoogleAccess());
   app.use("/v1/tools/*", requireGoogleAccess());
   app.use("/v1/activity", requireGoogleAccess());
   app.use("/v1/changes/*", requireGoogleAccess());
@@ -77,7 +78,7 @@ export function buildApp(getGoogleKey: JWTVerifyGetKey) {
   app.use("/v1/jarvis/session", requireGoogleAccess());
   app.use("/v1/whatsapp/*", requireGoogleAccess());
   app.route("/v1/ask", askRoute);
-  app.route("/v1/live/token", liveRoute);
+  app.route("/v1/live", liveRoute);
   app.route("/v1/tools", toolsRoute);
   app.route("/v1/activity", activityRoute);
   app.route("/v1/changes", changesRoute);

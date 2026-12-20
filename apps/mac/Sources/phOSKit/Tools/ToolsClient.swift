@@ -87,8 +87,15 @@ public struct ToolsClient: Sendable {
         guard reply.appended == rows.count else { throw ToolsError.malformedResponse("activity: \(reply.appended) of \(rows.count) rows appended") }
     }
 
-    public func liveToken() async throws -> LiveGrant {
-        try await post("v1/live/token", body: [String: String]())
+    /// The Gemini Live relay's WebSocket request, signed in like every other call
+    public func liveSocketRequest() async throws -> URLRequest {
+        let tokens = try await account.currentTokens()
+        var components = URLComponents(url: baseURL.appending(path: "v1/live/socket"), resolvingAgainstBaseURL: false)!
+        components.scheme = components.scheme == "http" ? "ws" : "wss"
+        var request = URLRequest(url: components.url!)
+        request.setValue("Bearer \(tokens.idToken)", forHTTPHeaderField: "Authorization")
+        request.setValue(tokens.accessToken, forHTTPHeaderField: "X-Google-Access-Token")
+        return request
     }
 
     /// Full Jarvis: rules, fence nonce and tool declarations for the on-device model; the Worker calls no AI for it

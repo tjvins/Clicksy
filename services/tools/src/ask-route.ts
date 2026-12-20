@@ -25,9 +25,10 @@ import { Hono, type Context } from "hono";
 import { z } from "zod";
 import type { AppEnv } from "./env";
 import { AppError } from "./errors";
-import { generateContent, type GeminiContent, type GeminiPart } from "./gemini";
+import { GeminiUsage, generateContent, type GeminiContent, type GeminiPart } from "./gemini";
 import { describeForModel, linkRefusal, proposeChange } from "./changes-route";
 import { loadStudioData, readMappingProfile } from "./studio-data";
+import { writeLog } from "./log";
 import { logToolCall } from "./tools-route";
 import { DOCUMENT_RULES, DOCUMENT_TOOL_DECLARATIONS, isDocumentTool, runDocumentTool } from "./document-tools";
 
@@ -61,7 +62,8 @@ askRoute.post("/", async (c) => {
   const data = await loadStudioData(token, profile, ENTITY_NAMES, undefined, true);
   // One deadline for the whole answer, inside the Mac app's 30 s wait; a PDF read inside it shares the same deadline
   const signal = AbortSignal.timeout(ASK_DEADLINE_MS);
-  const session = new AskSession(c, { today: todayInTimeZone(profile.timezone, syncedAt) }, data, profile, signal);
+  const usage = new GeminiUsage();
+  const session = new AskSession(c, { today: todayInTimeZone(profile.timezone, syncedAt) }, data, profile, signal, usage);
   const documents = profile.documents ?? [];
   const system = buildSystemInstruction(session.nonce, session.ctx.today, profile.timezone, buildSheetMap(data.tabs)) + CHANGE_RULES +
     (documents.length > 0 ? DOCUMENT_RULES(session.nonce, documents) : "");
@@ -80,20 +82,25 @@ askRoute.post("/", async (c) => {
     { role: "user", parts: [{ text: input.data.question }] },
   ];
 
-  for (let round = 0; round < MAX_ROUNDS; round += 1) {
-    const reply = await generateContent(apiKey, { system, contents, tools, signal });
-    contents.push(reply);
-    const calls = reply.parts.flatMap((part) => ("functionCall" in part ? [part.functionCall] : []));
-    if (calls.length === 0) return c.json(await session.buildAnswerResponse(readText(reply.parts), syncedAt));
-    const responses: GeminiPart[] = [];
-    for (const call of calls) {
-      responses.push({ functionResponse: { name: call.name, response: await session.callTool(call.name, call.args ?? {}) } });
-      // A proposal ends the question: the owner confirms on screen, so the model gets no turn to call it saved
-      if (session.change) return c.json(session.buildChangeResponse(session.change, syncedAt));
+  try {
+    for (let round = 0; round < MAX_ROUNDS; round += 1) {
+      const reply = await generateContent(apiKey, { system, contents, tools, signal, usage });
+      contents.push(reply);
+      const calls = reply.parts.flatMap((part) => ("functionCall" in part ? [part.functionCall] : []));
+      if (calls.length === 0) return c.json(await session.buildAnswerResponse(readText(reply.parts), syncedAt));
+      const responses: GeminiPart[] = [];
+      for (const call of calls) {
+        responses.push({ functionResponse: { name: call.name, response: await session.callTool(call.name, call.args ?? {}) } });
+        // A proposal ends the question: the owner confirms on screen, so the model gets no turn to call it saved
+        if (session.change) return c.json(session.buildChangeResponse(session.change, syncedAt));
+      }
+      contents.push({ role: "user", parts: responses });
     }
-    contents.push({ role: "user", parts: responses });
+    throw new AppError(502, "AI_NO_ANSWER", "phOS could not finish that answer. Try asking more simply");
+  } finally {
+    // One line per question, failed ones too: Google bills the calls that were made
+    writeLog("info", "gemini usage", { correlationId: c.get("correlationId"), kind: "ask", ...usage.toLog() });
   }
-  throw new AppError(502, "AI_NO_ANSWER", "phOS could not finish that answer. Try asking more simply");
 });
 
 function readText(parts: GeminiPart[]): string {
@@ -118,6 +125,7 @@ class AskSession {
     private readonly data: StudioData,
     private readonly profile: MappingProfile,
     private readonly signal: AbortSignal,
+    private readonly usage: GeminiUsage,
   ) {}
 
   /** Returns what the model sees. Refusals are explained to the model so it can correct itself or tell the owner */
@@ -152,7 +160,7 @@ class AskSession {
   private async readDocument(name: string, args: Record<string, unknown>): Promise<Record<string, unknown>> {
     const documents = this.profile.documents ?? [];
     try {
-      const result = await runDocumentTool(name, args, { token: this.c.get("googleAccessToken"), apiKey: this.c.env.GEMINI_API_KEY ?? "", documents, signal: this.signal });
+      const result = await runDocumentTool(name, args, { token: this.c.get("googleAccessToken"), apiKey: this.c.env.GEMINI_API_KEY ?? "", documents, signal: this.signal, usage: this.usage });
       logToolCall(this.c, name, result.logged);
       return { result: fenceSheetData(this.nonce, result.forModel) };
     } catch (err) {

@@ -1,6 +1,6 @@
 import { fenceSheetData, type DocumentRef } from "@phos/studio-core";
 import { z } from "zod";
-import type { FunctionDeclaration } from "./gemini";
+import type { FunctionDeclaration, GeminiUsage } from "./gemini";
 import { readDocumentText } from "./folder-documents";
 
 const KIND_LABELS: Record<DocumentRef["kind"], string> = { google_doc: "Google Doc", word: "Word document", pdf: "PDF", text: "text file" };
@@ -49,7 +49,7 @@ export function isDocumentTool(name: string): boolean {
   return DOCUMENT_TOOL_DECLARATIONS.some((tool) => tool.name === name);
 }
 
-type DocumentToolContext = { token: string; apiKey: string; documents: readonly DocumentRef[]; signal: AbortSignal };
+type DocumentToolContext = { token: string; apiKey: string; documents: readonly DocumentRef[]; signal: AbortSignal; usage: GeminiUsage };
 /** `forModel` is fenced by the caller; `logged` names only the outcome kind, so no document text reaches the Activity sheet */
 type DocumentToolResult = { forModel: unknown; logged: { kind: string } };
 
@@ -64,7 +64,7 @@ export async function runDocumentTool(name: string, args: Record<string, unknown
   if (matches.length === 0) return { forModel: { kind: "not_found", documents: listed }, logged: { kind: "not_found" } };
   if (matches.length > 1) return { forModel: { kind: "ambiguous", matches: matches.map((match) => match.label) }, logged: { kind: "ambiguous" } };
   const [{ doc, label }] = matches as [{ doc: DocumentRef; label: string }];
-  const { text, isCut } = await readDocumentText(ctx.token, ctx.apiKey, doc, ctx.signal);
+  const { text, isCut } = await readDocumentText(ctx.token, ctx.apiKey, doc, ctx.signal, ctx.usage);
   const note = isCut ? "Only the first part of this document is shown: it is longer. Say so if the answer may be further on." : undefined;
   return { forModel: { document: label, type: KIND_LABELS[doc.kind], text, ...(note ? { note } : {}) }, logged: { kind: "ok" } };
 }

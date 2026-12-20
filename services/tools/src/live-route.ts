@@ -1,18 +1,24 @@
 import { readGeminiError } from "./gemini";
 import { buildSheetMap, buildSystemInstruction, CHANGE_RULES, CHANGE_TOOL_DECLARATIONS, todayInTimeZone, TOOL_DECLARATIONS } from "@phos/studio-core";
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import type { AppEnv } from "./env";
 import { AppError } from "./errors";
+import { startLiveRelay } from "./live-relay";
 import { writeLog } from "./log";
 import { loadStudioData, readMappingProfile } from "./studio-data";
 
 /** Google's current Live model (2026-12-16): gemini-3.5-flash is not a Live model and the 2.5 native-audio previews are being retired */
 export const LIVE_MODEL = "gemini-4-live";
 const AUTH_TOKENS_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/auth_tokens";
-/** Exit criterion: the token expires within 10 minutes */
+/** The token is used by the Worker within a second of minting; it is single use and short-lived all the same */
 export const TOKEN_LIFETIME_MS = 10 * 60 * 1000;
-/** The Mac connects at once; a token not used within a minute cannot open a session */
 const CONNECT_WINDOW_MS = 60 * 1000;
+const LIVE_SOCKET_URL = "https://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained";
+/**
+ * Microphone time one connection may stream before the Worker closes it with LIMIT_CLOSE_CODE. A safety bound until
+ * T12, which replaces it with the Live minutes left on the owner's plan
+ */
+export const SESSION_MIC_LIMIT_SECONDS = 10 * 60;
 
 const VOICE_RULES = `
 Voice and character (owner's choice, 2026-12-16):
@@ -26,10 +32,37 @@ Voice and character (owner's choice, 2026-12-16):
 export const liveRoute = new Hono<AppEnv>();
 
 /**
- * Mints a single-use Gemini Live token. The prompt, tools and model are locked into the token here, so the Mac
- * cannot change them; the token is a Gemini credential only and is refused by every phOS route
+ * Opens a Gemini Live session for the Mac and relays it (S3). The Worker mints a single-use Live token with the prompt,
+ * tools and model locked in, connects to Google with it, and passes messages both ways while counting microphone
+ * seconds; the token never leaves the Worker
  */
-liveRoute.post("/", async (c) => {
+liveRoute.get("/socket", async (c) => {
+  if (c.req.header("Upgrade")?.toLowerCase() !== "websocket") throw new AppError(426, "UPGRADE_REQUIRED", "Open Gemini Live as a WebSocket");
+  const correlationId = c.get("correlationId");
+  const { token, nonce } = await mintLiveToken(c);
+  const upstream = await fetch(`${LIVE_SOCKET_URL}?access_token=${encodeURIComponent(token)}`, { headers: { Upgrade: "websocket" } });
+  const google = upstream.webSocket;
+  if (!google) {
+    writeLog("warn", "gemini live socket refused", { correlationId, geminiStatus: upstream.status });
+    throw new AppError(502, "AI_UNAVAILABLE", "Gemini Live did not start. Try again or switch to Hybrid");
+  }
+  const [macEnd, workerEnd] = Object.values(new WebSocketPair()) as [WebSocket, WebSocket];
+  workerEnd.accept();
+  google.accept();
+  const startedAt = Date.now();
+  startLiveRelay({
+    mac: workerEnd,
+    google,
+    setup: JSON.stringify({ setup: { model: `models/${LIVE_MODEL}` } }),
+    session: JSON.stringify({ phosSession: { nonce } }),
+    limitSeconds: SESSION_MIC_LIMIT_SECONDS,
+    // Counts only: the cost per Live minute (S3) and, from T12, the charge
+    onEnd: (meter) => writeLog("info", "live session metered", { correlationId, studioId: c.get("studioId"), durationSeconds: Math.round((Date.now() - startedAt) / 1000), ...meter }),
+  });
+  return new Response(null, { status: 101, webSocket: macEnd });
+});
+
+async function mintLiveToken(c: Context<AppEnv>): Promise<{ token: string; nonce: string }> {
   const apiKey = c.env.GEMINI_API_KEY;
   if (!apiKey) throw new AppError(503, "AI_UNAVAILABLE", "phOS's AI is not set up on this server yet");
   const token = c.get("googleAccessToken");
@@ -39,14 +72,13 @@ liveRoute.post("/", async (c) => {
   const now = Date.now();
   const nonce = crypto.randomUUID().replace(/-/g, "");
   const system = buildSystemInstruction(nonce, todayInTimeZone(profile.timezone, new Date(now)), profile.timezone, buildSheetMap(data.tabs)) + CHANGE_RULES + VOICE_RULES;
-  const expiresAt = new Date(now + TOKEN_LIFETIME_MS).toISOString();
 
   const res = await fetch(AUTH_TOKENS_ENDPOINT, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
     body: JSON.stringify({
       uses: 1,
-      expireTime: expiresAt,
+      expireTime: new Date(now + TOKEN_LIFETIME_MS).toISOString(),
       newSessionExpireTime: new Date(now + CONNECT_WINDOW_MS).toISOString(),
       // The setup fields sit directly here (no "setup" wrapper; Google refuses one with INVALID_ARGUMENT, found in S1).
       // With no fieldMask, every field set here is locked into the token
@@ -68,5 +100,5 @@ liveRoute.post("/", async (c) => {
   }
   const liveToken = ((await res.json()) as { name?: unknown }).name;
   if (typeof liveToken !== "string" || liveToken === "") throw new AppError(502, "AI_UNAVAILABLE", "Gemini Live did not start. Try again or switch to Hybrid");
-  return c.json({ token: liveToken, model: LIVE_MODEL, expiresAt, nonce });
-});
+  return { token: liveToken, nonce };
+}

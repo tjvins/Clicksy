@@ -43,10 +43,16 @@ The whole MVP ships as one release (decided 2026-12-15): phases T1 to Q1 all com
 | M18 | Documents in the folder: answer from Word, Google Docs, PDF and text files | DONE ([archive](PLAN_ARCHIVE.md#m18---documents-in-the-folder)) |
 | T11 | Booking details form: public form page, encrypted replies | TODO |
 | M16 | Booking form on the Mac: send the link, turn replies into a proposed booking | TODO |
+| S3 | Billing spikes: metering Gemini Live minutes, Razorpay GST invoice by UPI | DONE ([archive](PLAN_ARCHIVE.md#s3---billing-spikes)) |
+| T12 | Plan ledger and metering: Durable Object per account, config store, counting rules, limits, grace | TODO |
+| T13 | Operator Console: prices, rules and Razorpay keys, studios, team accounts, enforcement switch, audit, behind Cloudflare Access | TODO |
+| T14 | Payments: Razorpay checkout, verified webhook, renewals, add-on, reconcile | TODO |
+| M19 | Usage tab and talk panel limits | TODO |
+| M20 | Subscription tab: plan, add-ons, recharge, payments | TODO |
 | Q1 | Pilot release: notarized DMG, legal pages, reconciliation | TODO |
 | Q99 | Production hardening (last, before public launch) | PARKED |
 | P1 | Voice data entry (write back to Sheets) | Moved into T8, T9, M13 (2026-12-16) |
-| P2 | Billing | PARKED |
+| P2 | Billing | Moved into S3, T12, T13, T14, M19, M20 (2026-12-20) |
 | P3 | Windows app | PARKED |
 
 **Every phase exit also requires:** `scripts/check.sh` passes (from T1 on); tests green; the owning doc updated in the same change; `/code-review` and `/security-review` run and findings fixed or recorded; financial results reconciled against the source sheet where the phase touches money
@@ -127,18 +133,148 @@ Owner decisions (2026-12-17): PRD 3.17, 3.18 and 3.19 are built before the pilot
 
 ---
 
+## Billing (S3, T12, T13, T14, M19, M20)
+
+Owner decisions (2026-12-20): one yearly plan at ₹4,999 (GST included) with 75 questions and 10 Live minutes a month, drops at 2 questions, recharge packs from ₹99, a free trial, a 3-day grace with 5 questions and 5 Live minutes, separate Usage and Subscription tabs, every price and rule set by the operator in an Operator Console behind Cloudflare Access, team accounts with billing off per person, and a global billing enforcement switch (PRD 3.15, 3.20, DESIGN.md). Built before the pilot, so the pilot's real usage proves the meter and gives the real cost per question. Order: the two riskiest assumptions are tested first in S3 (the Worker never sees Live audio, which goes from the Mac straight to Google; and Razorpay issuing a GST invoice for a UPI payment to a Worker webhook)
+
+**Six-hat review**
+- Product owner: the studio pays once a year, which South Indian owners accept; recharge packs earn in wedding season when cash is there. In scope: trial, yearly plan, monthly allowance, packs, WhatsApp add-on purchase, GST invoices, renewal, refunds by operator. Out of scope: auto-debit, coupons, multi-studio plans, reseller or album-lab billing. Done = a real owner pays by UPI on a real phone, the plan is active on the Mac, every question is counted once, and the invoice downloads
+- End user: the owner understands "questions" and "minutes" like a data pack, never tokens; never loses an answer mid-way; sees the reset date and what is free; pays with the UPI app already on their phone; gets a GST invoice for their accountant. When payment is slow, the tab says "Waiting for payment…", never a blank or a double charge
+- Senior architect: one Durable Object per account is the only new state (hashed `sub`, no studio data), single-threaded so two Macs cannot both spend the last question; reserve before a Gemini call and settle after, so a failed call is refunded and a crash never charges twice; the charge never comes from a number the Mac sends; Live must be bounded server-side (S3 decides how); the webhook trusts only the Razorpay signature and the account written into the invoice by the Worker; GST records kept 6 years; prices and rules live in a versioned Config Durable Object, never constants, and each plan keeps a snapshot of the terms it was bought with; the console sits behind Cloudflare Access plus a Worker-secret allowlist, so getting into the console needs the operator's Google account and cannot be granted from inside it
+- Senior developer: counting rules are pure functions in `studio-core/billing` (month reset day, allowance before packs, trial end, grace, renewal extension) with Vitest; the Worker wraps the existing `/v1/ask`, `/v1/documents/read` and Live token routes with one `meter` helper instead of editing each loop; Razorpay calls follow the order and webhook pattern already used in the Clevotics website (`api/razorpay`); Mac tabs reuse the Settings card grid and `ToolsClient` error shape
+- Senior UI/UX designer: Usage tab answers "how much is left", Subscription tab answers "what did I pay and buy more"; bars change colour at 80% and 100%; one primary action per card; trial, used up, ended, offline and loading states designed; talk panel shows the 20% warning once, never nags every question; the Live-to-normal-voice switch is said aloud and shown
+- Senior QA (console): a non-operator Google account, an owner ID token, an MCP token and a forged Access header are all refused; a ₹0 or out-of-range price is refused; a restore brings back the exact earlier version; a price change mid-checkout still credits the price on the invoice
+- Senior QA: real inputs: the pilot account's own Gemini calls, real ₹99 UPI payments on Razorpay live mode from a real phone, real refunds. Denied and broken paths: zero balance, ended plan, ended trial, two Macs spending the last question together, a failed Gemini call, a forged, replayed or wrong-amount webhook, a payment for another account, a month reset on the 31st, renewal before and after the end date, a pack bought on the last day of the month, offline during checkout. Date rules tested at month ends and in the studio's time zone
+
+**Every phase in this group also requires:** the owner never sees the word token (test on the Mac strings); no price or amount accepted from the Mac (test); money as integer paise (test)
+
+---
+
+## T12 - Plan ledger and metering
+
+**Goal:** every AI answer is counted once against the right account, and answers stop cleanly at the limit
+**Depends on:** S3
+
+**Tasks**
+- [ ] `studio-core/billing`: the config schema (Zod, with limits) and pure rules that take the config and the plan's terms snapshot as input, never constants: monthly reset day from purchase (31st falls to the month's last day), allowance spent before packs, trial end, grace (3 days, 5 questions, 5 Live minutes; drops count 2), renewal before or during grace extends from the end date, long-PDF charge (questions = ceil(cost / standard cost) when over 3); Vitest including month ends, leap February and the studio time zone
+- [ ] Config Durable Object: versioned config seeded with the PRD 3.15 values plus `enforcement: on` and the team cost alert amount (₹1,000); read by every metered route; Razorpay keys envelope-encrypted under `CONFIG_MASTER_KEY`
+- [ ] Account Durable Object (hashed `sub`): plan state (trial, yearly, team with optional end date, ended) with terms snapshot, counters, grace counters, pack balances, add-ons, 30 daily totals, free counts, append-only events; `reserve`, `settle`, `refund`, `credit`, `grant` methods; trial created on first sign-in, once per account
+- [ ] `meter` helper on `/v1/ask`, `/v1/documents/read` and the Live path from S3: reserve before Gemini, settle from `usageMetadata` after, refund on any failure; free paths not charged (tool reads, briefing, MCP, setup, Full Jarvis local) but counted for the Free card
+- [ ] Limits: `PLAN_LIMIT` (402, "This month's 75 questions are used. Recharge or wait for <date>"), `PLAN_GRACE_USED` (402) and `PLAN_ENDED` (402); briefing, reminders and MCP allowed through the 3-day grace, then every studio route refused; a team plan and enforcement off are metered but never refused; a team plan past its end date becomes a fresh trial
+- [ ] `GET /v1/billing/usage`
+
+**Exit criteria**
+- Over a day of the pilot owner's real questions, the ledger's counts match the Activity sheet's AI calls exactly, and a failed answer is not charged
+- Two parallel requests on the last question: one answered, one `PLAN_LIMIT` (test)
+- A config change applies to a new plan, while a plan already sold keeps its snapshot (test)
+- A team account and an account with enforcement off both answer past 75 questions and both are counted (tests); a team end date turns the account into a fresh trial with nothing charged (test)
+- Denied paths tested: ended trial, 6th grace question, 6th grace Live minute, ended plan after 3 days, MCP during grace allowed, another account's ledger never reachable from a request field
+
+**Result:** (filled in when DONE)
+
+---
+
+## T13 - Operator Console
+
+**Goal:** the operator changes prices, rules and Razorpay keys and looks after studios without a release, and nobody else can
+**Depends on:** T12
+
+**Tasks**
+- [ ] Operator host on the Worker serving the console only; Cloudflare Access application in front of it, limited to the operator's Google account (owner sets up Access, last)
+- [ ] Worker check on every console request: `Cf-Access-Jwt-Assertion` verified (team certs, `aud`, issuer, expiry) and the identity in `OPERATOR_IDS`; owner, MCP and Live tokens refused; strict CSP with nonce, `frame-ancestors 'none'`, Origin check on writes, rate limit
+- [ ] Config pages (DESIGN.md): Plan and rules, Packs, Trial and grace; review dialog with Field, Current, New and typed CONFIRM; save as a new version; restore any version
+- [ ] Razorpay page: key id, key secret, webhook secret write-only (last 4 shown), encrypted on save
+- [ ] Directory Durable Object (email hash to account) written at sign-in; Studios search and detail page with Grant or extend, Add pack, Record refund, Suspend and Reactivate, each confirmed and an event
+- [ ] Team page: Add team member by email (Directory entry waits for first sign-in), Billing switch and end date on the studio page, team table with usage and AI cost this month, cost alert amount; monthly cost alert by WhatsApp
+- [ ] Billing enforcement switch on Plan and rules, with the console-wide banner while off and a WhatsApp reminder every 7 days
+- [ ] Audit log page; WhatsApp alert to the operator's number on every config change and studio action
+- [ ] Grant the pilot account a yearly plan from the console
+- [ ] Secrets set by hand (owner, last): `CONFIG_MASTER_KEY`, `OPERATOR_IDS` with `wrangler secret put --env production`; Cloudflare Access application for the operator host
+
+**Exit criteria**
+- From the operator's real Google account through Access: change a pack price, see the audit row and the WhatsApp alert, restore the earlier version
+- A real teammate's Google account added before first sign-in signs in on a real Mac as a team account, asks past the allowance with no prompt, and shows in the team table with its cost
+- Denied paths tested: another Google account at Access, a request without or with a forged Access JWT, a valid Access JWT whose identity is not in `OPERATOR_IDS`, an owner ID token, an MCP token, a ₹0 price, a save without CONFIRM, a cross-origin write, a team flag sent in any owner request (ignored); Razorpay secrets never in any response or log (test)
+
+**Result:** (filled in when DONE)
+
+---
+
+## T14 - Payments
+
+**Goal:** an owner pays by UPI and the plan, pack or add-on is active within seconds, with a GST invoice
+**Depends on:** T12
+
+**Tasks**
+- [ ] First, owner run moved from S3: in the Razorpay dashboard (Clevotics account) a ₹1 item with 18% GST and phOS's SAC; `spike/razorpay.ts invoice <item_id>`, paid by UPI from a real phone; `invoice.paid` verified at `spike/razorpay.ts listen` through a tunnel; the invoice PDF shows phOS's GSTIN, the tax split and Paid. If the item path gives no GST invoice, use Payment Links plus a phOS-made invoice, and record which in ARCHITECTURE before checkout is built
+- [ ] `POST /v1/billing/checkout` `{ product }` from the products switched on in config; Worker creates the Razorpay invoice (or the S3 fallback) with the hashed `sub` and the price copied from config in notes, using the Razorpay keys from config, and returns the payment URL
+- [ ] `POST /v1/billing/webhook`: signature verified before parsing, idempotent by payment id, amount equals the price copied onto that invoice, credits the ledger with the product's contents at checkout; `refund.processed` reverses it
+- [ ] Renewal: before the end date extends from it; after it starts a new year; packs carried on renewal, dropped after the 3-day grace
+- [ ] WhatsApp add-on (PRD 3.18): yearly, bought here; the add-on flag checked by the Worker before every `/v1/whatsapp` call alongside `WHATSAPP_STUDIOS`; on lapse sending stops at once, after grace the operator logs out and deletes the session; ban-risk acceptance and refund rule recorded as events at purchase
+- [ ] `GET /v1/billing/subscription` with payments and invoice links
+- [ ] Console Reconcile page: compares Razorpay payments for a date range with ledger events and lists any missing or extra (team accounts left out)
+- [ ] Owner, last: Razorpay key id, key secret and webhook secret entered in the console's Razorpay page; webhook URL added in the Razorpay dashboard; phOS GSTIN on the Razorpay account (owner has a Razorpay account and GSTIN, confirmed 2026-12-20)
+
+**Exit criteria**
+- A real ₹99 UPI payment from a real phone credits 30 questions once, even when Razorpay repeats the webhook
+- Denied paths tested: forged signature, replayed event, wrong amount, unknown or switched-off product, notes for another account, refund reversing a credit, a price changed in the console between checkout and payment (credits the invoice's price)
+- Reconcile shows no difference for the test payments
+
+**Result:** (filled in when DONE)
+
+---
+
+## M19 - Usage tab and talk panel limits
+
+**Goal:** the owner always knows what is left and is never surprised by a limit
+**Depends on:** T12
+
+**Tasks**
+- [ ] Usage tab (DESIGN.md): This month, Extra from packs, Last 30 days, Free, not counted; team, trial, grace, used up, ended, offline and loading states
+- [ ] Talk panel: one 20% warning a day; at `PLAN_LIMIT` the reply area shows the reason and Recharge; grace notices with questions and minutes left and Renew; at `PLAN_GRACE_USED` and `PLAN_ENDED` Renew only; never cuts an answer already streaming
+- [ ] Live at zero minutes: finish the reply, say and show "Your Live minutes are used. Switching to normal voice", continue in Hybrid, offer the ₹99 voice pack
+- [ ] Reminders count kept on the Mac for the Free card
+
+**Exit criteria**
+- On the pilot account, the bars match `/v1/billing/usage` after typed questions, a drop (2) and a Live session; checked on screen in light and dark
+- A test account at 0 questions sees the used-up state and the switch from Live to normal voice; a test account in grace sees the grace notices and is stopped after 5 questions
+
+**Result:** (filled in when DONE)
+
+---
+
+## M20 - Subscription tab
+
+**Goal:** the owner buys, renews and downloads invoices without leaving phOS
+**Depends on:** T14, M19
+
+**Tasks**
+- [ ] Subscription tab (DESIGN.md): Your plan, Add-ons, Recharge, Payments; team, trial, ended, offline and loading states
+- [ ] Buying opens the Razorpay page in the default browser; the tab shows "Waiting for payment…" and refreshes until the ledger shows it (stops after 10 minutes with "Payment not received yet. Check again")
+- [ ] Renewal reminders as notifications 30, 7 and 1 days before the end date
+- [ ] WhatsApp card Add WhatsApp and Renew open the Subscription purchase
+
+**Exit criteria**
+- From a fresh trial account on the real Mac: buy the yearly plan by UPI on a real phone, see Active, download the GST invoice, buy a ₹99 pack and see it in Usage
+- Offline during checkout and a cancelled payment both leave nothing charged and a clear state
+
+**Result:** (filled in when DONE)
+
+---
+
 ## Q1 - Pilot release
 
 **Goal:** the pilot owner runs the studio from phOS for two weeks
-**Depends on:** all D, S, T and M phases
+**Depends on:** all D, S, T and M phases, including billing (the pilot account runs on a yearly plan granted in the Operator Console)
 
 **Tasks**
+- [ ] Owner runs moved from S3, measured from the pilot's own use with `wrangler tail --env production --format json` saved and read by `spike/usage-report.ts`: (1) Live through the relay replies within 1.5 s of the owner stopping; 20 sessions' metered minutes within 5% of Google's Live billing for the same day; a session left listening stops at the limit with the message (if the relay breaks 1.5 s, fall back to per-minute tokens); (2) cost per question (typed, Hybrid, drop, folder PDF) and per Live minute from 30 real questions at Google's current prices, recorded in ARCHITECTURE, and the allowance set from it in the Operator Console (75 if ₹1.50 or less)
 - [ ] Manual `release:dmg` script: Developer ID signing, notarization (`notarytool`), stapled DMG (needs an Apple Developer account)
   - 2026-12-17: `pnpm release:dmg` builds a universal DMG signed with Developer ID; demo builds skip notarization (the tester allows the app once in Privacy & Security); `--notarize` (credentials saved as keychain profile `phos-notary`) is not yet run end to end. Google OAuth consent screen published to production, branding verified 2026-12-17
 - [ ] Privacy policy and terms pages; DPDP processor terms
 - [ ] Pilot owner checks the financial answers against their own sheets in phOS (sheets never shared), including the T4 totals and the T4 assumptions (blank status = received, negative received = discount)
 - [ ] Two-week pilot; collect wrong answers and missing data
-- [ ] Measure AI cost for pricing (decided 2026-12-17): the Worker logs each Gemini call's `usageMetadata` per account (hashed `sub`, mode, input and output tokens, Live seconds; no studio data); at pilot end, record cost per typed/Hybrid question, per Full Jarvis handoff, per setup recognition and per Live minute in ARCHITECTURE, for P2 prices and trial caps
+- [ ] Confirm prices from real use (decided 2026-12-17, prices 2026-12-20): at pilot end, from the T12 ledger, record the real cost per question, per drop, per folder PDF and per Live minute in ARCHITECTURE; if a question costs over ₹1.50, lower `QUESTION_ALLOWANCE` before launch
 - [ ] From S1: record the measured figures not written down in S1 (speech accuracy on the 30 questions, latency p95s, Full Jarvis RAM, `eval:ask` score of at least 47 of 50) in ARCHITECTURE
 - [ ] From S2 and M15 (owner): in the sanguvo dashboard add a New Session for the studio and an API key limited to it (`allowedSessions`); `wrangler secret put WHATSAPP_STUDIOS --env production` with `{ "<owner's Google sub>": { "session": "<id>", "key": "<key>" } }`; `pnpm deploy:prod`; link the real studio SIM by QR in Settings > Integrations; with two real crew phones on the team tab: an assignment sent from the talk panel, an event-day reminder and a check-in arrive, OK and Reached replies show in the card and as a notification; Unlink and Disconnect remove the linked device; confirm a session-limited key can read the QR and log out; WhatsApp card and crew card checked on screen in light and dark
 - [ ] From T10 and M14 (owner): `pnpm deploy:prod`; drop 5 real invitation cards (different communities and layouts) and 5 real UPI or bank screenshots from the team's phones on the lens; each goes from drop to a saved row in the real sheet, confirmed on screen; record misses in ARCHITECTURE
@@ -179,25 +315,7 @@ Moved before the pilot as T8, T9 and M13 (owner decision 2026-12-16: add, edit a
 
 ## P2 - Billing (post-launch)
 
-**Goal:** charge studios for a low monthly plan and AI usage, with a free trial; phOS holds every AI key (PRD 3.15, decided 2026-12-17)
-**Depends on:** Q1 (cost per question and per Live minute measured in the pilot)
-
-**Tasks**
-- [ ] Set prices, included questions, top-up packs and trial cap (3 days or N questions, whichever first; Live limited) from the Q1 cost figures, with a margin per question
-- [ ] Choose the strongly consistent per-account store (Durable Object or D1) and the payment provider (outside the App Store); record both in ARCHITECTURE
-- [ ] Worker metering: check the balance before a Gemini call, charge from Gemini's `usageMetadata` after it, refuse with a plain `PLAN_LIMIT` error at zero; Live tokens limited to the minutes left; setup recognition counted; MCP calls not charged
-- [ ] Trial starts on first sign-in per Google account; same Gemini model as paid plans
-- [ ] Payment: checkout, verified payment webhook (signature checked, idempotent by event id) credits the account; receipt
-- [ ] WhatsApp add-on (PRD 3.18): price per linked number from the gateway memory per session (S2) plus margin; bought, renewed and lapsed through the same payment flow; the add-on flag on the per-account plan record is checked by the Worker before every `/v1/whatsapp` call, alongside the studio's entry in `WHATSAPP_STUDIOS` (sessions still created by the operator on request); on lapse sending stops at once and after the grace period the operator logs out and deletes the session; ban-risk acceptance and refund rule recorded at purchase
-- [ ] Mac: plan and usage card in Account (questions left, Live minutes left, renewal date, Top up); 20% warning; at zero the talk panel offers Top up and keeps answering what needs no cloud AI; never cut a conversation mid-turn
-
-**Exit criteria**
-- A new account gets the trial, hits its cap and sees Top up; a paid top-up credits the balance once even when the webhook repeats
-- Usage shown to the owner matches the Worker's ledger for the pilot account over a week
-- A new account sees the WhatsApp card as Not bought; buying unlocks linking; a lapsed add-on stops sending and later deletes the session
-- Denied paths tested: zero balance, expired trial, another account's payment, a forged or replayed webhook, WhatsApp send without the add-on
-
-**Result:** (filled in when DONE)
+Moved before the pilot as S3, T12, T13, T14, M19 and M20 (owner decision 2026-12-20: yearly plan, Usage and Subscription tabs, Operator Console)
 
 ## P3 - Windows app (post-launch)
 

@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { AppEnv } from "./env";
 import { AppError, buildErrorBody } from "./errors";
 import { batchReadRanges, DOCUMENT_MIMES, listFolderSheets, readSpreadsheetInfo, SPREADSHEET_ID, tabRows } from "./google";
+import { GeminiUsage } from "./gemini";
 import { writeLog } from "./log";
 import { recogniseTabs, type Recognition, type TabSample } from "./sheet-recognition";
 
@@ -101,25 +102,27 @@ async function recognise(apiKey: string | undefined, samples: readonly TabSample
   if (!apiKey) return recognised;
   // All of setup's reading shares one deadline inside the Mac app's 90 s wait; what is not read by then falls back
   const signal = AbortSignal.timeout(RECOGNITION_DEADLINE_MS);
+  const usage = new GeminiUsage();
   for (let start = 0; start < samples.length; start += TABS_PER_CALL) {
     const batch = samples.slice(start, start + TABS_PER_CALL);
     try {
-      for (const [key, recognition] of await recogniseWithRetry(apiKey, batch, signal)) recognised.set(key, recognition);
+      for (const [key, recognition] of await recogniseWithRetry(apiKey, batch, signal, usage)) recognised.set(key, recognition);
     } catch (error) {
       writeLog("warn", "sheet recognition unavailable, using header matching", { correlationId, error: error instanceof Error ? error.message : "unknown" });
     }
   }
+  writeLog("info", "gemini usage", { correlationId, kind: "setup", ...usage.toLog() });
   return recognised;
 }
 
 // A busy Gemini (429 or 503) often clears within seconds, so one retry saves the owner a manual Try again
-async function recogniseWithRetry(apiKey: string, batch: readonly TabSample[], signal: AbortSignal): Promise<Map<string, Recognition>> {
+async function recogniseWithRetry(apiKey: string, batch: readonly TabSample[], signal: AbortSignal, usage: GeminiUsage): Promise<Map<string, Recognition>> {
   try {
-    return await recogniseTabs(apiKey, batch, signal);
+    return await recogniseTabs(apiKey, batch, signal, usage);
   } catch (error) {
     if (!(error instanceof AppError) || error.code !== "AI_BUSY" || signal.aborted) throw error;
     await new Promise((resolve) => setTimeout(resolve, BUSY_RETRY_MS));
-    return recogniseTabs(apiKey, batch, signal);
+    return recogniseTabs(apiKey, batch, signal, usage);
   }
 }
 

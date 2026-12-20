@@ -28,10 +28,19 @@ afterEach(() => {
 });
 
 async function post(path: string, headers: Record<string, string>, env: Partial<Env> = { GEMINI_API_KEY: "test-gemini-key" }) {
+  return call("POST", path, headers, env);
+}
+
+async function call(method: string, path: string, headers: Record<string, string>, env: Partial<Env> = { GEMINI_API_KEY: "test-gemini-key" }) {
   const ctx = { waitUntil: (promise: Promise<unknown>) => void pending.push(promise), passThroughOnException: () => undefined, props: {} };
-  const res = await app.request(path, { method: "POST", headers: { "Content-Type": "application/json", ...headers } }, buildEnv(env), ctx as never);
+  const res = await app.request(path, { method, headers: { "Content-Type": "application/json", ...headers } }, buildEnv(env), ctx as never);
   await Promise.all(pending);
   return { status: res.status, body: (await res.json()) as Record<string, unknown> & { error?: { code: string } } };
+}
+
+/** Node has no WebSockets: the fake answers the Live socket without one, so a full open ends in AI_UNAVAILABLE after the mint */
+async function openSocket(headers: Record<string, string>, env?: Partial<Env>) {
+  return call("GET", "/v1/live/socket", { Upgrade: "websocket", ...headers }, env);
 }
 
 async function signedIn() {
@@ -45,11 +54,9 @@ type TokenRequest = {
   bidiGenerateContentSetup: { setup?: unknown; model: string; systemInstruction: { parts: { text: string }[] }; tools: { functionDeclarations: unknown[] }[]; inputAudioTranscription?: object; outputAudioTranscription?: object };
 };
 
-describe("POST /v1/live/token", () => {
-  it("returns a single-use Gemini token that expires within 10 minutes", async () => {
-    const { status, body } = await post("/v1/live/token", await signedIn());
-    expect(status).toBe(200);
-    expect(body).toMatchObject({ token: LIVE_TOKEN, model: LIVE_MODEL });
+describe("GET /v1/live/socket", () => {
+  it("mints a single-use Gemini token that expires within 10 minutes and opens Google's socket with it", async () => {
+    await openSocket(await signedIn());
     const request = google.geminiRequests[0] as unknown as TokenRequest;
     expect(request.uses).toBe(1);
     const lifetime = Date.parse(request.expireTime) - NOW.getTime();
@@ -57,11 +64,20 @@ describe("POST /v1/live/token", () => {
     expect(lifetime).toBeLessThanOrEqual(10 * 60 * 1000);
     expect(TOKEN_LIFETIME_MS).toBeLessThanOrEqual(10 * 60 * 1000);
     expect(Date.parse(request.newSessionExpireTime)).toBeLessThan(Date.parse(request.expireTime));
-    expect(body.expiresAt).toBe(request.expireTime);
+    expect(google.liveSockets).toHaveLength(1);
+    expect(google.liveSockets[0]?.pathname).toContain("BidiGenerateContentConstrained");
+    expect(google.liveSockets[0]?.searchParams.get("access_token")).toBe(LIVE_TOKEN);
+  });
+
+  it("never puts the Gemini key or the Google tokens in the socket URL", async () => {
+    await openSocket(await signedIn());
+    const url = String(google.liveSockets[0]);
+    expect(url).not.toContain("test-gemini-key");
+    expect(url).not.toContain(ACCESS_TOKEN);
   });
 
   it("locks the change tools and the Confirm-on-screen rule into the token", async () => {
-    await post("/v1/live/token", await signedIn());
+    await openSocket(await signedIn());
     const setup = (google.geminiRequests[0] as unknown as TokenRequest).bidiGenerateContentSetup;
     const names = (setup.tools[0]?.functionDeclarations as { name: string }[]).map((tool) => tool.name);
     expect(names).toEqual(expect.arrayContaining(CHANGE_TOOLS.map((tool) => tool.name)));
@@ -69,7 +85,7 @@ describe("POST /v1/live/token", () => {
   });
 
   it("locks the phOS prompt, the 22 tools, the change tools and both transcriptions into the token", async () => {
-    const { body } = await post("/v1/live/token", await signedIn());
+    await openSocket(await signedIn());
     const setup = (google.geminiRequests[0] as unknown as TokenRequest).bidiGenerateContentSetup;
     expect(setup.setup).toBeUndefined();
     expect(setup.model).toBe(`models/${LIVE_MODEL}`);
@@ -78,39 +94,52 @@ describe("POST /v1/live/token", () => {
     expect(setup.outputAudioTranscription).toEqual({});
     const system = setup.systemInstruction.parts[0]?.text ?? "";
     expect(system).toContain("Today is 2026-03-01 in Asia/Kolkata");
-    expect(system).toContain(`<sheet-data-${String(body.nonce)}>`);
+    expect(system).toMatch(/<sheet-data-[0-9a-f]{32}>/);
     expect(system).toContain("lakh");
   });
 
-  it("never sends the Gemini key or the Google tokens back to the Mac", async () => {
-    const { body } = await post("/v1/live/token", await signedIn());
-    const text = JSON.stringify(body);
-    expect(text).not.toContain("test-gemini-key");
-    expect(text).not.toContain(ACCESS_TOKEN);
+  it("answers AI_UNAVAILABLE when Google opens no socket", async () => {
+    const { status, body } = await openSocket(await signedIn());
+    expect(status).toBe(502);
+    expect(body.error?.code).toBe("AI_UNAVAILABLE");
+    expect(JSON.stringify(body)).not.toContain(LIVE_TOKEN);
+  });
+
+  it("refuses a plain request with UPGRADE_REQUIRED before minting", async () => {
+    const { status, body } = await call("GET", "/v1/live/socket", await signedIn());
+    expect(status).toBe(426);
+    expect(body.error?.code).toBe("UPGRADE_REQUIRED");
+    expect(google.geminiRequests).toHaveLength(0);
   });
 
   it("answers AI_UNAVAILABLE without a Gemini key", async () => {
-    const { status, body } = await post("/v1/live/token", await signedIn(), {});
+    const { status, body } = await openSocket(await signedIn(), {});
     expect(status).toBe(503);
     expect(body.error?.code).toBe("AI_UNAVAILABLE");
   });
 
   it("answers AI_BUSY when Gemini is rate limiting", async () => {
     google.geminiFailure = new Response("{}", { status: 429 });
-    const { status, body } = await post("/v1/live/token", await signedIn());
+    const { status, body } = await openSocket(await signedIn());
     expect(status).toBe(503);
     expect(body.error?.code).toBe("AI_BUSY");
+    expect(google.liveSockets).toHaveLength(0);
   });
 
   it("needs the Google access token, like every Drive-reading route", async () => {
-    const { status, body } = await post("/v1/live/token", { Authorization: `Bearer ${await signIdToken()}` });
+    const { status, body } = await openSocket({ Authorization: `Bearer ${await signIdToken()}` });
     expect(status).toBe(401);
     expect(body.error?.code).toBe("GOOGLE_ACCESS_MISSING");
+  });
+
+  it("is gone as a token route: the Mac never receives a Gemini credential", async () => {
+    const { status } = await post("/v1/live/token", await signedIn());
+    expect(status).toBe(404);
   });
 });
 
 describe("a Live token at phOS routes", () => {
-  for (const path of ["/v1/live/token", "/v1/ask", "/v1/tools/getPendingPayments", "/v1/mapping/suggest"]) {
+  for (const path of ["/v1/ask", "/v1/tools/getPendingPayments", "/v1/mapping/suggest"]) {
     it(`is refused at ${path}`, async () => {
       const asIdToken = await post(path, { Authorization: `Bearer ${LIVE_TOKEN}`, [ACCESS_TOKEN_HEADER]: ACCESS_TOKEN });
       expect(asIdToken.status).toBe(401);

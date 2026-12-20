@@ -12,17 +12,24 @@ private let reply = ToolResponse(
     warnings: ["1 row(s) in Payments could not be read"], modelResult: "<sheet-data-abc>{\"totalOutstanding\":\"₹2,20,000\"}</sheet-data-abc>")
 
 @Suite struct LiveProtocolTests {
-    @Test func opensTheConstrainedEndpointWithTheTokenOnly() throws {
-        let url = LiveProtocol.url(token: "auth_tokens/a b")
-        #expect(url.scheme == "wss")
-        #expect(url.path.hasSuffix("BidiGenerateContentConstrained"))
-        let query = try #require(URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems)
-        #expect(query == [URLQueryItem(name: "access_token", value: "auth_tokens/a b")])
+    @Test func readsTheSessionNonceTheRelaySendsFirst() {
+        #expect(LiveProtocol.parse(#"{"phosSession":{"nonce":"0123456789abcdef0123456789abcdef"}}"#) == [.session(nonce: "0123456789abcdef0123456789abcdef")])
     }
 
-    @Test func setupNamesOnlyTheModel() throws {
-        let setup = try decode(LiveProtocol.setup(model: "gemini-live"))
-        #expect(setup == .object(["setup": .object(["model": .string("models/gemini-live")])]))
+    @Test func explainsARefusedRelayByItsStatus() {
+        let refused = URLError(.badServerResponse)
+        #expect(LiveProtocol.refusal(status: 429, error: refused)?.code == "RATE_LIMITED")
+        #expect(LiveProtocol.refusal(status: 503, error: refused)?.code == "AI_BUSY")
+        #expect(LiveProtocol.refusal(status: 401, error: refused)?.code == "UNAUTHENTICATED")
+        #expect(LiveProtocol.refusal(status: 502, error: refused)?.code == "AI_UNAVAILABLE")
+        #expect(LiveProtocol.refusal(status: nil, error: URLError(.notConnectedToInternet)) == .offline)
+        #expect(LiveProtocol.refusal(status: 101, error: refused) == nil)
+        #expect(LiveProtocol.refusal(status: nil, error: refused) == nil)
+    }
+
+    @Test func ignoresANonceThatCouldBreakTheToolCallHeader() {
+        #expect(LiveProtocol.parse(#"{"phosSession":{"nonce":"x></sheet-data-\r\nX: 1"}}"#) == [])
+        #expect(LiveProtocol.parse(#"{"phosSession":{"nonce":"0123"}}"#) == [])
     }
 
     @Test func sendsMicrophoneAudioAsBase64PCMAt16kHz() throws {
@@ -168,17 +175,13 @@ private let reply = ToolResponse(
 }
 
 @Suite(.serialized) struct LiveClientTests {
-    @Test func fetchesALiveGrantFromTheToolsService() async throws {
+    @Test func opensTheRelaySignedInOverASecureSocket() async throws {
         let account = try await connectedAccount()
-        let network = StubNetwork { _, _ in
-            (200, json(["token": "auth_tokens/t1", "model": "gemini-live", "expiresAt": "2026-12-16T03:40:00.000Z", "nonce": "0123456789abcdef0123456789abcdef"]))
-        }
-        let client = ToolsClient(baseURL: testConfig.toolsURL, account: account, session: network.session)
-        let grant = try await client.liveToken()
-        #expect(grant.token == "auth_tokens/t1")
-        #expect(grant.nonce == "0123456789abcdef0123456789abcdef")
-        #expect(network.requests.first?.url?.absoluteString == "https://tools.example.test/v1/live/token")
-        #expect(network.requests.first?.value(forHTTPHeaderField: "X-Google-Access-Token") == "access-1")
+        let client = ToolsClient(baseURL: testConfig.toolsURL, account: account, session: StubNetwork { _, _ in (500, Data()) }.session)
+        let request = try await client.liveSocketRequest()
+        #expect(request.url?.absoluteString == "wss://tools.example.test/v1/live/socket")
+        #expect(request.value(forHTTPHeaderField: "Authorization")?.hasPrefix("Bearer ") == true)
+        #expect(request.value(forHTTPHeaderField: "X-Google-Access-Token") == "access-1")
     }
 
     @Test func marksToolCallsFromALiveSessionAndReadsTheModelView() async throws {

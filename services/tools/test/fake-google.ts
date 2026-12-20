@@ -130,6 +130,8 @@ export type FakeGoogle = {
   gemini: GeminiReply[] | null;
   geminiRequests: GeminiRequest[];
   geminiFailure: Response | null;
+  /** Gemini Live socket URLs the Worker opened; Node has no WebSockets, so each gets a plain reply with none */
+  liveSockets: URL[];
   fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 };
 
@@ -189,9 +191,14 @@ export async function createFakeGoogle(realFetch: typeof fetch = fetch): Promise
     gemini: [],
     geminiRequests: [],
     geminiFailure: null,
+    liveSockets: [],
     fetch: async (input, init) => {
       const url = new URL(input instanceof Request ? input.url : String(input));
       const method = init?.method ?? "GET";
+      if (url.hostname === "generativelanguage.googleapis.com" && url.pathname.startsWith("/ws/")) {
+        fake.liveSockets.push(url);
+        return new Response(null, { status: 200 });
+      }
       if (url.hostname === "generativelanguage.googleapis.com") {
         const request = JSON.parse(String(init?.body)) as GeminiRequest;
         fake.geminiRequests.push(request);

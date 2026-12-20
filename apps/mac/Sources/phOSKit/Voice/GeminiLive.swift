@@ -1,31 +1,5 @@
 import Foundation
 
-/// What `/v1/live/token` returns: a single-use Gemini token with phOS's prompt and tools locked in, and the
-/// session's fence nonce, which tool calls send so the Worker fences their results for the model
-public struct LiveGrant: Decodable, Sendable, Equatable {
-    public let token: String
-    public let model: String
-    public let expiresAt: Date
-    public let nonce: String
-
-    enum CodingKeys: String, CodingKey { case token, model, expiresAt, nonce }
-
-    public init(token: String, model: String, expiresAt: Date, nonce: String) {
-        self.token = token
-        self.model = model
-        self.expiresAt = expiresAt
-        self.nonce = nonce
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        token = try container.decode(String.self, forKey: .token)
-        model = try container.decode(String.self, forKey: .model)
-        nonce = try container.decode(String.self, forKey: .nonce)
-        expiresAt = try decodeISODate(container, .expiresAt)
-    }
-}
-
 public struct LiveToolCall: Sendable, Equatable {
     public let id: String
     public let name: String
@@ -39,6 +13,8 @@ public struct LiveToolCall: Sendable, Equatable {
 
 /// One server message can carry several of these (a transcript chunk and audio together, for example)
 public enum LiveServerEvent: Sendable, Equatable {
+    /// The relay's first message: the session's fence nonce, which tool calls send so the Worker fences their results
+    case session(nonce: String)
     case setupComplete
     case ownerWords(String)
     case phosWords(String)
@@ -49,20 +25,28 @@ public enum LiveServerEvent: Sendable, Equatable {
     case goingAway
 }
 
-/// The Gemini Live WebSocket messages phOS sends and reads. The setup sent by the Mac names only the model;
-/// prompt, tools and transcription come from the token, so the Mac cannot change them
+/// The Gemini Live WebSocket messages phOS sends and reads. The session runs through the Tools service's relay
+/// (`/v1/live/socket`), which opens Gemini with the prompt, tools and model locked in and sends the setup itself, so the
+/// Mac sends only audio and tool replies and never holds a Gemini credential
 public enum LiveProtocol {
     public static let inputSampleRate = 16_000.0
     public static let outputSampleRate = 24_000.0
+    /// The relay closes with this code when the session's Live time is used up; the Mac then stops instead of reconnecting
+    public static let limitCloseCode = 4402
 
-    public static func url(token: String) -> URL {
-        var components = URLComponents(string: "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained")!
-        components.queryItems = [URLQueryItem(name: "access_token", value: token)]
-        return components.url!
-    }
-
-    public static func setup(model: String) -> String {
-        encode(["setup": .object(["model": .string("models/\(model)")])])
+    /// Why the relay did not open, from the handshake's HTTP status, so the owner sees the same reason a plain call
+    /// would give; nil when the socket opened and Gemini itself refused the setup
+    public static func refusal(status: Int?, error: Error) -> ToolsError? {
+        if let failure = error as? URLError, [.notConnectedToInternet, .networkConnectionLost, .cannotFindHost, .cannotConnectToHost, .timedOut, .dnsLookupFailed].contains(failure.code) {
+            return .offline
+        }
+        guard let status, status != 101 else { return nil }
+        return switch status {
+        case 401: .service(status: status, code: "UNAUTHENTICATED", message: "Sign in to Google again in Settings > Integrations", correlationId: nil)
+        case 429: .service(status: status, code: "RATE_LIMITED", message: "Gemini Live was started too often. Wait a minute, then press Talk", correlationId: nil)
+        case 503: .service(status: status, code: "AI_BUSY", message: "The AI service is busy. Try again in a minute", correlationId: nil)
+        default: .service(status: status, code: "AI_UNAVAILABLE", message: "Gemini Live didn't start. Try again, or switch to Hybrid in Settings > Voice", correlationId: nil)
+        }
     }
 
     /// 16-bit little-endian mono PCM at 16 kHz
@@ -108,6 +92,10 @@ public enum LiveProtocol {
     public static func parse(_ text: String) -> [LiveServerEvent] {
         guard let message = try? JSONDecoder().decode(JSONValue.self, from: Data(text.utf8)) else { return [] }
         var events: [LiveServerEvent] = []
+        // The nonce goes into a header on every tool call, so only the 32 hex characters the Worker mints are taken
+        if let nonce = message["phosSession"]?["nonce"]?.string, nonce.count == 32, nonce.allSatisfy(\.isHexDigit) {
+            events.append(.session(nonce: nonce))
+        }
         if message["setupComplete"] != nil { events.append(.setupComplete) }
         if let content = message["serverContent"] {
             if let words = content["inputTranscription"]?["text"]?.string, !words.isEmpty { events.append(.ownerWords(words)) }

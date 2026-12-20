@@ -2,8 +2,8 @@ import OSLog
 import AVFoundation
 import phOSKit
 
-/// Gemini Live mode: the owner's voice streams to Gemini Live over a WebSocket opened with a short-lived token from
-/// `/v1/live/token`; tool calls run through `/v1/tools/:name`; both sides arrive as transcription text.
+/// Gemini Live mode: the owner's voice streams to Gemini Live through the Tools service's relay (`/v1/live/socket`),
+/// which counts the session's microphone time; tool calls run through `/v1/tools/:name`; both sides arrive as transcription text.
 /// No audio is stored. The microphone runs only while listening, and `shutdown` (panel closed) ends the session.
 /// Echo cancellation keeps phOS from hearing itself, so the owner can talk over a reply and Gemini stops
 @MainActor
@@ -17,8 +17,9 @@ final class GeminiLiveVoiceProvider: NSObject, VoiceProvider {
     private let synthesizer = AVSpeechSynthesizer()
 
     private var socket: URLSessionWebSocketTask?
-    private var grant: LiveGrant?
-    /// The one connection in progress, shared by prepare and Talk so a click mid-connect never asks for a second token
+    /// The session's fence nonce from the relay, sent with each tool call
+    private var nonce: String?
+    /// The one connection in progress, shared by prepare and Talk so a click mid-connect never opens a second session
     private var connecting: Task<Void, Error>?
     private let gate = MicGate()
     private var engine: AVAudioEngine?
@@ -34,8 +35,8 @@ final class GeminiLiveVoiceProvider: NSObject, VoiceProvider {
     private var isDiscardingReply = false
     /// Bumped when a session closes and on every new connection, so callbacks from an ended session do nothing
     private var session = 0
-    /// An idle session is kept this long after the panel closes, so reopening the panel reuses it instead of using another
-    /// single-use token (the token route allows 5 a minute); the microphone is off throughout
+    /// An idle session is kept this long after the panel closes, so reopening the panel reuses it instead of opening another
+    /// (the relay allows 5 opens a minute); the microphone is off throughout, so an idle session uses no Live time
     private static let lingerSeconds: TimeInterval = 120
     private var lingerTimer: Timer?
 
@@ -149,17 +150,17 @@ final class GeminiLiveVoiceProvider: NSObject, VoiceProvider {
         connecting = nil
         socket?.cancel(with: .normalClosure, reason: nil)
         socket = nil
-        grant = nil
+        nonce = nil
     }
 
     // MARK: Session
 
     nonisolated private static let log = Logger(subsystem: "com.clicksy.mac", category: "live")
 
-    /// Google's close code and reason say why a session was refused (model, setup); never the token or audio
+    /// The relay passes on Google's close code and reason, which say why a session was refused (model, setup); never audio
     nonisolated private static func logRefusal(_ socket: URLSessionWebSocketTask, _ error: Error) {
         let reason = socket.closeReason.map { String(decoding: $0, as: UTF8.self) } ?? ""
-        // Domain and code only: a URLError's description holds the socket URL, which carries the Live token
+        // Domain and code only: a URLError's description holds the request, kept out of the log
         let failure = error as NSError
         log.error("live setup refused: close \(socket.closeCode.rawValue, privacy: .public) \(String(reason.prefix(200)), privacy: .public) domain \(failure.domain, privacy: .public) code \(failure.code, privacy: .public)")
     }
@@ -176,16 +177,18 @@ final class GeminiLiveVoiceProvider: NSObject, VoiceProvider {
         guard let tools = tools() else { throw LiveError.notConnected }
         session += 1
         let current = session
-        let grant = try await tools.liveToken()
+        let request = try await tools.liveSocketRequest()
         guard current == session else { throw CancellationError() }
-        let socket = URLSession.shared.webSocketTask(with: LiveProtocol.url(token: grant.token))
+        let socket = URLSession.shared.webSocketTask(with: request)
         socket.resume()
+        let nonce: String
         do {
-            try await socket.send(.string(LiveProtocol.setup(model: grant.model)))
-            // Nothing is streamed until Gemini accepts the setup
-            guard Self.text(of: try await socket.receive()).map(LiveProtocol.parse)?.contains(.setupComplete) == true else {
+            // The relay sends the session's nonce, then Gemini's setupComplete; nothing is streamed before both
+            guard case .session(let sessionNonce)? = Self.text(of: try await socket.receive()).map(LiveProtocol.parse)?.first,
+                  Self.text(of: try await socket.receive()).map(LiveProtocol.parse)?.contains(.setupComplete) == true else {
                 throw LiveError.setupRefused
             }
+            nonce = sessionNonce
             guard current == session else { throw CancellationError() }
         } catch let error as LiveError {
             Self.logRefusal(socket, error)
@@ -197,11 +200,11 @@ final class GeminiLiveVoiceProvider: NSObject, VoiceProvider {
         } catch {
             Self.logRefusal(socket, error)
             socket.cancel(with: .normalClosure, reason: nil)
-            throw LiveError.setupRefused
+            throw LiveProtocol.refusal(status: (socket.response as? HTTPURLResponse)?.statusCode, error: error) ?? LiveError.setupRefused
         }
         self.socket = socket
         gate.setSocket(socket)
-        self.grant = grant
+        self.nonce = nonce
         isTurnComplete = true
         receive(on: socket, session: current)
     }
@@ -214,6 +217,8 @@ final class GeminiLiveVoiceProvider: NSObject, VoiceProvider {
                 case .success(let message):
                     Self.text(of: message).map(LiveProtocol.parse)?.forEach { self.handle($0) }
                     self.receive(on: socket, session: current)
+                case .failure where socket.closeCode.rawValue == LiveProtocol.limitCloseCode:
+                    self.limitReached()
                 case .failure:
                     self.sessionEnded(message: "The Gemini Live session ended. Press Talk to start a new one")
                 }
@@ -223,7 +228,7 @@ final class GeminiLiveVoiceProvider: NSObject, VoiceProvider {
 
     private func handle(_ event: LiveServerEvent) {
         switch event {
-        case .setupComplete:
+        case .session, .setupComplete:
             break
         case .ownerWords(let words):
             if let answered = turn.heardOwner(words) { onEvent?(.exchange(answered)) }
@@ -279,7 +284,7 @@ final class GeminiLiveVoiceProvider: NSObject, VoiceProvider {
         guard call.hasSafeName else {
             return send(LiveProtocol.toolResponse(id: call.id, name: call.name, response: .object(["error": .string("No such tool. Use only the declared tools.")])))
         }
-        guard let tools = tools(), let grant else {
+        guard let tools = tools(), let nonce else {
             return send(LiveProtocol.toolResponse(id: call.id, name: call.name, response: LiveProtocol.modelResponse(for: LiveError.notConnected)))
         }
         let response: JSONValue
@@ -289,13 +294,13 @@ final class GeminiLiveVoiceProvider: NSObject, VoiceProvider {
                 guard !turn.hasChange(inTurn: turnNumber) else {
                     return send(LiveProtocol.toolResponse(id: call.id, name: call.name, response: LiveProtocol.oneChangeAtATime))
                 }
-                let reply = try await tools.proposeChange(call.name, args: .object(call.args), liveNonce: grant.nonce)
+                let reply = try await tools.proposeChange(call.name, args: .object(call.args), liveNonce: nonce)
                 guard current == session else { return }
                 guard let planned = reply.args else { throw ToolsError.malformedResponse("propose: no arguments for Live") }
                 try turn.add(reply.plan, tool: call.name, args: planned, toTurn: turnNumber)
                 return send(LiveProtocol.toolResponse(id: call.id, name: call.name, response: LiveProtocol.modelResponse(for: reply)))
             }
-            let reply = try await tools.runTool(call.name, input: call.args, liveNonce: grant.nonce)
+            let reply = try await tools.runTool(call.name, input: call.args, liveNonce: nonce)
             guard current == session else { return }
             turn.add(reply, toTurn: turnNumber)
             response = LiveProtocol.modelResponse(for: reply)
@@ -323,6 +328,13 @@ final class GeminiLiveVoiceProvider: NSObject, VoiceProvider {
         shutdown()
         closeSession()
         if wasInUse { onEvent?(.failed(message)) }
+    }
+
+    /// The relay ended the session at its Live time limit: reconnecting would only be refused, so the owner is told
+    private func limitReached() {
+        shutdown()
+        closeSession()
+        onEvent?(.failed("This Gemini Live conversation reached its time limit. Press Talk to start a new one"))
     }
 
     private func reconnect(failure message: String) {

@@ -16,3 +16,6 @@ build/
 xcuserdata/
 *.xcuserstate
 keys/
+
+# S3 measurement logs (counts only), kept local
+.claude/s3-tail.*

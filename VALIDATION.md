@@ -224,7 +224,7 @@ phOS is a macOS menu bar assistant for photography studio owners. It reads the s
 | # | Assumption | How to check | Holds if | Change plan if |
 |---|---|---|---|---|
 | 1 | Studios keep their sheets updated without an admin | Ask 5 studio owners (including the pilot) "Who updates your sheets, and when did you last update the payments sheet?" and look at the pilot's last-edit dates | 4 of 5 update at least weekly | Bring voice data entry into the MVP, or rethink the sheet-only approach |
-| 2 | Owners will pay a monthly fee over free ChatGPT | Show 10 owners the mockup and a demo video, then ask for a paid pilot commitment at [YOUR PRICE] | 3 of 10 commit | Rethink pricing, positioning or the buyer |
+| 2 | Owners will pay a yearly fee over free ChatGPT | Show 10 owners the mockup and a demo video, then ask for a paid pilot commitment at ₹4,999 a year | 3 of 10 commit | Rethink pricing, positioning or the buyer |
 | 3 | Target owners run the business from a Mac | Poll 20 studios through a photographer WhatsApp group: "What do you use for studio admin: Mac, Windows, phone?" | 50% or more use a Mac daily | Plan Windows or mobile, or a cross-platform app |
 
 **Where this panel is least reliable for this project:** local Indian studio habits (who keeps records, how they pay), the real size of the Mac-using studio market, willingness to pay against free tools, and DPDP details. All need real checks.
@@ -236,10 +236,10 @@ phOS is a macOS menu bar assistant for photography studio owners. It reads the s
 | 1 | MVP phasing | Full MVP / Phased (text+briefing, then voice, then MCP) | Phased | Full MVP at once (all four feature groups, three voice modes, MCP in the first release) | 2026-12-15 |
 | 2 | Voice data entry (write back) | MVP / Soon after launch / Later | Soon after launch | Soon after launch (the phase after read-only answers) | 2026-12-15 |
 | 3 | Platform | Mac only / Mac then Windows / Cross-platform | Mac first, check assumption 3 | Mac first, Windows in the next phase | 2026-12-15 |
-| 4 | Pricing model | Monthly / Annual / One-time / Later | Monthly with annual discount | Low monthly plan plus AI usage top-ups; phOS supplies the AI; free trial (3 days or a question cap) on the same Gemini as paid plans; prices from pilot cost data (see PRD 3.15) | 2026-12-17 |
+| 4 | Pricing model | Monthly / Annual / One-time / Later | Monthly with annual discount | ₹4,999 a year (GST included) with 75 questions and 10 Live minutes a month, drops at 2 questions, recharge packs from ₹99; phOS supplies the AI; free trial (3 days or 20 questions and 5 Live minutes) on the same Gemini as paid plans (see PRD 3.15). Changed from monthly 2026-12-20: South Indian owners will not pay monthly | 2026-12-20 |
 
 ## 8. Your decision
 
 **Verdict:** BUILD (user decision, 2026-12-15)
 **Real checks done:** the project was requested directly by the pilot photography studio owner, who already uses ChatGPT over their Google Sheets; demand from that studio is confirmed. Assumptions 2 (paying over free tools, beyond the pilot) and 3 (Mac share of studios) were not checked and stay open risks
-**Notes:** full MVP at once; voice data entry soon after launch; Mac first, Windows next phase; pricing decided 2026-12-17: monthly plan plus AI usage, phOS supplies the AI
+**Notes:** full MVP at once; voice data entry soon after launch; Mac first, Windows next phase; pricing decided 2026-12-17 and changed 2026-12-20: ₹4,999 yearly plan with a monthly allowance plus recharge packs, phOS supplies the AI

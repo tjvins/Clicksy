@@ -19,11 +19,47 @@ export type GeminiPart =
 export type GeminiContent = { role: "user" | "model"; parts: GeminiPart[] };
 export type FunctionDeclaration = { name: string; description: string; parametersJsonSchema: unknown };
 
+const tokenCount = z.number().int().nonnegative().catch(0).default(0);
+const usageMetadataSchema = z.object({
+  promptTokenCount: tokenCount,
+  cachedContentTokenCount: tokenCount,
+  candidatesTokenCount: tokenCount,
+  thoughtsTokenCount: tokenCount,
+  toolUsePromptTokenCount: tokenCount,
+});
+
 const responseSchema = z.object({
   candidates: z
     .array(z.object({ content: z.object({ parts: z.array(z.looseObject({})).default([]) }).optional(), finishReason: z.string().optional() }))
     .default([]),
+  usageMetadata: usageMetadataSchema.optional(),
 });
+
+/**
+ * Gemini's own token counts, summed over every call made for one question or drop. Logged per question (the cost
+ * per question measured in S3) and the basis for settling a charge (T12); never shown to the owner, who sees questions
+ */
+export class GeminiUsage {
+  calls = 0;
+  promptTokens = 0;
+  cachedTokens = 0;
+  outputTokens = 0;
+  thoughtTokens = 0;
+
+  add(metadata: z.infer<typeof usageMetadataSchema> | undefined): void {
+    this.calls += 1;
+    if (!metadata) return;
+    this.promptTokens += metadata.promptTokenCount + metadata.toolUsePromptTokenCount;
+    this.cachedTokens += metadata.cachedContentTokenCount;
+    this.outputTokens += metadata.candidatesTokenCount;
+    this.thoughtTokens += metadata.thoughtsTokenCount;
+  }
+
+  /** The log line's fields; counts only, never the question or answer. Named without "token", which the log redacts */
+  toLog(): Record<string, number> {
+    return { geminiCalls: this.calls, geminiPrompt: this.promptTokens, geminiCached: this.cachedTokens, geminiOutput: this.outputTokens, geminiThoughts: this.thoughtTokens };
+  }
+}
 
 const SLOW = () => new AppError(503, "AI_BUSY", "The AI service is slow right now. Try again in a minute");
 
@@ -44,7 +80,7 @@ async function callGemini(init: RequestInit, signal: AbortSignal): Promise<Respo
  * One JSON answer shaped by `schema` (structured output). The caller validates it: the schema guides, it does not guarantee.
  * `skipThinking` is for plain extraction from a file: with thinking on, a detailed invitation photo ran past the read deadline
  */
-export async function generateJson(apiKey: string, request: { system: string; text: string; schema: unknown; signal: AbortSignal; file?: { mimeType: string; data: string }; skipThinking?: boolean }): Promise<unknown> {
+export async function generateJson(apiKey: string, request: { system: string; text: string; schema: unknown; signal: AbortSignal; usage: GeminiUsage; file?: { mimeType: string; data: string }; skipThinking?: boolean }): Promise<unknown> {
   const parts = [...(request.file ? [{ inlineData: request.file }] : []), { text: request.text }];
   const res = await callGemini({
     method: "POST",
@@ -66,6 +102,7 @@ export async function generateJson(apiKey: string, request: { system: string; te
     throw new AppError(502, "AI_UNAVAILABLE", "The AI service did not answer. Try again");
   }
   const parsed = responseSchema.safeParse(await res.json());
+  request.usage.add(parsed.success ? parsed.data.usageMetadata : undefined);
   const answer = parsed.success ? (parsed.data.candidates[0]?.content?.parts ?? []) : [];
   const text = answer.flatMap((part) => (typeof part.text === "string" && part.thought !== true ? [part.text] : [])).join("");
   try {
@@ -78,7 +115,7 @@ export async function generateJson(apiKey: string, request: { system: string; te
 }
 
 /** One model turn. Parts are passed back to Gemini unchanged on the next turn, thought signatures included */
-export async function generateContent(apiKey: string, request: { system: string; contents: GeminiContent[]; tools: FunctionDeclaration[]; signal: AbortSignal }): Promise<GeminiContent> {
+export async function generateContent(apiKey: string, request: { system: string; contents: GeminiContent[]; tools: FunctionDeclaration[]; signal: AbortSignal; usage: GeminiUsage }): Promise<GeminiContent> {
   const res = await callGemini({
     method: "POST",
     headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
@@ -96,6 +133,7 @@ export async function generateContent(apiKey: string, request: { system: string;
     throw new AppError(502, "AI_UNAVAILABLE", "The AI service did not answer. Try again");
   }
   const parsed = responseSchema.safeParse(await res.json());
+  request.usage.add(parsed.success ? parsed.data.usageMetadata : undefined);
   const candidate = parsed.success ? parsed.data.candidates[0] : undefined;
   if (!candidate?.content) {
     writeLog("warn", "gemini returned no content", { finishReason: candidate?.finishReason ?? "none" });

@@ -139,9 +139,9 @@ describe("rate limits", () => {
     expect(limit).toHaveBeenCalledWith({ key: STUDIO_ID });
   });
 
-  it("returns 429 when the live token limiter refuses", async () => {
+  it("returns 429 when the live limiter refuses", async () => {
     const limit = async () => ({ success: false });
-    expectError(await call("/v1/live/token", await signIdToken(), { LIVE_TOKEN_RATE_LIMITER: { limit } }), 429, "RATE_LIMITED");
+    expectError(await call("/v1/live/socket", await signIdToken(), { LIVE_TOKEN_RATE_LIMITER: { limit } }), 429, "RATE_LIMITED");
   });
 
   it("does not count unauthenticated requests against a studio", async () => {

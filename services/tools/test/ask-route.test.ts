@@ -96,6 +96,20 @@ describe("POST /v1/ask", () => {
     expect(body.sources.map((source) => source.tab).sort()).toEqual(["Bookings", "Milestones", "Payments"]);
   });
 
+  it("logs one usage line per question with Gemini's token counts summed over its calls, never the question", async () => {
+    const usage = (prompt: number, cached: number, output: number) => ({ promptTokenCount: prompt, cachedContentTokenCount: cached, candidatesTokenCount: output, thoughtsTokenCount: 0 });
+    google.gemini = [
+      () => ({ candidates: [{ content: { role: "model", parts: [{ functionCall: { name: "getPendingPayments", args: {} } }] } }], usageMetadata: usage(9000, 6000, 20) }),
+      () => ({ candidates: [{ content: { role: "model", parts: [{ text: "₹2,20,000 is pending." }] } }], usageMetadata: usage(9500, 8000, 30) }),
+    ];
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
+    await ask({ question: "Who owes me money for the Meera wedding?" });
+    const lines = log.mock.calls.map(([line]) => JSON.parse(String(line)) as Record<string, unknown>).filter((line) => line.message === "gemini usage");
+    expect(lines).toEqual([expect.objectContaining({ kind: "ask", geminiCalls: 2, geminiPrompt: 18_500, geminiCached: 14_000, geminiOutput: 50, geminiThoughts: 0 })]);
+    expect(JSON.stringify(lines)).not.toContain("Meera");
+    log.mockRestore();
+  });
+
   it("gives the model rupees, not paise, inside a fence it is told is data", async () => {
     google.gemini = [replyCall("getPendingPayments"), replyText("done")];
     await ask({ question: "Who owes me money?" });

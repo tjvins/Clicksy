@@ -18,7 +18,8 @@ import {
 import { Hono, type Context } from "hono";
 import type { AppEnv } from "./env";
 import { AppError } from "./errors";
-import { generateJson } from "./gemini";
+import { GeminiUsage, generateJson } from "./gemini";
+import { writeLog } from "./log";
 import { proposeChange } from "./changes-route";
 import { loadStudioData, readMappingProfile } from "./studio-data";
 import { logToolCall } from "./tools-route";
@@ -47,6 +48,7 @@ documentsRoute.post("/read", async (c) => {
   const token = c.get("googleAccessToken");
   const profile = await readMappingProfile(token);
   const today = todayInTimeZone(profile.timezone, new Date());
+  const usage = new GeminiUsage();
   const answer = await generateJson(apiKey, {
     system: buildDocumentInstruction(today),
     text: "Read the attached document.",
@@ -54,7 +56,8 @@ documentsRoute.post("/read", async (c) => {
     schema: DOCUMENT_READING_JSON_SCHEMA,
     skipThinking: true,
     signal: AbortSignal.timeout(READ_DEADLINE_MS),
-  });
+    usage,
+  }).finally(() => writeLog("info", "gemini usage", { correlationId: c.get("correlationId"), kind: "drop", mimeType, ...usage.toLog() }));
   const reading = documentReadingSchema.safeParse(answer);
   if (!reading.success) {
     logToolCall(c, "readDocument", null, new AppError(422, "UNREADABLE_DOCUMENT", "Unreadable"));
