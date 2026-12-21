@@ -168,3 +168,53 @@ public func displayWhatsAppNumber(_ digits: String) -> String {
     let national = digits.dropFirst(2)
     return "+91 \(national.prefix(5)) \(national.suffix(5))"
 }
+
+/// The studio's WhatsApp connection as the owner entered it in Settings > Integrations (M21): the studio number and the
+/// connection ID and key phOS sent them. Kept only in this Mac's Keychain and sent with each WhatsApp call; the key is
+/// limited to that one connection, so holding it is what lets this studio use it
+public struct WhatsAppConnection: Codable, Sendable, Equatable {
+    public enum Field: Error, Sendable, Equatable { case number, session, key }
+
+    /// Digits only, country code first
+    public let number: String
+    public let session: String
+    public let key: String
+
+    static let keychainAccount = "whatsappConnection"
+
+    /// Trims what was pasted and checks its shape; the field to fix when one is wrong
+    public static func make(number: String, session: String, key: String) -> Result<WhatsAppConnection, Field> {
+        guard let digits = normalizeWhatsAppNumber(number) else { return .failure(.number) }
+        let id = session.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard UUID(uuidString: id) != nil else { return .failure(.session) }
+        let secret = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard secret.count >= 8, secret.count <= 512, secret.unicodeScalars.allSatisfy({ (0x21...0x7E).contains($0.value) }) else { return .failure(.key) }
+        return .success(WhatsAppConnection(number: digits, session: id, key: secret))
+    }
+
+    public var headers: [String: String] { ["X-WhatsApp-Session": session, "X-WhatsApp-Key": key] }
+
+    public static func load(from keychain: KeychainStore) throws -> WhatsAppConnection? {
+        try keychain.data(for: keychainAccount).map { try JSONDecoder().decode(WhatsAppConnection.self, from: $0) }
+    }
+
+    public func save(to keychain: KeychainStore) throws {
+        try keychain.set(JSONEncoder().encode(self), for: Self.keychainAccount)
+    }
+
+    public static func remove(from keychain: KeychainStore) throws {
+        try keychain.delete(keychainAccount)
+    }
+}
+
+/// "+91 98765 43210", "098765 43210" and "9876543210" as "919876543210"; nil when it cannot be a WhatsApp number.
+/// A 10-digit number is an Indian mobile, so 91 is added rather than letting it reach another country
+public func normalizeWhatsAppNumber(_ text: String) -> String? {
+    let allowed = CharacterSet(charactersIn: "0123456789+-() ")
+    guard text.unicodeScalars.allSatisfy(allowed.contains) else { return nil }
+    var digits = text.filter(\.isNumber)
+    if digits.count == 11, digits.hasPrefix("0") { digits.removeFirst() }
+    if digits.count == 10, let first = digits.first, "6789".contains(first) { return "91" + digits }
+    guard (11...15).contains(digits.count), !digits.hasPrefix("0") else { return nil }
+    return digits
+}

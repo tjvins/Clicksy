@@ -123,46 +123,51 @@ public struct ToolsClient: Sendable {
         let _: Reply = try await send("DELETE", "v1/account/ai-apps/\(kind.rawValue)", body: nil as String?)
     }
 
-    /// WhatsApp for crew (PRD 3.18): each studio reaches only its own gateway session, chosen by the service
-    public func whatsappStatus() async throws -> WhatsAppStatus {
-        try await send("GET", "v1/whatsapp/status", body: nil as String?)
+    /// WhatsApp for crew (PRD 3.18): every call carries the studio's own connection, which the owner entered (M21)
+    public func whatsappStatus(_ connection: WhatsAppConnection) async throws -> WhatsAppStatus {
+        try await send("GET", "v1/whatsapp/status", body: nil as String?, headers: connection.headers)
     }
 
-    public func whatsappStartLinking() async throws {
+    /// Save in the WhatsApp card: the connection must open, and once linked its phone must be the number typed
+    public func whatsappVerify(_ connection: WhatsAppConnection) async throws -> WhatsAppStatus {
+        try await post("v1/whatsapp/verify", body: ["number": connection.number], headers: connection.headers)
+    }
+
+    public func whatsappStartLinking(_ connection: WhatsAppConnection) async throws {
         struct Reply: Decodable { let started: Bool }
-        let _: Reply = try await post("v1/whatsapp/link", body: [String: String]())
+        let _: Reply = try await post("v1/whatsapp/link", body: [String: String](), headers: connection.headers)
     }
 
     /// A PNG data URL, or nil while the QR is not ready yet
-    public func whatsappQR() async throws -> String? {
+    public func whatsappQR(_ connection: WhatsAppConnection) async throws -> String? {
         struct Reply: Decodable { let qr: String? }
-        let reply: Reply = try await send("GET", "v1/whatsapp/qr", body: nil as String?)
+        let reply: Reply = try await send("GET", "v1/whatsapp/qr", body: nil as String?, headers: connection.headers)
         return reply.qr
     }
 
-    public func whatsappUnlink() async throws {
+    public func whatsappUnlink(_ connection: WhatsAppConnection) async throws {
         struct Reply: Decodable { let unlinked: Bool }
-        let _: Reply = try await post("v1/whatsapp/unlink", body: [String: String]())
+        let _: Reply = try await post("v1/whatsapp/unlink", body: [String: String](), headers: connection.headers)
     }
 
     /// `number` is digits only, country code first
-    public func sendWhatsApp(number: String, text: String) async throws {
+    public func sendWhatsApp(_ connection: WhatsAppConnection, number: String, text: String) async throws {
         struct Reply: Decodable { let sent: Bool }
         struct Body: Encodable { let number: String; let text: String }
-        let reply: Reply = try await post("v1/whatsapp/send", body: Body(number: number, text: text))
+        let reply: Reply = try await post("v1/whatsapp/send", body: Body(number: number, text: text), headers: connection.headers)
         guard reply.sent else { throw ToolsError.malformedResponse("whatsapp send not confirmed") }
     }
 
     /// `complete` is false when the window held more messages than one read covers; read again from the same `since`
-    public func whatsappReplies(since: Date, numbers: [String]) async throws -> (replies: [CrewReply], complete: Bool) {
+    public func whatsappReplies(_ connection: WhatsAppConnection, since: Date, numbers: [String]) async throws -> (replies: [CrewReply], complete: Bool) {
         struct Reply: Decodable { let replies: [CrewReply]; let complete: Bool }
         struct Body: Encodable { let since: Int64; let numbers: [String] }
-        let reply: Reply = try await post("v1/whatsapp/replies", body: Body(since: Int64(since.timeIntervalSince1970 * 1000), numbers: numbers))
+        let reply: Reply = try await post("v1/whatsapp/replies", body: Body(since: Int64(since.timeIntervalSince1970 * 1000), numbers: numbers), headers: connection.headers)
         return (reply.replies, reply.complete)
     }
 
-    public func whatsappToday() async throws -> EventDayPlan {
-        try await send("GET", "v1/whatsapp/today", body: nil as String?)
+    public func whatsappToday(_ connection: WhatsAppConnection) async throws -> EventDayPlan {
+        try await send("GET", "v1/whatsapp/today", body: nil as String?, headers: connection.headers)
     }
 
     /// One dropped file, sent as it is; the Worker reads it with the AI and plans each change against a fresh read,

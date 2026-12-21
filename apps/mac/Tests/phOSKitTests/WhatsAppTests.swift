@@ -124,3 +124,33 @@ private func message(_ key: String, _ kind: EventDayMessage.Kind, recipient: Eve
         #expect(displayWhatsAppNumber("14155550123") == "+14155550123")
     }
 }
+
+@Suite struct WhatsAppConnectionTests {
+    private let session = "3D21B54B-1640-4C3F-9A51-3F1F2C9D7A10"
+
+    @Test func readsTheStudioNumberHoweverTheOwnerTypesIt() {
+        #expect(normalizeWhatsAppNumber("+91 88388 96568") == "918838896568")
+        #expect(normalizeWhatsAppNumber("8838896568") == "918838896568")
+        #expect(normalizeWhatsAppNumber("088388 96568") == "918838896568")
+        #expect(normalizeWhatsAppNumber("+1 (415) 555-0100") == "14155550100")
+    }
+
+    @Test func refusesWhatCannotBeAWhatsAppNumber() {
+        #expect(normalizeWhatsAppNumber("12345") == nil)
+        #expect(normalizeWhatsAppNumber("5838896568") == nil)
+        #expect(normalizeWhatsAppNumber("91883889656a") == nil)
+    }
+
+    @Test func trimsPastedDetailsAndKeepsThem() throws {
+        let made = try WhatsAppConnection.make(number: "88388 96568", session: "  \(session)\n", key: " openwa-studio-key ").get()
+        #expect(made == WhatsAppConnection(number: "918838896568", session: session.lowercased(), key: "openwa-studio-key"))
+        #expect(made.headers == ["X-WhatsApp-Session": session.lowercased(), "X-WhatsApp-Key": "openwa-studio-key"])
+    }
+
+    @Test func namesTheFieldToFix() {
+        #expect(WhatsAppConnection.make(number: "123", session: session, key: "openwa-studio-key") == .failure(.number))
+        #expect(WhatsAppConnection.make(number: "8838896568", session: "not-an-id", key: "openwa-studio-key") == .failure(.session))
+        #expect(WhatsAppConnection.make(number: "8838896568", session: session, key: "short") == .failure(.key))
+        #expect(WhatsAppConnection.make(number: "8838896568", session: session, key: "has a space") == .failure(.key))
+    }
+}
