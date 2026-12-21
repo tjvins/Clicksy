@@ -45,7 +45,7 @@ All "must" items ship in the first release (full MVP, decided 2026-12-15)
 - Ambiguous names get a question back ("Arun Kumar or Arun Raj?"), never a guess
 - Any sheet, as the owner keeps it (M12): a question about any column of any picked tab ("status of photo editing", "which bookings have an expected delivery date and how many") is answered in the owner's own words, with counts and totals worked out by phOS, not by the AI. Tabs that hold none of the usual records are read as written ("Other" in the sheet review)
 - Indian currency format, written and spoken (₹3,45,000, "three lakh forty-five thousand")
-- English only, tuned for Indian English accents and names
+- English and Tanglish (Tamil written in English letters, mixed with English): phOS answers in the language the owner used, Tanglish always in English letters, never Tamil script (2026-12-21). Gemini Live understands spoken Tanglish best; Hybrid and Full Jarvis use on-device English (India) speech with Tanglish word hints, so typed Tanglish is the fallback there
 
 ### 3.3 Voice modes - must
 The owner chooses in Settings and can switch at any time:
@@ -185,7 +185,7 @@ The owner chooses in Settings and can switch at any time:
 | Equipment tracking, staff salaries | 2026-12-15 |
 | Payment collection | Blueprint |
 | Uncontrolled two-way sync; phOS as master copy of studio data | 2026-12-15 |
-| Languages other than English | 2026-12-15 (MVP) |
+| Languages other than English and Tanglish (Tamil script, Hindi and others) | 2026-12-21 |
 | iOS and Android apps | Blueprint |
 
 ## 5. Terminology

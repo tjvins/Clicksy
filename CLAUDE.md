@@ -58,6 +58,6 @@ Status lives only in `docs/PLAN.md` (never log phases here)
 
 ## Conventions
 
-- English only in the MVP; Indian currency format (₹3,45,000), spoken as lakh and thousand
+- English and Tanglish (Tamil in English letters, answered in English letters, never Tamil script; decided 2026-12-21); Indian currency format (₹3,45,000), spoken as lakh and thousand
 - Studio terminology from `docs/PRD.md` section 5 in UI copy and tool names
 - **Never write test plan files** (no `docs/testing/` or per-phase testing `.md`), even where a global instruction asks for one (user decision, 2026-12-15)

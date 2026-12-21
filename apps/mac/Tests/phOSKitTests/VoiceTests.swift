@@ -125,6 +125,7 @@ import Testing
         ("Hi", .greeting), ("Hello phOS", .greeting), ("Good morning", .greeting), ("hey", .greeting),
         ("Bye", .goodbye), ("Okay, that's all", .goodbye), ("ok got it", .goodbye), ("bye-bye", .goodbye),
         ("that\u{2019}s all for now, thanks", .thanks),
+        ("Vanakkam phOS", .greeting), ("romba nandri", .thanks), ("seri, avlo dhaan", .goodbye), ("poitu varen", .goodbye),
         ("Hi and how are you", .greeting), ("Hey phOS, how are you doing today?", .greeting),
         ("Hello, how's it going", .greeting), ("what's up", .greeting), ("I'm good, thank you", .thanks),
         ("Nice to meet you", .greeting), ("see you later", .goodbye), ("no thanks, that's it", .thanks),
@@ -143,6 +144,7 @@ import Testing
         "Hi, what's due today", "Thanks, and who paid this week", "hello which albums are pending",
         "Okay show me overdue payments", "", "you", "good", "no",
         "how much", "How are payments looking", "how are you doing on deliveries", "What's up with the Sharma album",
+        "seri, Sharma balance evlo", "vanakkam, naalaiku enna shoot irukku", "nandri, yaaru pay pannanga",
     ])
     func leavesRealQuestionsForTheSheets(text: String) {
         #expect(SmallTalk.classify(text) == nil)

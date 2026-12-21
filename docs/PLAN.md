@@ -41,6 +41,7 @@ The whole MVP ships as one release (decided 2026-12-15): phases T1 to Q1 all com
 | M15 | WhatsApp for crew: link the studio number, assign, event-day reminders, check-in, replies | DONE ([archive](PLAN_ARCHIVE.md#m15---whatsapp-for-crew)) |
 | M17 | Pick a folder: read every sheet in it, set up by itself with no mapping review | DONE ([archive](PLAN_ARCHIVE.md#m17---pick-a-folder)) |
 | M18 | Documents in the folder: answer from Word, Google Docs, PDF and text files | DONE ([archive](PLAN_ARCHIVE.md#m18---documents-in-the-folder)) |
+| L1 | Tanglish: understand and answer Tamil-English mix in English letters, every mode | DONE ([archive](PLAN_ARCHIVE.md#l1---tanglish)) |
 | T11 | Booking details form: public form page, encrypted replies | TODO |
 | M16 | Booking form on the Mac: send the link, turn replies into a proposed booking | TODO |
 | S3 | Billing spikes: metering Gemini Live minutes, Razorpay GST invoice by UPI | DONE ([archive](PLAN_ARCHIVE.md#s3---billing-spikes)) |

@@ -238,6 +238,12 @@ describe("sheet text stays data", () => {
     expect(outside).not.toContain(INJECTION.slice(0, 20));
   });
 
+  it("tells every mode to answer Tanglish in Tanglish, in English letters only", () => {
+    const system = buildSystemInstruction("a".repeat(32), TODAY, "Asia/Kolkata");
+    expect(system).toContain("Tanglish answers written only in English letters, never in Tamil script");
+    expect(system).toContain(`"naalaiku" is tomorrow`);
+  });
+
   it("shows sums to the model as rupee text", async () => {
     const { result } = await ask("queryRows", { tab: "Edits", sumColumn: "Charge" });
     expect(presentForModel(result)).toMatchObject({ sum: "₹55,000" });

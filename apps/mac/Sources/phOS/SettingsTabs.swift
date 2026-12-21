@@ -66,11 +66,11 @@ struct GeneralTab: View {
                     .padding(.horizontal, 16)
                     .padding(.vertical, 10)
                 }
-                SettingsCard(title: "Language", description: "phOS understands and answers in English for now") {
+                SettingsCard(title: "Language", description: "phOS answers in the language you use: English, or Tanglish in English letters") {
                     HStack {
                         Text("Language").font(.system(size: 13))
                         Spacer()
-                        Text("English (India) · ₹ in lakh and thousand").font(.system(size: 13)).foregroundStyle(.secondary)
+                        Text("English and Tanglish · ₹ in lakh and thousand").font(.system(size: 13)).foregroundStyle(.secondary)
                     }
                     .padding(.horizontal, 16).padding(.vertical, 10)
                 }

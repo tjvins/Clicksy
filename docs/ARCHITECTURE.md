@@ -267,6 +267,7 @@ Rules: read each spreadsheet with one batched call (other tabs in a second one);
 | 2026-12-15 | Full MVP in one release | User decision (VALIDATION.md) |
 | 2026-12-15 | Mac first, Windows next platform | User decision; Windows reuses the Tools service |
 | 2026-12-15 | English only for MVP | User decision |
+| 2026-12-21 | Tanglish added: the shared system instruction answers in the owner's language (Tanglish in English letters only), Live speaks Tanglish when spoken to in it, Hybrid adds Tanglish recognition hints, small talk knows vanakkam, nandri, seri | User request; replaces English only |
 | 2026-12-15 | Code phases first; D1 pilot mapping and S1 spikes run last, before Q1 | User decision; findings reconciled into the built code |
 | 2026-12-17 | D1 dropped | Every studio keeps its own sheet format and none will share sheets; recognition at setup handles each studio |
 | 2026-12-15 | No Sentry until Q99; Worker errors go to redacted structured logs | User decision; fewer accounts during the build |

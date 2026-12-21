@@ -45,7 +45,8 @@ final class HybridVoiceProvider: NSObject, VoiceProvider, AVSpeechSynthesizerDel
         request.requiresOnDeviceRecognition = true
         request.shouldReportPartialResults = true
         request.taskHint = .search
-        request.contextualStrings = ["lakh", "crore", "advance", "balance", "overdue", "selection", "album", "mehendi", "sangeet", "reception"]
+        request.contextualStrings = ["lakh", "crore", "advance", "balance", "overdue", "selection", "album", "mehendi", "sangeet", "reception",
+                                     "evlo", "enna", "yaaru", "eppo", "inniku", "naalaiku", "nethu", "irukku", "baaki", "kudukanum", "vanakkam", "nandri"]
 
         let engine = AVAudioEngine()
         let input = engine.inputNode
