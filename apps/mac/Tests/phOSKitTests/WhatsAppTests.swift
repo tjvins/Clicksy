@@ -147,6 +147,11 @@ private func message(_ key: String, _ kind: EventDayMessage.Kind, recipient: Eve
         #expect(made.headers == ["X-WhatsApp-Session": session.lowercased(), "X-WhatsApp-Key": "openwa-studio-key"])
     }
 
+    @Test func acceptsTheDemoConnectionWithoutAKey() throws {
+        let made = try WhatsAppConnection.make(number: "8838896568", session: session, key: "  ").get()
+        #expect(made.headers == ["X-WhatsApp-Session": session.lowercased()])
+    }
+
     @Test func namesTheFieldToFix() {
         #expect(WhatsAppConnection.make(number: "123", session: session, key: "openwa-studio-key") == .failure(.number))
         #expect(WhatsAppConnection.make(number: "8838896568", session: "not-an-id", key: "openwa-studio-key") == .failure(.session))

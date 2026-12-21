@@ -7,6 +7,8 @@ export type Env = {
   // Comma-separated Google account ids (`sub`) that are suspended
   DENYLISTED_ACCOUNTS: string;
   GEMINI_API_KEY?: string;
+  // Demo WhatsApp key, limited to the demo session in OpenWA: used when the owner enters a connection ID with no key
+  WHATSAPP_DEMO_KEY?: string;
   ASK_RATE_LIMITER: RateLimit;
   LIVE_TOKEN_RATE_LIMITER: RateLimit;
   TOOLS_RATE_LIMITER: RateLimit;

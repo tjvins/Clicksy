@@ -1,10 +1,12 @@
 import { z } from "zod";
+import type { Env } from "./env";
 import { AppError } from "./errors";
 import { writeLog } from "./log";
 
 /*
  * The one place phOS talks to WhatsApp: the OpenWA gateway at sanguvo.clevotics.com, reached only from the Worker.
- * Ported from the Clevotics invoice app's client. Each studio has its own gateway session and a key limited to that
+ * Ported from the Clevotics invoice app's client. phOS only reads the session and sends texts the owner approved; it
+ * never starts, links, logs out, updates or deletes anything in OpenWA (owner decision 2026-12-21). Each studio has its own gateway session and a key limited to that
  * session (OpenWA `allowedSessions`); the owner enters both in the Mac app, which keeps them in its Keychain and sends
  * them with each WhatsApp call. Holding a key limited to one session is the authority for that session, so the Worker
  * stores nothing and holds no gateway key. The key travels in a header, never a URL, because a URL ends up in proxy
@@ -20,16 +22,23 @@ export type StudioSession = { session: string; key: string };
 
 const sessionHeaders = z.strictObject({ session: z.uuid(), key: z.string().min(8).max(512).regex(/^[\x21-\x7e]+$/) });
 
-/** The connection the Mac sent, or null when the owner has not entered one; a malformed one is refused */
-export function readStudioSession(headers: { session: string | undefined; key: string | undefined }): StudioSession | null {
+type ConnectionHeaders = { session: string | undefined; key: string | undefined };
+
+/**
+ * The connection the Mac sent, or null when the owner has not entered one; a malformed one is refused. A connection
+ * entered by ID alone uses the WHATSAPP_DEMO_KEY Worker secret; OpenWA limits that key to the demo session, so any
+ * other ID is refused by the gateway
+ */
+export function readStudioSession(env: Env, headers: ConnectionHeaders): StudioSession | null {
   if (!headers.session && !headers.key) return null;
-  const parsed = sessionHeaders.safeParse(headers);
+  const isDemo = !headers.key && !!env.WHATSAPP_DEMO_KEY;
+  const parsed = sessionHeaders.safeParse(isDemo ? { session: headers.session?.toLowerCase(), key: env.WHATSAPP_DEMO_KEY } : headers);
   if (!parsed.success) throw new AppError(400, "WHATSAPP_DETAILS_INVALID", "The connection ID or connection key is not in the right format. Check them and try again");
   return parsed.data;
 }
 
-export function requireStudioSession(headers: { session: string | undefined; key: string | undefined }): StudioSession {
-  const studio = readStudioSession(headers);
+export function requireStudioSession(env: Env, headers: ConnectionHeaders): StudioSession {
+  const studio = readStudioSession(env, headers);
   if (!studio) throw new AppError(403, "WHATSAPP_NOT_ENABLED", "WhatsApp is not set up for this studio yet");
   return studio;
 }
@@ -95,31 +104,6 @@ export async function readLinkStatus(studio: StudioSession, correlationId: strin
   const state = toLinkState(session.data.status);
   const number = state === "connected" && session.data.phone ? session.data.phone.replace(/\D/g, "") : null;
   return { state, number };
-}
-
-/** Starts the session so it shows a QR to scan; an already started session is fine */
-export async function startLinking(studio: StudioSession, correlationId: string): Promise<void> {
-  const reply = await callGateway(studio, "POST", "/start", correlationId);
-  if (reply.status >= 500) throw new AppError(502, "WHATSAPP_START_FAILED", "WhatsApp could not start linking. Try again in a minute");
-}
-
-const qrSchema = z.looseObject({ qrCode: z.string().startsWith("data:image/png;base64,").max(200_000) });
-
-export async function readLinkQr(studio: StudioSession, correlationId: string): Promise<string | null> {
-  const reply = await callGateway(studio, "GET", "/qr", correlationId);
-  // 400: the QR is not ready yet or the number is already linked; the app keeps asking for the status
-  if (reply.status === 400 || reply.status === 404) return null;
-  const qr = qrSchema.safeParse(reply.body);
-  if (reply.status !== 200 || !qr.success) throw new AppError(502, "WHATSAPP_QR_FAILED", "Could not get the WhatsApp QR code. Try again");
-  return qr.data.qrCode;
-}
-
-export async function unlinkNumber(studio: StudioSession, correlationId: string): Promise<void> {
-  const reply = await callGateway(studio, "POST", "/logout", correlationId);
-  // 400: not started, 409: no linked device; either way nothing is linked any more
-  if (reply.status >= 200 && reply.status < 300) return;
-  if (reply.status === 400 || reply.status === 409) return;
-  throw new AppError(502, "WHATSAPP_UNLINK_FAILED", "WhatsApp did not unlink the number. Try again, or unlink phOS from Linked devices on the studio phone");
 }
 
 export type IncomingMessage = { number: string; text: string; time: string };

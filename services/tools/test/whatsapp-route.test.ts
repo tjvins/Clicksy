@@ -184,6 +184,30 @@ describe("GET /v1/whatsapp/status", () => {
   });
 });
 
+describe("demo connection", () => {
+  const demoEnv = { WHATSAPP_DEMO_KEY: "openwa-demo-key" };
+
+  it("uses the demo key from secrets when the owner enters only the demo connection ID", async () => {
+    gatewayReply = async () => Response.json({ id: SESSION, status: "READY", phone: "918838896568" });
+    const { status } = await call("POST", "/verify", { number: "918838896568" }, { headers: { "X-WhatsApp-Key": "" }, env: demoEnv });
+    expect(status).toBe(200);
+    expect(gatewayCalls[0]?.headers.get("X-API-Key")).toBe("openwa-demo-key");
+  });
+
+  it("asks for a key when no demo key is set", async () => {
+    const { status } = await send(MESSAGE, { headers: { "X-WhatsApp-Key": "" } });
+    expect(status).toBe(400);
+    expect(gatewayCalls).toEqual([]);
+  });
+
+  it("never returns or logs the demo key", async () => {
+    gatewayReply = async () => new Response("boom", { status: 500 });
+    const { body } = await send(MESSAGE, { headers: { "X-WhatsApp-Key": "" }, env: demoEnv });
+    expect(JSON.stringify(body)).not.toContain("openwa-demo-key");
+    expect(logged.join("\n")).not.toContain("openwa-demo-key");
+  });
+});
+
 describe("POST /v1/whatsapp/verify", () => {
   it("accepts a connection whose linked phone is the number the owner typed", async () => {
     gatewayReply = async () => Response.json({ id: SESSION, status: "READY", phone: "+91 88388 96568" });
@@ -224,32 +248,18 @@ describe("POST /v1/whatsapp/verify", () => {
   });
 });
 
-describe("linking and unlinking", () => {
-  it("starts linking, then gives the QR as a PNG data URL", async () => {
-    gatewayReply = async ({ url }) => (url.endsWith("/qr") ? Response.json({ qrCode: "data:image/png;base64,iVBORw0KGgo=", status: "QR_READY" }) : Response.json({ id: SESSION, status: "INITIALIZING" }, { status: 201 }));
-    expect((await call("POST", "/link")).status).toBe(200);
-    const { body } = await call("GET", "/qr");
-    expect(body).toEqual({ qr: "data:image/png;base64,iVBORw0KGgo=" });
-    expect(gatewayCalls.map((item) => `${item.method} ${item.url.replace(GATEWAY, "")}`)).toEqual(["POST /start", "GET /qr"]);
-    expect(activityResults("linkWhatsApp")).toEqual(["ok"]);
+describe("no changes to the gateway", () => {
+  it.each([["POST", "/link"], ["GET", "/qr"], ["POST", "/unlink"]] as const)("has no %s %s route", async (method, path) => {
+    expect((await call(method, path)).status).toBe(404);
+    expect(gatewayCalls).toEqual([]);
   });
 
-  it("gives no QR while it is not ready yet", async () => {
-    gatewayReply = async () => Response.json({ message: "QR not ready" }, { status: 400 });
-    expect((await call("GET", "/qr")).body).toEqual({ qr: null });
-  });
-
-  it("refuses a QR that is not a PNG data URL", async () => {
-    gatewayReply = async () => Response.json({ qrCode: "javascript:alert(1)" });
-    expect((await call("GET", "/qr")).status).toBe(502);
-  });
-
-  it("unlinks the studio number, and treats an already unlinked number as done", async () => {
-    expect((await call("POST", "/unlink")).body).toEqual({ unlinked: true });
-    gatewayReply = async () => Response.json({ message: "no linked device" }, { status: 409 });
-    expect((await call("POST", "/unlink")).body).toEqual({ unlinked: true });
-    expect(gatewayCalls.map((item) => `${item.method} ${item.url.replace(GATEWAY, "")}`)).toEqual(["POST /logout", "POST /logout"]);
-    expect(activityResults("unlinkWhatsApp")).toEqual(["ok", "ok"]);
+  it("only reads the session and sends texts, never another gateway action", async () => {
+    gatewayReply = async ({ method }) => (method === "GET" ? Response.json({ id: SESSION, status: "READY", phone: "918838896568" }) : Response.json({ messageId: "1" }, { status: 201 }));
+    await call("GET", "/status");
+    await call("POST", "/verify", { number: "918838896568" });
+    await send(MESSAGE);
+    expect(gatewayCalls.map((item) => `${item.method} ${item.url.replace(GATEWAY, "")}`)).toEqual(["GET ", "GET ", "POST /messages/send-text"]);
   });
 });
 

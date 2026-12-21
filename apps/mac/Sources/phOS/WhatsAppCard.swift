@@ -2,14 +2,12 @@ import phOSKit
 import SwiftUI
 
 /// Settings > Integrations: crew WhatsApp (PRD 3.18, M21, DESIGN section 2). The owner enters the studio number and the
-/// connection ID and key phOS sent them; the key is never shown again once saved, and no internal term is on screen
+/// connection ID phOS sent them; the connection key stays on phOS's side, and no internal term is on screen
 struct WhatsAppCard: View {
     @Bindable var whatsapp: WhatsAppCenter
     @State private var isConfirmingDisconnect = false
     @State private var numberText = ""
     @State private var sessionText = ""
-    @State private var keyText = ""
-    @State private var isKeyVisible = false
 
     var body: some View {
         SettingsCard(title: "WhatsApp for crew", description: "Crew assignments, event-day reminders and check-ins from your studio number") {
@@ -23,9 +21,9 @@ struct WhatsAppCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .task { await whatsapp.refreshStatus() }
         .confirmationDialog("Disconnect the studio WhatsApp?", isPresented: $isConfirmingDisconnect) {
-            Button("Disconnect", role: .destructive) { Task { await whatsapp.disconnectWhatsApp() } }
+            Button("Disconnect", role: .destructive) { whatsapp.disconnectWhatsApp() }
         } message: {
-            Text("phOS unlinks the studio phone and forgets the connection details on this Mac. You can enter them again later")
+            Text("phOS stops sending from this number and forgets the connection details on this Mac. The studio phone stays linked; you can enter the details again later")
         }
     }
 
@@ -33,8 +31,6 @@ struct WhatsAppCard: View {
     private var content: some View {
         if whatsapp.connection == nil {
             setupForm
-        } else if whatsapp.isLinking {
-            linking
         } else if let status = whatsapp.status, status.enabled {
             if whatsapp.isWrongNumber {
                 wrongNumber(status.number)
@@ -45,7 +41,7 @@ struct WhatsAppCard: View {
             }
         } else if whatsapp.statusError != nil {
             CardFooter(status: "phOS couldn't check the studio WhatsApp") {
-                Button("Change details") { Task { await whatsapp.disconnectWhatsApp() } }.disabled(whatsapp.isUnlinking)
+                Button("Change details") { whatsapp.disconnectWhatsApp() }
                 Button("Try again") { Task { await whatsapp.refreshStatus() } }.buttonStyle(.borderedProminent).tint(Theme.accent)
             }
         } else {
@@ -63,17 +59,6 @@ struct WhatsAppCard: View {
                     field("Connection ID", hint: "Sent to you by phOS when WhatsApp was set up", problem: .session) {
                         TextField("Paste the connection ID", text: $sessionText).textFieldStyle(.roundedBorder)
                     }
-                    field("Connection key", hint: "Sent with the connection ID. Keep it private", problem: .key) {
-                        HStack(spacing: 6) {
-                            Group {
-                                if isKeyVisible { TextField("Paste the connection key", text: $keyText) } else { SecureField("Paste the connection key", text: $keyText) }
-                            }
-                            .textFieldStyle(.roundedBorder)
-                            Button { isKeyVisible.toggle() } label: { Image(systemName: isKeyVisible ? "eye.slash" : "eye") }
-                                .buttonStyle(.borderless).help(isKeyVisible ? "Hide key" : "Show key")
-                                .accessibilityLabel(isKeyVisible ? "Hide connection key" : "Show connection key")
-                        }
-                    }
                     if let problem = whatsapp.formProblem, problem.field == nil {
                         Label(problem.message, systemImage: "exclamationmark.circle.fill").font(.system(size: 12)).foregroundStyle(Theme.danger)
                     }
@@ -90,14 +75,13 @@ struct WhatsAppCard: View {
             CardFooter(status: whatsapp.isSaving ? "Checking the details with phOS…" : "No connection details yet? Ask phOS to set up WhatsApp for your studio") {
                 if whatsapp.isSaving { ProgressView().controlSize(.small) }
                 Button("Save and connect") {
-                    Task { await whatsapp.save(number: numberText, session: sessionText, key: keyText) }
+                    Task { await whatsapp.save(number: numberText, session: sessionText, key: "") }
                 }
                 .buttonStyle(.borderedProminent).tint(Theme.accent)
-                .disabled(whatsapp.isSaving || numberText.isEmpty || sessionText.isEmpty || keyText.isEmpty)
+                .disabled(whatsapp.isSaving || numberText.isEmpty || sessionText.isEmpty)
                 .keyboardShortcut(.defaultAction)
             }
         }
-        .onAppear { keyText = "" }
     }
 
     private func field<Input: View>(_ label: String, hint: String, problem field: WhatsAppConnection.Field, @ViewBuilder input: () -> Input) -> some View {
@@ -115,13 +99,13 @@ struct WhatsAppCard: View {
     private func wrongNumber(_ linked: String?) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             CardRow(title: "Linked to a different number",
-                    detail: "WhatsApp is linked to \(linked.map(displayWhatsAppNumber) ?? "another phone"), not \(whatsapp.connection.map { displayWhatsAppNumber($0.number) } ?? "the studio number"). Unlink it and scan with the studio phone") {
+                    detail: "WhatsApp is linked to \(linked.map(displayWhatsAppNumber) ?? "another phone"), not \(whatsapp.connection.map { displayWhatsAppNumber($0.number) } ?? "the studio number"). Ask phOS to link the studio number to this connection, then tap Refresh") {
                 Pill(text: "Wrong number", tone: .warning)
             }
             CardFooter(status: nil) {
-                Button("Change details") { isConfirmingDisconnect = true }
-                Button("Unlink and scan again") { Task { await whatsapp.unlink(); whatsapp.link() } }
-                    .buttonStyle(.borderedProminent).tint(Theme.accent).disabled(whatsapp.isUnlinking)
+                Button("Change details") { whatsapp.disconnectWhatsApp() }
+                Button("Refresh") { Task { await whatsapp.refreshStatus() } }
+                    .buttonStyle(.borderedProminent).tint(Theme.accent)
             }
         }
     }
@@ -143,48 +127,11 @@ struct WhatsAppCard: View {
                     detail: "Use a separate studio number, not your personal one. WhatsApp may block numbers that send automatically") {
                 Pill(text: state == .problem ? "Problem" : "Not linked", tone: .warning)
             }
-            CardFooter(status: "Takes a minute with the studio phone in hand") {
-                Button("Change details") { Task { await whatsapp.disconnectWhatsApp() } }.disabled(whatsapp.isUnlinking)
-                Button("Link studio number") { whatsapp.link() }
+            CardFooter(status: "Ask phOS to link the studio number to this connection, then tap Refresh") {
+                Button("Change details") { whatsapp.disconnectWhatsApp() }
+                Button("Refresh") { Task { await whatsapp.refreshStatus() } }
                     .buttonStyle(.borderedProminent).tint(Theme.accent)
             }
-        }
-    }
-
-    private var linking: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 16) {
-                Group {
-                    if let image = whatsapp.qrImage {
-                        Image(nsImage: image).interpolation(.none).resizable().scaledToFit()
-                    } else {
-                        ProgressView().controlSize(.small)
-                    }
-                }
-                .frame(width: 168, height: 168)
-                .background(RoundedRectangle(cornerRadius: 8).fill(.white))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Theme.border))
-                .accessibilityLabel("WhatsApp link QR code")
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Scan with the studio phone").font(.system(size: 13, weight: .semibold))
-                    step(1, "Open WhatsApp on the studio phone")
-                    step(2, "Tap Settings, then Linked devices")
-                    step(3, "Tap Link a device and scan this code")
-                    Text("The code refreshes by itself").font(.system(size: 11)).foregroundStyle(.secondary)
-                }
-            }
-            .padding(.horizontal, 16).padding(.vertical, 12)
-            CardFooter(status: "Waiting for the scan…") {
-                Button("Cancel") { whatsapp.cancelLinking() }
-            }
-        }
-    }
-
-    private func step(_ number: Int, _ text: String) -> some View {
-        HStack(spacing: 8) {
-            Text("\(number)").font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.accentSoftText)
-                .frame(width: 20, height: 20).background(Circle().fill(Theme.accentSoft))
-            Text(text).font(.system(size: 13))
         }
     }
 
@@ -198,6 +145,8 @@ struct WhatsAppCard: View {
                 Button(whatsapp.testState == .sending ? "Sending…" : "Send test") { Task { await whatsapp.sendTest() } }
                     .controlSize(.small).disabled(whatsapp.testState == .sending)
             }
+            Divider().padding(.leading, 16)
+            crewNumbersInfo
             Divider().padding(.leading, 16)
             CardRow(title: "Event-day reminders", detail: "Each assigned crew member gets the call time, venue map and client on the shoot day") {
                 HStack(spacing: 8) {
@@ -219,11 +168,23 @@ struct WhatsAppCard: View {
             recentMessages
             CardFooter(status: nil) {
                 Button("Disconnect", role: .destructive) { isConfirmingDisconnect = true }
-                    .foregroundStyle(Theme.danger).disabled(whatsapp.isUnlinking)
-                Spacer()
+                    .foregroundStyle(Theme.danger)
                 Button("Refresh") { Task { await whatsapp.refreshStatus() } }
             }
         }
+    }
+
+    private var crewNumbersInfo: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "person.2.fill").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.accentSoftText)
+                .frame(width: 26, height: 26).background(RoundedRectangle(cornerRadius: 7).fill(Theme.accentSoft))
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Where crew numbers come from").font(.system(size: 13, weight: .medium))
+                Text("Messages go from the studio number to each crew member's own phone. phOS finds their numbers in the team tab of your studio sheets (a name and a phone column). Someone missing or without a number is listed here instead of being messaged")
+                    .font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 10)
     }
 
     private var testDetail: String {

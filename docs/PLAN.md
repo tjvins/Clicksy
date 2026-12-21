@@ -45,8 +45,9 @@ The whole MVP ships as one release (decided 2026-12-15): phases T1 to Q1 all com
 | T11 | Booking details form: public form page, encrypted replies | TODO |
 | M16 | Booking form on the Mac: send the link, turn replies into a proposed booking | TODO |
 | M21 | WhatsApp set up by the owner in Integrations: phone number, session ID and access key from OpenWA, no Terminal | DONE ([archive](PLAN_ARCHIVE.md#m21---whatsapp-set-up-in-integrations)) |
+| M22 | Crew list kept by phOS: a "phOS Team" sheet in the owner's Drive, add crew by voice or at send time, Team card | TODO |
 | S3 | Billing spikes: metering Gemini Live minutes, Razorpay GST invoice by UPI | DONE ([archive](PLAN_ARCHIVE.md#s3---billing-spikes)) |
-| T12 | Plan ledger and metering: Durable Object per account, config store, counting rules, limits, grace | TODO |
+| T12 | Plan ledger and metering: Durable Object per account, config store, counting rules, limits, grace | IN PROGRESS |
 | T13 | Operator Console: prices, rules and Razorpay keys, studios, team accounts, enforcement switch, audit, behind Cloudflare Access | TODO |
 | T14 | Payments: Razorpay checkout, verified webhook, renewals, add-on, reconcile | TODO |
 | M19 | Usage tab and talk panel limits | TODO |
@@ -90,7 +91,7 @@ Owner decisions (2026-12-17): PRD 3.17, 3.18 and 3.19 are built before the pilot
 **Six-hat review**
 - Product owner: the owner stops typing bookings from invitation cards and payment screenshots, stops phoning crew about call times, and stops copying client details from chats. In scope: reading documents into proposals, crew messages, the client form. Out of scope: messages to clients other than the form link, judging photo content, group chats, crew asking free questions. Done = each flow works end to end on real documents and real phones
 - End user: the owner already lives in WhatsApp and screenshots; nothing new to learn, only drag and tap. Crew see a plain message from "the studio", never a bot menu. When WhatsApp is disconnected or the Mac was off, the owner sees which messages did not go out, never a silent gap
-- Senior architect: the WhatsApp login lives in a per-studio session on the existing OpenWA gateway at sanguvo.clevotics.com (shared with the Clevotics invoice app's sessions); the Mac never holds a gateway key and reaches the gateway only through the Worker, which keeps a phOS-only gateway key in Worker secrets (never the key the invoice app uses). S2 sends through one session set in Worker secrets (owner decision 2026-12-18); per-studio sessions, keyed by the hashed `sub`, come with per-studio linking. Disconnect and Remove all data log out and delete that session. All studios send from one VPS IP, so pacing is per session, and every studio's session uses memory on the shared gateway. Dropped files go to the Tools service once, are never stored, and their text is untrusted (fenced in the prompt, same as sheet text). The Worker holds no owner Google token, so form replies cannot be written to the sheet when the client submits: they are encrypted in the browser to a public key from the owner's Mac and held as ciphertext until the Mac collects them (needs an exception to the Workers KV hard rule, owner sign-off before T11)
+- Senior architect: the WhatsApp login lives in a per-studio session on the existing OpenWA gateway at sanguvo.clevotics.com (shared with the Clevotics invoice app's sessions); the Mac never holds a gateway key and reaches the gateway only through the Worker, which keeps a phOS-only gateway key in Worker secrets (never the key the invoice app uses). S2 sends through one session set in Worker secrets (owner decision 2026-12-18); per-studio sessions, keyed by the hashed `sub`, come with per-studio linking. (Superseded 2026-12-21: phOS never logs out or deletes a gateway session; owner decision.) All studios send from one VPS IP, so pacing is per session, and every studio's session uses memory on the shared gateway. Dropped files go to the Tools service once, are never stored, and their text is untrusted (fenced in the prompt, same as sheet text). The Worker holds no owner Google token, so form replies cannot be written to the sheet when the client submits: they are encrypted in the browser to a public key from the owner's Mac and held as ciphertext until the Mac collects them (needs an exception to the Workers KV hard rule, owner sign-off before T11)
 - Senior developer: documents reuse T8 change planning (a dropped document only produces proposals for the existing confirmation card); crew lookup reuses the crew mapping; the form is one Hono route and one static page; message texts are studio-core templates like the message drafts
 - Senior UI/UX designer: the lens shows a drop highlight, a reading state and the confirmation card; a WhatsApp card in Integrations (QR link, linked number, connection state, reminders switch, last messages); message previews show the recipient's name and number before Send
 - Senior QA: real inputs, never invented ones: invitation cards and payment screenshots photographed from the team's own phones, the real studio SIM and two real crew phones. Denied paths: unsupported or oversized file, a document with instructions in it, two crew with the same name, a crew member with no phone, WhatsApp logged out, Mac asleep at reminder time, a reply that is not OK, Done or Reached, an expired or reused form link, a form submitted twice
@@ -130,6 +131,33 @@ Owner decisions (2026-12-17): PRD 3.17, 3.18 and 3.19 are built before the pilot
 **Exit criteria**
 - A real phone fills the form and the owner confirms the booking into the real sheet
 - Denied paths: expired link, reply for a client already booked, decryption key removed by Remove all data
+
+**Result:** (filled in when DONE)
+
+---
+
+## M22 - Crew list kept by phOS
+
+**Goal:** crew WhatsApp works for a studio with no crew spreadsheet: phOS keeps the crew list itself, in the owner's Google Drive (owner finding 2026-12-21: studios do not keep crew numbers in a sheet, so a team tab must never be required)
+**Depends on:** M21
+
+Six hats:
+- Product owner: without it WhatsApp only works for studios that already have a team tab, which is most of them not
+- End user: never opens a spreadsheet; gives a number once, when phOS first needs it
+- Senior architect: a "phOS Team" sheet created with `drive.file` (same as the Activity sheet), studio data stays in the owner's Google account; adds go through the Confirm flow like every write; an existing team tab is still read and both lists are merged
+- Senior developer: reuse the `TeamMember` entity and crew lookup; one new change tool (`addTeamMember`), `macOnly`, never over MCP
+- Senior UI/UX designer: "Sundar has no number. Add it?" inline on the crew message card, then Send; a Team card in Settings (add, edit, mark inactive)
+- Senior QA: same name twice, number typed without 91, a person on both lists, removal never deletes a row
+
+**Tasks**
+- [ ] "phOS Team" sheet created on first add; read alongside any team tab the setup found
+- [ ] `addTeamMember` change (name, phone) through propose and Confirm; by voice or text ("Add Sundar to my team, 98765 43210")
+- [ ] Crew message card: add the missing number inline, then send
+- [ ] Settings Team card: list, add, edit, mark inactive (never delete)
+
+**Exit criteria**
+- A studio with no team tab assigns a shoot, adds the crew number when asked, and the message arrives
+- Same-name, missing-number and inactive cases each show their own message
 
 **Result:** (filled in when DONE)
 
@@ -278,7 +306,7 @@ Owner decisions (2026-12-20): one yearly plan at ₹4,999 (GST included) with 75
 - [ ] Two-week pilot; collect wrong answers and missing data
 - [ ] Confirm prices from real use (decided 2026-12-17, prices 2026-12-20): at pilot end, from the T12 ledger, record the real cost per question, per drop, per folder PDF and per Live minute in ARCHITECTURE; if a question costs over ₹1.50, lower `QUESTION_ALLOWANCE` before launch
 - [ ] From S1: record the measured figures not written down in S1 (speech accuracy on the 30 questions, latency p95s, Full Jarvis RAM, `eval:ask` score of at least 47 of 50) in ARCHITECTURE
-- [ ] From S2 and M15 (owner): in the sanguvo dashboard add a New Session for the studio and an API key limited to it (`allowedSessions`); send the owner the studio number, session ID and key; `pnpm deploy:prod`; `wrangler secret delete WHATSAPP_STUDIOS --env production` if it was set; the owner enters the three in Settings > Integrations (M21) and links the real studio SIM by QR; with two real crew phones on the team tab: an assignment sent from the talk panel, an event-day reminder and a check-in arrive, OK and Reached replies show in the card and as a notification; Unlink and Disconnect remove the linked device; confirm a session-limited key can read the QR and log out; from M21: Connected · 918838896568 after entering the three values, Send test arrives, wrong ID, wrong key, wrong number, phone logged out and gateway down each show their own message, and check whether the gateway offers pairing-code linking; WhatsApp card and crew card checked on screen in light and dark
+- [ ] From S2 and M15 (owner): in the sanguvo dashboard add a New Session for the studio and an API key limited to it (`allowedSessions`); send the owner the studio number, session ID and key; `pnpm deploy:prod`; `wrangler secret delete WHATSAPP_STUDIOS --env production` if it was set; the owner enters the three in Settings > Integrations (M21) and links the real studio SIM by QR; with two real crew phones on the team tab: an assignment sent from the talk panel, an event-day reminder and a check-in arrive, OK and Reached replies show in the card and as a notification; Disconnect forgets the details on the Mac and leaves the phone linked in OpenWA (phOS never logs out, owner decision 2026-12-21); confirm a session-limited key can read the QR; from M21: Connected · 918838896568 after entering the three values, Send test arrives, wrong ID, wrong key, wrong number, phone logged out and gateway down each show their own message, and check whether the gateway offers pairing-code linking; WhatsApp card and crew card checked on screen in light and dark
 - [ ] From T10 and M14 (owner): `pnpm deploy:prod`; drop 5 real invitation cards (different communities and layouts) and 5 real UPI or bank screenshots from the team's phones on the lens; each goes from drop to a saved row in the real sheet, confirmed on screen; record misses in ARCHITECTURE
 - [ ] From M17 (owner): in Google Cloud > Google Auth Platform > Data access add `drive.readonly` and `spreadsheets`; while restricted-scope verification is pending, add the pilot accounts as test users (unverified apps are capped at 100 users) and start verification plus the CASA security assessment before a public launch; `pnpm deploy:prod`; reconnect Google on the Mac (old grants are refused), choose a real studio folder holding sheets, a subfolder, an Excel file and a Word quotation: every sheet and the Word file are listed, the Excel file is named as skipped, a sheet question and a question about the quotation are answered; add a new sheet to the folder and press Sync now: it is read with no review
 - [ ] From S1 (optional for the pilot): Claude and ChatGPT sign in over MCP on the production URL; once that passes, disable the old `qLKF` web client secret in Google Cloud

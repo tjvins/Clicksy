@@ -188,11 +188,13 @@ public struct WhatsAppConnection: Codable, Sendable, Equatable {
         let id = session.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         guard UUID(uuidString: id) != nil else { return .failure(.session) }
         let secret = key.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Empty for phOS's demo connection, whose key phOS keeps on its side
+        if secret.isEmpty { return .success(WhatsAppConnection(number: digits, session: id, key: "")) }
         guard secret.count >= 8, secret.count <= 512, secret.unicodeScalars.allSatisfy({ (0x21...0x7E).contains($0.value) }) else { return .failure(.key) }
         return .success(WhatsAppConnection(number: digits, session: id, key: secret))
     }
 
-    public var headers: [String: String] { ["X-WhatsApp-Session": session, "X-WhatsApp-Key": key] }
+    public var headers: [String: String] { key.isEmpty ? ["X-WhatsApp-Session": session] : ["X-WhatsApp-Session": session, "X-WhatsApp-Key": key] }
 
     public static func load(from keychain: KeychainStore) throws -> WhatsAppConnection? {
         try keychain.data(for: keychainAccount).map { try JSONDecoder().decode(WhatsAppConnection.self, from: $0) }

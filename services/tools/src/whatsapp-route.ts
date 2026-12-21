@@ -6,7 +6,7 @@ import type { AppEnv } from "./env";
 import { AppError } from "./errors";
 import { loadStudioData, readMappingProfile, type CopyUse } from "./studio-data";
 import { logToolCall } from "./tools-route";
-import { KEY_HEADER, readIncoming, readLinkQr, readLinkStatus, readStudioSession, requireStudioSession, SESSION_HEADER, sendWhatsAppText, startLinking, unlinkNumber, type StudioSession } from "./whatsapp";
+import { KEY_HEADER, readIncoming, readLinkStatus, readStudioSession, requireStudioSession, SESSION_HEADER, sendWhatsAppText, type StudioSession } from "./whatsapp";
 
 export const SEND_TOOL = "sendWhatsAppText";
 export const REPLY_TOOL = "readWhatsAppReply";
@@ -31,7 +31,7 @@ function connectionHeaders(c: Context<AppEnv>) {
 }
 
 function studioSession(c: Context<AppEnv>): StudioSession {
-  return requireStudioSession(connectionHeaders(c));
+  return requireStudioSession(c.env, connectionHeaders(c));
 }
 
 async function readJson(c: Context<AppEnv>): Promise<unknown> {
@@ -45,7 +45,7 @@ async function readJson(c: Context<AppEnv>): Promise<unknown> {
 export const whatsappRoute = new Hono<AppEnv>();
 
 whatsappRoute.get("/status", async (c) => {
-  const studio = readStudioSession(connectionHeaders(c));
+  const studio = readStudioSession(c.env, connectionHeaders(c));
   if (!studio) return c.json({ enabled: false });
   const status = await readLinkStatus(studio, c.get("correlationId"));
   return c.json({ enabled: true, ...status });
@@ -68,33 +68,6 @@ whatsappRoute.post("/verify", async (c) => {
     return c.json({ enabled: true, ...status });
   } catch (err) {
     logToolCall(c, "verifyWhatsApp", null, err);
-    throw err;
-  }
-});
-
-whatsappRoute.post("/link", async (c) => {
-  try {
-    await startLinking(studioSession(c), c.get("correlationId"));
-    logToolCall(c, "linkWhatsApp", null);
-    return c.json({ started: true });
-  } catch (err) {
-    logToolCall(c, "linkWhatsApp", null, err);
-    throw err;
-  }
-});
-
-whatsappRoute.get("/qr", async (c) => {
-  const qr = await readLinkQr(studioSession(c), c.get("correlationId"));
-  return c.json({ qr });
-});
-
-whatsappRoute.post("/unlink", async (c) => {
-  try {
-    await unlinkNumber(studioSession(c), c.get("correlationId"));
-    logToolCall(c, "unlinkWhatsApp", null);
-    return c.json({ unlinked: true });
-  } catch (err) {
-    logToolCall(c, "unlinkWhatsApp", null, err);
     throw err;
   }
 });

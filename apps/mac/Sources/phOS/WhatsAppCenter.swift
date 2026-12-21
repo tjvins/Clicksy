@@ -41,9 +41,6 @@ final class WhatsAppCenter {
     var testState: TestState = .idle
 
     enum TestState: Equatable { case idle, sending, sent, failed(String) }
-    var qrImage: NSImage?
-    var isLinking = false
-    var isUnlinking = false
     var log: [LogEntry] = []
 
     var remindersOn: Bool { didSet { defaults.set(remindersOn, forKey: "whatsappRemindersOn") } }
@@ -64,13 +61,8 @@ final class WhatsAppCenter {
     @ObservationIgnored private var lastStatusCheck: Date?
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var isTicking = false
-    @ObservationIgnored private var linking: Task<Void, Never>?
     /// Bumped by reset, so work still running for the disconnected studio changes nothing
     @ObservationIgnored private var generation = 0
-    /// Set when the studio phone was unlinked just before a Google disconnect, so reset may forget the details;
-    /// otherwise they stay, so the phone can still be unlinked from this Mac later
-    @ObservationIgnored private var isUnlinkedForSignOut = false
-
     init(tools: @escaping () -> ToolsClient?, isConnected: @escaping () -> Bool) {
         self.tools = tools
         self.isConnected = isConnected
@@ -108,14 +100,9 @@ final class WhatsAppCenter {
     /// Google Drive was disconnected or all data removed: the WhatsApp details go with the studio's sign-in
     func reset() {
         generation += 1
-        if isUnlinkedForSignOut { forgetConnection() }
-        isUnlinkedForSignOut = false
-        linking?.cancel()
-        linking = nil
+        forgetConnection()
         status = nil
         statusError = nil
-        qrImage = nil
-        isLinking = false
         log = []
         messaged = [:]
         lastPlan = nil
@@ -173,26 +160,10 @@ final class WhatsAppCenter {
         }
     }
 
-    /// Disconnect and Change details: unlinks the studio phone, then forgets the details. Details that never opened a
-    /// connection (wrong ID or key) link nothing, so they are forgotten; any other failure keeps them and shows the error
-    func disconnectWhatsApp() async {
-        cancelLinking()
-        guard await unlinkForForget() else { return }
+    /// Disconnect and Change details: forget the details on this Mac only. phOS never logs the studio number out of
+    /// the gateway (owner decision 2026-12-21); the phone stays linked until the owner removes it on the phone
+    func disconnectWhatsApp() {
         forgetConnection()
-    }
-
-    private func unlinkForForget() async -> Bool {
-        guard let tools = tools(), let connection else { return true }
-        isUnlinking = true
-        defer { isUnlinking = false }
-        do {
-            try await tools.whatsappUnlink(connection)
-            return true
-        } catch {
-            if ["WHATSAPP_WRONG_KEY", "WHATSAPP_WRONG_SESSION", "WHATSAPP_DETAILS_INVALID"].contains((error as? ToolsError)?.code) { return true }
-            statusError = "phOS couldn't unlink the studio phone, so the details are kept: \(Self.describe(error))"
-            return false
-        }
     }
 
     /// Sends a short text to the studio number itself, so the owner sees a message arrive
@@ -220,64 +191,6 @@ final class WhatsAppCenter {
         }
     }
 
-    /// Starts linking and shows the QR until the studio phone scans it, for up to three minutes
-    func link() {
-        guard let tools = tools(), let connection, !isLinking else { return }
-        isLinking = true
-        statusError = nil
-        let started = generation
-        linking = Task {
-            defer { if started == generation { isLinking = false; qrImage = nil } }
-            do {
-                try await tools.whatsappStartLinking(connection)
-                let deadline = Date().addingTimeInterval(180)
-                while Date() < deadline, !Task.isCancelled, started == generation {
-                    let fresh = try await tools.whatsappStatus(connection)
-                    status = fresh
-                    if fresh.state == .connected { return }
-                    if let qr = try await tools.whatsappQR(connection) { qrImage = Self.image(fromDataURL: qr) }
-                    try await Task.sleep(for: .seconds(3))
-                }
-                if started == generation, !isLinked { statusError = "The QR code expired. Tap Link studio number to get a new one" }
-            } catch is CancellationError {
-                return
-            } catch {
-                if started == generation { statusError = Self.describe(error) }
-            }
-        }
-    }
-
-    func cancelLinking() {
-        linking?.cancel()
-        isLinking = false
-        qrImage = nil
-    }
-
-    func unlink() async {
-        guard let tools = tools(), let connection, !isUnlinking else { return }
-        isUnlinking = true
-        defer { isUnlinking = false }
-        do {
-            try await tools.whatsappUnlink(connection)
-            messaged = [:]
-            await refreshStatus()
-        } catch {
-            statusError = Self.describe(error)
-        }
-    }
-
-    /// Disconnect and Remove all data unlink the studio number first, while the Google sign-in still works.
-    /// Returns a warning for the owner when the number could not be unlinked
-    func unlinkBeforeDisconnect() async -> String? {
-        guard let tools = tools(), let connection, isConnected() else { return nil }
-        do {
-            try await tools.whatsappUnlink(connection)
-            isUnlinkedForSignOut = true
-            return nil
-        } catch {
-            return "phOS couldn't unlink the studio WhatsApp number. Remove phOS from Linked devices on the studio phone"
-        }
-    }
 
     // MARK: Send
 
@@ -452,12 +365,6 @@ final class WhatsAppCenter {
     static func describe(_ error: Error) -> String {
         if let error = error as? ToolsError, case .service(_, _, let message, _) = error { return message }
         return (error as? ToolsError)?.description ?? "\(error)"
-    }
-
-    static func image(fromDataURL url: String) -> NSImage? {
-        let prefix = "data:image/png;base64,"
-        guard url.hasPrefix(prefix), let data = Data(base64Encoded: String(url.dropFirst(prefix.count))) else { return nil }
-        return NSImage(data: data)
     }
 
     private static func load<T: Decodable>(_ type: T.Type, _ key: String) -> T? {

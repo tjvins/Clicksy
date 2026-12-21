@@ -133,23 +133,6 @@ public struct ToolsClient: Sendable {
         try await post("v1/whatsapp/verify", body: ["number": connection.number], headers: connection.headers)
     }
 
-    public func whatsappStartLinking(_ connection: WhatsAppConnection) async throws {
-        struct Reply: Decodable { let started: Bool }
-        let _: Reply = try await post("v1/whatsapp/link", body: [String: String](), headers: connection.headers)
-    }
-
-    /// A PNG data URL, or nil while the QR is not ready yet
-    public func whatsappQR(_ connection: WhatsAppConnection) async throws -> String? {
-        struct Reply: Decodable { let qr: String? }
-        let reply: Reply = try await send("GET", "v1/whatsapp/qr", body: nil as String?, headers: connection.headers)
-        return reply.qr
-    }
-
-    public func whatsappUnlink(_ connection: WhatsAppConnection) async throws {
-        struct Reply: Decodable { let unlinked: Bool }
-        let _: Reply = try await post("v1/whatsapp/unlink", body: [String: String](), headers: connection.headers)
-    }
-
     /// `number` is digits only, country code first
     public func sendWhatsApp(_ connection: WhatsAppConnection, number: String, text: String) async throws {
         struct Reply: Decodable { let sent: Bool }

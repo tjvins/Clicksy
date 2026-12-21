@@ -46,7 +46,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.routine.reset()
             self?.whatsapp.reset()
         }
-        model.beforeDisconnect = { [weak self] in await self?.whatsapp.unlinkBeforeDisconnect() }
         model.onSync = { [weak self] in
             guard let self, let briefing = await talk.refreshBriefing() else { return }
             await routine.checkReminders(briefing: briefing)
