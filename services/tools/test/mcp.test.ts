@@ -185,7 +185,7 @@ describe("MCP connector", () => {
     const { result } = await rpc(token, "tools/call", { name: "sendWhatsAppText", arguments: { number: "919876543210", text: "Hi" } });
     expect(result?.isError).toBe(true);
     expect(String((result?.content as { text: string }[])[0]?.text)).toMatch(/^No such tool/);
-    const direct = await send("/v1/whatsapp/send", { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify({ number: "919876543210", text: "Hi" }) });
+    const direct = await send("/v1/whatsapp/send", { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", "X-WhatsApp-Session": "3d21b54b-1640-4c3f-9a51-3f1f2c9d7a10", "X-WhatsApp-Key": "openwa-studio-key" }, body: JSON.stringify({ number: "919876543210", text: "Hi" }) });
     expect(direct.status).toBe(401);
   });
 

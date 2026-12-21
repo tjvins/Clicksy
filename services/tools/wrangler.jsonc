@@ -1,5 +1,5 @@
 {
-  // Secrets (GEMINI_API_KEY, GOOGLE_WEB_CLIENT_SECRET, WHATSAPP_STUDIOS) are set by hand per environment with `wrangler secret put --env <env>`
+  // Secrets (GEMINI_API_KEY, GOOGLE_WEB_CLIENT_SECRET) are set by hand per environment with `wrangler secret put --env <env>`
   // ratelimits and vars do not inherit, so each environment repeats them
   "name": "clicksy-tools",
   "main": "src/index.ts",

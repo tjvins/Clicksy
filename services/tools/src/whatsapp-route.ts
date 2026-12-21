@@ -6,7 +6,7 @@ import type { AppEnv } from "./env";
 import { AppError } from "./errors";
 import { loadStudioData, readMappingProfile, type CopyUse } from "./studio-data";
 import { logToolCall } from "./tools-route";
-import { readIncoming, readLinkQr, readLinkStatus, requireStudioSession, findStudioSession, sendWhatsAppText, startLinking, unlinkNumber } from "./whatsapp";
+import { KEY_HEADER, readIncoming, readLinkQr, readLinkStatus, readStudioSession, requireStudioSession, SESSION_HEADER, sendWhatsAppText, startLinking, unlinkNumber, type StudioSession } from "./whatsapp";
 
 export const SEND_TOOL = "sendWhatsAppText";
 export const REPLY_TOOL = "readWhatsAppReply";
@@ -24,26 +24,57 @@ const repliesInput = z.strictObject({
   numbers: z.array(whatsappNumber).min(1).max(MAX_REPLY_NUMBERS),
 });
 
+const verifyInput = z.strictObject({ number: whatsappNumber });
+
+function connectionHeaders(c: Context<AppEnv>) {
+  return { session: c.req.header(SESSION_HEADER), key: c.req.header(KEY_HEADER) };
+}
+
+function studioSession(c: Context<AppEnv>): StudioSession {
+  return requireStudioSession(connectionHeaders(c));
+}
+
 async function readJson(c: Context<AppEnv>): Promise<unknown> {
   return c.req.json().catch(() => null);
 }
 
 /**
- * Mac app only, never over MCP. Each studio reaches only its own gateway session, chosen from the verified Google
- * account, never from the request
+ * Mac app only, never over MCP. A studio reaches a gateway session only with that session's own key, which the owner
+ * entered in the Mac app; the Worker keeps neither
  */
 export const whatsappRoute = new Hono<AppEnv>();
 
 whatsappRoute.get("/status", async (c) => {
-  const studio = findStudioSession(c.env, c.get("studioId"));
+  const studio = readStudioSession(connectionHeaders(c));
   if (!studio) return c.json({ enabled: false });
   const status = await readLinkStatus(studio, c.get("correlationId"));
   return c.json({ enabled: true, ...status });
 });
 
+/**
+ * Save in the Mac's WhatsApp card: the ID and key must open a session, and once linked its phone must be the number
+ * the owner typed, so a connection meant for another studio is caught before it is kept
+ */
+whatsappRoute.post("/verify", async (c) => {
+  try {
+    const studio = studioSession(c);
+    const input = verifyInput.safeParse(await readJson(c));
+    if (!input.success) throw new AppError(400, "INVALID_INPUT", "Enter the studio WhatsApp number with the country code, like 91 98765 43210");
+    const status = await readLinkStatus(studio, c.get("correlationId"));
+    if (status.number && status.number !== input.data.number) {
+      throw new AppError(409, "WHATSAPP_NUMBER_MISMATCH", "This connection is linked to a different WhatsApp number. Check the studio number you typed");
+    }
+    logToolCall(c, "verifyWhatsApp", null);
+    return c.json({ enabled: true, ...status });
+  } catch (err) {
+    logToolCall(c, "verifyWhatsApp", null, err);
+    throw err;
+  }
+});
+
 whatsappRoute.post("/link", async (c) => {
   try {
-    await startLinking(requireStudioSession(c.env, c.get("studioId")), c.get("correlationId"));
+    await startLinking(studioSession(c), c.get("correlationId"));
     logToolCall(c, "linkWhatsApp", null);
     return c.json({ started: true });
   } catch (err) {
@@ -53,13 +84,13 @@ whatsappRoute.post("/link", async (c) => {
 });
 
 whatsappRoute.get("/qr", async (c) => {
-  const qr = await readLinkQr(requireStudioSession(c.env, c.get("studioId")), c.get("correlationId"));
+  const qr = await readLinkQr(studioSession(c), c.get("correlationId"));
   return c.json({ qr });
 });
 
 whatsappRoute.post("/unlink", async (c) => {
   try {
-    await unlinkNumber(requireStudioSession(c.env, c.get("studioId")), c.get("correlationId"));
+    await unlinkNumber(studioSession(c), c.get("correlationId"));
     logToolCall(c, "unlinkWhatsApp", null);
     return c.json({ unlinked: true });
   } catch (err) {
@@ -71,7 +102,7 @@ whatsappRoute.post("/unlink", async (c) => {
 /** The owner tapped Send on a previewed message, or switched on event-day reminders, in the Mac app */
 whatsappRoute.post("/send", async (c) => {
   try {
-    const studio = requireStudioSession(c.env, c.get("studioId"));
+    const studio = studioSession(c);
     const input = sendInput.safeParse(await readJson(c));
     if (!input.success) {
       throw new AppError(400, "INVALID_INPUT", `Send a number of 11 to 15 digits with the country code first (919876543210) and a text of 1 to ${MAX_TEXT_LENGTH} characters`);
@@ -90,7 +121,7 @@ whatsappRoute.post("/send", async (c) => {
  * rest is shown to the owner as text and never acted on
  */
 whatsappRoute.post("/replies", async (c) => {
-  const studio = requireStudioSession(c.env, c.get("studioId"));
+  const studio = studioSession(c);
   const input = repliesInput.safeParse(await readJson(c));
   if (!input.success) throw new AppError(400, "INVALID_INPUT", `Send since (epoch milliseconds) and 1 to ${MAX_REPLY_NUMBERS} numbers phOS messaged`);
   const oldest = Date.now() - 24 * 60 * 60 * 1000;
@@ -108,7 +139,8 @@ whatsappRoute.post("/replies", async (c) => {
  * is on, paced, and only once the owner switched event-day messages on
  */
 whatsappRoute.get("/today", async (c) => {
-  requireStudioSession(c.env, c.get("studioId"));
+  // A status read proves the key opens a real session, so the plan is only for studios with WhatsApp
+  await readLinkStatus(studioSession(c), c.get("correlationId"));
   const token = c.get("googleAccessToken");
   const copy = { uses: [] as CopyUse[], isReload: false };
   const profile = await readMappingProfile(token, copy);

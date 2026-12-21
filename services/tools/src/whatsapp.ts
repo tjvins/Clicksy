@@ -1,38 +1,35 @@
 import { z } from "zod";
-import type { Env } from "./env";
 import { AppError } from "./errors";
 import { writeLog } from "./log";
 
 /*
  * The one place phOS talks to WhatsApp: the OpenWA gateway at sanguvo.clevotics.com, reached only from the Worker.
  * Ported from the Clevotics invoice app's client. Each studio has its own gateway session and a key limited to that
- * session, created by the operator on request and kept in the WHATSAPP_STUDIOS secret; the Worker never holds the
- * admin key. The key travels in a header, never a URL, because a URL ends up in proxy logs. The host is fixed here
- * rather than configurable, so nothing can point a key at another server
+ * session (OpenWA `allowedSessions`); the owner enters both in the Mac app, which keeps them in its Keychain and sends
+ * them with each WhatsApp call. Holding a key limited to one session is the authority for that session, so the Worker
+ * stores nothing and holds no gateway key. The key travels in a header, never a URL, because a URL ends up in proxy
+ * logs. The host is fixed here rather than configurable, so nothing can point a key at another server
  */
 const GATEWAY = "https://sanguvo.clevotics.com/api/sessions";
 const TIMEOUT_MS = 15_000;
 
+export const SESSION_HEADER = "X-WhatsApp-Session";
+export const KEY_HEADER = "X-WhatsApp-Key";
+
 export type StudioSession = { session: string; key: string };
 
-const studiosSchema = z.record(z.string().min(1), z.strictObject({ session: z.uuid(), key: z.string().min(8) }));
+const sessionHeaders = z.strictObject({ session: z.uuid(), key: z.string().min(8).max(512).regex(/^[\x21-\x7e]+$/) });
 
-/** The verified Google account's own session, or null when WhatsApp is not set up for it */
-export function findStudioSession(env: Env, studioId: string): StudioSession | null {
-  if (!env.WHATSAPP_STUDIOS) return null;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(env.WHATSAPP_STUDIOS);
-  } catch {
-    throw new Error("WHATSAPP_STUDIOS is not JSON; expected { \"<google sub>\": { \"session\": \"<uuid>\", \"key\": \"<key>\" } }");
-  }
-  const studios = studiosSchema.safeParse(parsed);
-  if (!studios.success) throw new Error(`WHATSAPP_STUDIOS has an invalid entry: ${studios.error.issues[0]?.path.join(".") ?? "?"}`);
-  return studios.data[studioId] ?? null;
+/** The connection the Mac sent, or null when the owner has not entered one; a malformed one is refused */
+export function readStudioSession(headers: { session: string | undefined; key: string | undefined }): StudioSession | null {
+  if (!headers.session && !headers.key) return null;
+  const parsed = sessionHeaders.safeParse(headers);
+  if (!parsed.success) throw new AppError(400, "WHATSAPP_DETAILS_INVALID", "The connection ID or connection key is not in the right format. Check them and try again");
+  return parsed.data;
 }
 
-export function requireStudioSession(env: Env, studioId: string): StudioSession {
-  const studio = findStudioSession(env, studioId);
+export function requireStudioSession(headers: { session: string | undefined; key: string | undefined }): StudioSession {
+  const studio = readStudioSession(headers);
   if (!studio) throw new AppError(403, "WHATSAPP_NOT_ENABLED", "WhatsApp is not set up for this studio yet");
   return studio;
 }
@@ -59,6 +56,9 @@ async function callGateway(studio: StudioSession, method: "GET" | "POST", path: 
     throw new AppError(502, "WHATSAPP_NO_REPLY", "WhatsApp did not answer. Check the studio phone before trying again");
   }
   if (!res.ok) writeLog("warn", "whatsapp gateway refused", { correlationId, path: path.split("?")[0], status: res.status });
+  // A key for another session, or a wrong key, is refused by OpenWA with 401 or 403; a session ID it does not know, 404
+  if (res.status === 401 || res.status === 403) throw new AppError(403, "WHATSAPP_WRONG_KEY", "The connection key does not match this connection ID. Check the key phOS sent you");
+  if (res.status === 404 && path === "") throw new AppError(404, "WHATSAPP_WRONG_SESSION", "phOS could not find this connection ID. Check the ID phOS sent you");
   try {
     return { status: res.status, body: text === "" ? null : JSON.parse(text) };
   } catch {

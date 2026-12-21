@@ -2,13 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ACCESS_TOKEN_HEADER } from "../src/auth";
 import type { Env } from "../src/env";
 import { ACCESS_TOKEN, createFakeGoogle, type FakeGoogle } from "./fake-google";
-import { app, buildEnv, signIdToken, STUDIO_ID } from "./helpers";
+import { app, buildEnv, signIdToken } from "./helpers";
 
 const SESSION = "3d21b54b-1640-4c3f-9a51-3f1f2c9d7a10";
 const OTHER_SESSION = "0b8e5d1a-2c4f-4e7a-8f3b-5d6c7e8f9a01";
 const STUDIO_KEY = "openwa-studio-key";
 const GATEWAY = `https://sanguvo.clevotics.com/api/sessions/${SESSION}`;
-const STUDIOS = JSON.stringify({ [STUDIO_ID]: { session: SESSION, key: STUDIO_KEY }, "other-studio": { session: OTHER_SESSION, key: "openwa-other-key" } });
+const CONNECTION = { "X-WhatsApp-Session": SESSION, "X-WhatsApp-Key": STUDIO_KEY };
+const NO_CONNECTION = { "X-WhatsApp-Session": "", "X-WhatsApp-Key": "" };
 const MESSAGE = { number: "919876543210", text: "Sharma wedding tomorrow, call time 7 am at the Taj" };
 
 type GatewayCall = { method: string; url: string; headers: Headers; body: unknown };
@@ -42,8 +43,8 @@ afterEach(() => {
 async function call(method: "GET" | "POST", path: string, body?: unknown, options: { headers?: Record<string, string>; env?: Partial<Env> } = {}) {
   const waits: Promise<unknown>[] = [];
   const ctx = { waitUntil: (promise: Promise<unknown>) => void waits.push(promise), passThroughOnException: () => undefined, props: {} };
-  const headers = { Authorization: `Bearer ${await signIdToken()}`, "Content-Type": "application/json", [ACCESS_TOKEN_HEADER]: ACCESS_TOKEN, ...options.headers };
-  const env = buildEnv({ WHATSAPP_STUDIOS: STUDIOS, ...options.env });
+  const headers = { Authorization: `Bearer ${await signIdToken()}`, "Content-Type": "application/json", [ACCESS_TOKEN_HEADER]: ACCESS_TOKEN, ...CONNECTION, ...options.headers };
+  const env = buildEnv({ ...options.env });
   const init = { method, headers, ...(body === undefined ? {} : { body: JSON.stringify(body) }) };
   const res = await app.request(`/v1/whatsapp${path}`, init, env, ctx as never);
   await Promise.all(waits);
@@ -90,18 +91,39 @@ describe("POST /v1/whatsapp/send", () => {
     expect(activityResults("sendWhatsAppText")).toEqual(["WHATSAPP_NO_REPLY"]);
   });
 
-  it("refuses a studio WhatsApp is not set up for, without reaching the gateway", async () => {
-    const { status, body } = await send(MESSAGE, { env: { WHATSAPP_STUDIOS: JSON.stringify({ "other-studio": { session: OTHER_SESSION, key: "openwa-other-key" } }) } });
+  it("refuses a studio that has not entered its connection, without reaching the gateway", async () => {
+    const { status, body } = await send(MESSAGE, { headers: NO_CONNECTION });
     expect(status).toBe(403);
     expect(errorCode(body)).toBe("WHATSAPP_NOT_ENABLED");
     expect(gatewayCalls).toEqual([]);
     expect(activityResults("sendWhatsAppText")).toEqual(["WHATSAPP_NOT_ENABLED"]);
   });
 
-  it("refuses every studio while no session is set", async () => {
-    const { status } = await send(MESSAGE, { env: { WHATSAPP_STUDIOS: "" } });
-    expect(status).toBe(403);
+  it.each([
+    ["a connection ID that is not a UUID", { "X-WhatsApp-Session": "../admin" }],
+    ["a connection key that is too short", { "X-WhatsApp-Key": "short" }],
+    ["a key without an ID", { "X-WhatsApp-Session": "" }],
+  ])("refuses %s without reaching the gateway", async (_label, headers) => {
+    const { status, body } = await send(MESSAGE, { headers });
+    expect(status).toBe(400);
+    expect(errorCode(body)).toBe("WHATSAPP_DETAILS_INVALID");
     expect(gatewayCalls).toEqual([]);
+  });
+
+  it("says the key is wrong when the gateway refuses it, as it does for another session's key", async () => {
+    gatewayReply = async () => Response.json({ message: "Session not allowed" }, { status: 403 });
+    const { status, body } = await send(MESSAGE, { headers: { "X-WhatsApp-Session": OTHER_SESSION } });
+    expect(status).toBe(403);
+    expect(errorCode(body)).toBe("WHATSAPP_WRONG_KEY");
+    expect(gatewayCalls[0]?.url).toContain(OTHER_SESSION);
+  });
+
+  it("never logs or returns the connection key", async () => {
+    gatewayReply = async () => new Response("boom", { status: 500 });
+    const { body } = await send(MESSAGE);
+    expect(JSON.stringify(body)).not.toContain(STUDIO_KEY);
+    expect(logged.join("\n")).not.toContain(STUDIO_KEY);
+    expect(logged.join("\n")).not.toContain(SESSION);
   });
 
   it.each([
@@ -111,7 +133,7 @@ describe("POST /v1/whatsapp/send", () => {
     ["a number starting with 0", { number: "09876543210" }],
     ["an empty text", { text: "   " }],
     ["a text over 2000 characters", { text: "a".repeat(2001) }],
-    ["another studio's session", { session: OTHER_SESSION }],
+    ["a session in the body", { session: OTHER_SESSION }],
   ])("refuses %s", async (_label, change) => {
     const { status } = await send({ ...MESSAGE, ...change });
     expect(status).toBe(400);
@@ -137,17 +159,11 @@ describe("POST /v1/whatsapp/send", () => {
     expect(gatewayCalls).toEqual([]);
   });
 
-  it("fails loudly when the WhatsApp studios secret is not valid JSON", async () => {
-    const { status } = await send(MESSAGE, { env: { WHATSAPP_STUDIOS: "{not json" } });
-    expect(status).toBe(500);
-    expect(gatewayCalls).toEqual([]);
-    expect(logged.join("\n")).not.toContain(STUDIO_KEY);
-  });
 });
 
 describe("GET /v1/whatsapp/status", () => {
-  it("says WhatsApp is not set up for a studio without a session, without reaching the gateway", async () => {
-    const { status, body } = await call("GET", "/status", undefined, { env: { WHATSAPP_STUDIOS: "" } });
+  it("says WhatsApp is not set up for a studio without a connection, without reaching the gateway", async () => {
+    const { status, body } = await call("GET", "/status", undefined, { headers: NO_CONNECTION });
     expect(status).toBe(200);
     expect(body).toEqual({ enabled: false });
     expect(gatewayCalls).toEqual([]);
@@ -165,6 +181,46 @@ describe("GET /v1/whatsapp/status", () => {
     expect(status).toBe(200);
     expect(body).toEqual({ enabled: true, state, number });
     expect(gatewayCalls[0]?.url).toBe(GATEWAY);
+  });
+});
+
+describe("POST /v1/whatsapp/verify", () => {
+  it("accepts a connection whose linked phone is the number the owner typed", async () => {
+    gatewayReply = async () => Response.json({ id: SESSION, status: "READY", phone: "+91 88388 96568" });
+    const { status, body } = await call("POST", "/verify", { number: "918838896568" });
+    expect(status).toBe(200);
+    expect(body).toEqual({ enabled: true, state: "connected", number: "918838896568" });
+    expect(activityResults("verifyWhatsApp")).toEqual(["ok"]);
+  });
+
+  it("accepts a connection not linked yet, so the owner can scan the QR next", async () => {
+    gatewayReply = async () => Response.json({ id: SESSION, status: "disconnected", phone: null });
+    expect((await call("POST", "/verify", { number: "918838896568" })).body).toEqual({ enabled: true, state: "logged_out", number: null });
+  });
+
+  it("refuses a connection linked to a different number", async () => {
+    gatewayReply = async () => Response.json({ id: SESSION, status: "READY", phone: "919812345678" });
+    const { status, body } = await call("POST", "/verify", { number: "918838896568" });
+    expect(status).toBe(409);
+    expect(errorCode(body)).toBe("WHATSAPP_NUMBER_MISMATCH");
+    expect(JSON.stringify(body)).not.toContain("919812345678");
+  });
+
+  it("says the connection ID is unknown when the gateway has no such session", async () => {
+    gatewayReply = async () => Response.json({ message: "Session not found" }, { status: 404 });
+    const { status, body } = await call("POST", "/verify", { number: "918838896568" });
+    expect(status).toBe(404);
+    expect(errorCode(body)).toBe("WHATSAPP_WRONG_SESSION");
+  });
+
+  it("says the key is wrong when the gateway refuses it", async () => {
+    gatewayReply = async () => Response.json({ message: "Invalid API key" }, { status: 401 });
+    expect(errorCode((await call("POST", "/verify", { number: "918838896568" })).body)).toBe("WHATSAPP_WRONG_KEY");
+  });
+
+  it("refuses a number without the country code before reaching the gateway", async () => {
+    expect((await call("POST", "/verify", { number: "8838896568" })).status).toBe(400);
+    expect(gatewayCalls).toEqual([]);
   });
 });
 
@@ -263,6 +319,7 @@ describe("GET /v1/whatsapp/today", () => {
   it("plans today's reminder and check-in for each crew member, naming those with no number on the team list", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-03-01T04:30:00Z"));
+    gatewayReply = async () => Response.json({ id: SESSION, status: "READY", phone: "919812345678" });
     const { status, body } = await call("GET", "/today");
     expect(status).toBe(200);
     expect(body.today).toBe("2026-03-01");
@@ -271,6 +328,13 @@ describe("GET /v1/whatsapp/today", () => {
       ["reminder", "Ravi", "Meera Iyer", "not_on_team", null],
       ["check_in", "Ravi", "Meera Iyer", "not_on_team", null],
     ]);
-    expect(gatewayCalls).toEqual([]);
+    expect(gatewayCalls.map((item) => item.url)).toEqual([GATEWAY]);
+  });
+
+  it("refuses a made-up connection before reading the studio's sheets", async () => {
+    gatewayReply = async () => Response.json({ message: "Invalid API key" }, { status: 401 });
+    const { status, body } = await call("GET", "/today");
+    expect(status).toBe(403);
+    expect(errorCode(body)).toBe("WHATSAPP_WRONG_KEY");
   });
 });
