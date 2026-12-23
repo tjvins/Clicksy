@@ -3,6 +3,9 @@ import { buildApp } from "../src/app";
 import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
 import type { Env } from "../src/env";
 import { buildWorker } from "../src/worker";
+import { AccountLedger } from "../src/billing/account-ledger";
+import { BillingConfigStore } from "../src/billing/config-store";
+import { createNamespace } from "./durable";
 
 export const CLIENT_ID = "mac-client.apps.googleusercontent.com";
 export const STUDIO_ID = "112233445566778899000";
@@ -40,8 +43,30 @@ export function createMemoryKV(): KVNamespace & { store: Map<string, string> } {
   return kv as unknown as KVNamespace & { store: Map<string, string> };
 }
 
-export function buildEnv(overrides: Partial<Env> = {}): Env {
+/**
+ * Billing Durable Objects for one test: pass the same pair to several `buildEnv` calls to keep one ledger across requests.
+ * The objects read the env given to `bind`, so the config store sees that env's CONFIG_MASTER_KEY
+ */
+export function buildBilling() {
+  let bound: Env | undefined;
+  const envOf = () => {
+    if (!bound) throw new Error("billing namespaces used before buildEnv bound them");
+    return bound;
+  };
   return {
+    ACCOUNTS: createNamespace((ctx, env) => new AccountLedger(ctx, env), envOf),
+    BILLING_CONFIG: createNamespace((ctx, env) => new BillingConfigStore(ctx, env), envOf),
+    bind(env: Env) {
+      bound = env;
+    },
+  };
+}
+
+export function buildEnv(overrides: Partial<Env> & { billing?: ReturnType<typeof buildBilling> } = {}): Env {
+  const { billing = buildBilling(), ...rest } = overrides;
+  const env: Env = {
+    ACCOUNTS: billing.ACCOUNTS as unknown as Env["ACCOUNTS"],
+    BILLING_CONFIG: billing.BILLING_CONFIG as unknown as Env["BILLING_CONFIG"],
     ENVIRONMENT: "staging",
     GOOGLE_CLIENT_IDS: `web-client.apps.googleusercontent.com, ${CLIENT_ID}`,
     DENYLISTED_ACCOUNTS: "",
@@ -56,8 +81,10 @@ export function buildEnv(overrides: Partial<Env> = {}): Env {
     GOOGLE_WEB_CLIENT_SECRET: "test-web-client-secret",
     OAUTH_RATE_LIMITER: allowAll(),
     MCP_RATE_LIMITER: allowAll(),
-    ...overrides,
+    ...rest,
   };
+  billing.bind(env);
+  return env;
 }
 
 export function signIdToken(claims: JWTPayload = {}, key = signingKeys.privateKey) {

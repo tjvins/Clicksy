@@ -3,6 +3,7 @@ import { buildSheetMap, buildSystemInstruction, CHANGE_RULES, CHANGE_TOOL_DECLAR
 import { Hono, type Context } from "hono";
 import type { AppEnv } from "./env";
 import { AppError } from "./errors";
+import { holdCharge, logLedgerFailure, type Hold } from "./billing/meter";
 import { startLiveRelay } from "./live-relay";
 import { writeLog } from "./log";
 import { loadStudioData, readMappingProfile } from "./studio-data";
@@ -15,10 +16,10 @@ export const TOKEN_LIFETIME_MS = 10 * 60 * 1000;
 const CONNECT_WINDOW_MS = 60 * 1000;
 const LIVE_SOCKET_URL = "https://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained";
 /**
- * Microphone time one connection may stream before the Worker closes it with LIMIT_CLOSE_CODE. A safety bound until
- * T12, which replaces it with the Live minutes left on the owner's plan
+ * Most microphone time one connection may hold. A connection gets the Live minutes left on the plan up to this, and is
+ * closed with LIMIT_CLOSE_CODE when they are spoken; team and unenforced accounts get this much per connection
  */
-export const SESSION_MIC_LIMIT_SECONDS = 10 * 60;
+export const SESSION_MIC_LIMIT_SECONDS = 60 * 60;
 
 const VOICE_RULES = `
 Voice and character (owner's choice, 2026-12-16):
@@ -38,29 +39,49 @@ export const liveRoute = new Hono<AppEnv>();
  */
 liveRoute.get("/socket", async (c) => {
   if (c.req.header("Upgrade")?.toLowerCase() !== "websocket") throw new AppError(426, "UPGRADE_REQUIRED", "Open Gemini Live as a WebSocket");
-  const correlationId = c.get("correlationId");
-  const { token, nonce } = await mintLiveToken(c);
-  const upstream = await fetch(`${LIVE_SOCKET_URL}?access_token=${encodeURIComponent(token)}`, { headers: { Upgrade: "websocket" } });
-  const google = upstream.webSocket;
-  if (!google) {
-    writeLog("warn", "gemini live socket refused", { correlationId, geminiStatus: upstream.status });
-    throw new AppError(502, "AI_UNAVAILABLE", "Gemini Live did not start. Try again or switch to Hybrid");
+  // The minutes left are held for the session and the unspoken part given back when it ends
+  const hold = await holdCharge(c, { kind: "live", maxSeconds: SESSION_MIC_LIMIT_SECONDS });
+  try {
+    return await openRelay(c, hold);
+  } catch (err) {
+    // Nothing was spoken: a session that never opened gives back every held minute
+    await hold.refund().catch((refundError: unknown) => logLedgerFailure(c, "refund", refundError));
+    throw err;
   }
+});
+
+async function openRelay(c: Context<AppEnv>, hold: Hold): Promise<Response> {
+  const correlationId = c.get("correlationId");
+  const { socket, nonce } = await connectGoogle(c);
+  const executionCtx = c.executionCtx;
   const [macEnd, workerEnd] = Object.values(new WebSocketPair()) as [WebSocket, WebSocket];
   workerEnd.accept();
-  google.accept();
+  socket.accept();
   const startedAt = Date.now();
   startLiveRelay({
     mac: workerEnd,
-    google,
+    google: socket,
     setup: JSON.stringify({ setup: { model: `models/${LIVE_MODEL}` } }),
     session: JSON.stringify({ phosSession: { nonce } }),
-    limitSeconds: SESSION_MIC_LIMIT_SECONDS,
-    // Counts only: the cost per Live minute (S3) and, from T12, the charge
-    onEnd: (meter) => writeLog("info", "live session metered", { correlationId, studioId: c.get("studioId"), durationSeconds: Math.round((Date.now() - startedAt) / 1000), ...meter }),
+    limitSeconds: hold.liveSeconds,
+    onEnd: (meter) => {
+      writeLog("info", "live session metered", { correlationId, studioId: c.get("studioId"), durationSeconds: Math.round((Date.now() - startedAt) / 1000), ...meter });
+      const spoken = Math.min(hold.liveSeconds, Math.ceil(meter.micSeconds));
+      executionCtx.waitUntil(hold.settle({ kind: "live", seconds: spoken }).catch((err: unknown) => logLedgerFailure(c, "settle", err)));
+    },
   });
   return new Response(null, { status: 101, webSocket: macEnd });
-});
+}
+
+async function connectGoogle(c: Context<AppEnv>): Promise<{ socket: WebSocket; nonce: string }> {
+  const { token, nonce } = await mintLiveToken(c);
+  const upstream = await fetch(`${LIVE_SOCKET_URL}?access_token=${encodeURIComponent(token)}`, { headers: { Upgrade: "websocket" } });
+  if (!upstream.webSocket) {
+    writeLog("warn", "gemini live socket refused", { correlationId: c.get("correlationId"), geminiStatus: upstream.status });
+    throw new AppError(502, "AI_UNAVAILABLE", "Gemini Live did not start. Try again or switch to Hybrid");
+  }
+  return { socket: upstream.webSocket, nonce };
+}
 
 async function mintLiveToken(c: Context<AppEnv>): Promise<{ token: string; nonce: string }> {
   const apiKey = c.env.GEMINI_API_KEY;

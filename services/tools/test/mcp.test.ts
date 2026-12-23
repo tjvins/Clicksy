@@ -4,7 +4,8 @@ import { presentForModel } from "@phos/studio-core";
 import { ACCESS_TOKEN_HEADER } from "../src/auth";
 import type { Env } from "../src/env";
 import { ACCESS_TOKEN, createFakeGoogle, type FakeGoogle } from "./fake-google";
-import { app, buildEnv, signIdToken, WEB_CLIENT_ID, worker } from "./helpers";
+import { ledgerFor, readBillingSettings } from "../src/billing/meter";
+import { app, buildEnv, signIdToken, STUDIO_ID, WEB_CLIENT_ID, worker } from "./helpers";
 
 const ORIGIN = "https://tools.phos.test";
 const CLAUDE_REDIRECT = "https://claude.ai/api/mcp/auth_callback";
@@ -207,6 +208,21 @@ describe("MCP connector", () => {
     });
     const macBody = (await mac.json()) as { result: unknown };
     expect(JSON.parse(fenced?.[2] ?? "{}").result).toEqual(presentForModel(macBody.result));
+  });
+
+  it("keeps answering through the 3-day grace after a plan ends, then stops", async () => {
+    await (await ledgerFor(env, STUDIO_ID)).creditYearly(await readBillingSettings(env));
+    const askOverdue = async () => {
+      const { access_token: token } = await connect();
+      const { result } = await rpc(token, "tools/call", { name: "getOverduePayments", arguments: {} });
+      return { isError: result?.isError === true, text: String((result?.content as { text: string }[])[0]?.text) };
+    };
+    vi.setSystemTime(new Date("2027-03-03T04:30:00Z"));
+    expect((await askOverdue()).isError).toBe(false);
+    vi.setSystemTime(new Date("2027-03-04T04:30:00Z"));
+    const refused = await askOverdue();
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toMatch(/^Your plan has ended\. Renew to keep using phOS \(PLAN_ENDED, id [0-9a-f-]{36}\)$/);
   });
 
   it("names the AI app in the activity log", async () => {

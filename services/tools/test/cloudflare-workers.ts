@@ -3,3 +3,11 @@
 export class WorkerEntrypoint {
   readonly isStandIn = true;
 }
+
+/** The base class phOS's Durable Objects extend; `test/durable.ts` builds them with in-memory storage */
+export class DurableObject<Env = unknown> {
+  constructor(
+    protected readonly ctx: DurableObjectState,
+    protected readonly env: Env,
+  ) {}
+}

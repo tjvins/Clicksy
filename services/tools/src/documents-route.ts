@@ -18,6 +18,7 @@ import {
 import { Hono, type Context } from "hono";
 import type { AppEnv } from "./env";
 import { AppError } from "./errors";
+import { holdCharge, metered } from "./billing/meter";
 import { GeminiUsage, generateJson } from "./gemini";
 import { writeLog } from "./log";
 import { proposeChange } from "./changes-route";
@@ -45,10 +46,18 @@ documentsRoute.post("/read", async (c) => {
   const mimeType = detectDocumentType(bytes);
   if (mimeType === null) throw new AppError(415, "UNSUPPORTED_FILE", "phOS reads photos, screenshots and PDFs only");
 
+  // A drop counts as the config's drop weight; an unreadable one, or any failure, is given back
+  const hold = await holdCharge(c, { kind: "drop" });
+  const usage = new GeminiUsage();
+  return c.json(
+    await metered(c, hold, async () => ({ value: await readDocument(c, apiKey, bytes, mimeType, usage), used: { kind: "drop", tokens: usage.tokens() } })),
+  );
+});
+
+async function readDocument(c: Context<AppEnv>, apiKey: string, bytes: Uint8Array, mimeType: NonNullable<ReturnType<typeof detectDocumentType>>, usage: GeminiUsage) {
   const token = c.get("googleAccessToken");
   const profile = await readMappingProfile(token);
   const today = todayInTimeZone(profile.timezone, new Date());
-  const usage = new GeminiUsage();
   const answer = await generateJson(apiKey, {
     system: buildDocumentInstruction(today),
     text: "Read the attached document.",
@@ -68,8 +77,8 @@ documentsRoute.post("/read", async (c) => {
 
   const { changes, notes } = await proposeAll(c, plan.changes, profile);
   const schedule = await checkDates(token, profile, plan.eventDates, today);
-  return c.json({ kind: plan.kind, changes, questions: [...plan.questions, ...notes], schedule });
-});
+  return { kind: plan.kind, changes, questions: [...plan.questions, ...notes], schedule };
+}
 
 async function readFile(c: Context<AppEnv>): Promise<Uint8Array> {
   if (Number(c.req.header("Content-Length") ?? "0") > MAX_DOCUMENT_BYTES) throw tooLarge();

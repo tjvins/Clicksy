@@ -47,9 +47,10 @@ export function startLiveRelay(options: {
     if (hasEnded) return;
     hasEnded = true;
     meter.closedBy = closedBy;
+    // Before the Mac sees the close: its reconnect must find the unspoken minutes already given back
+    options.onEnd({ ...meter, micSeconds: Math.round(meter.micSeconds * 10) / 10 });
     closeQuietly(mac, macCode, reason);
     closeQuietly(google, 1000, "");
-    options.onEnd({ ...meter, micSeconds: Math.round(meter.micSeconds * 10) / 10 });
   };
 
   mac.addEventListener("message", ({ data }) => {

@@ -5,6 +5,7 @@ import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult } fr
 import { scheduleActivity } from "./activity";
 import { CORRELATION_HEADER } from "./app";
 import { parseList, type Env } from "./env";
+import { admitStudio } from "./billing/meter";
 import { AppError } from "./errors";
 import { writeLog } from "./log";
 import type { GrantProps } from "./oauth";
@@ -34,7 +35,7 @@ function jsonRpcError(status: number, message: string, correlationId: string, he
   });
 }
 
-function buildServer(props: GrantProps, ctx: ExecutionContext, correlationId: string): Server {
+function buildServer(props: GrantProps, env: Env, ctx: ExecutionContext, correlationId: string): Server {
   const server = new Server({ name: "phOS", version: "0.1.0" }, { capabilities: { tools: {} }, instructions: MCP_INSTRUCTIONS });
   const log = (tool: string, result: unknown, err?: unknown) => {
     if (err instanceof AppError && err.code === "GOOGLE_TOKEN_INVALID") return;
@@ -63,6 +64,9 @@ function buildServer(props: GrantProps, ctx: ExecutionContext, correlationId: st
       return textResult(`Invalid input: ${describeIssues(input.error)}`, true);
     }
     try {
+      // MCP is free and keeps working through the grace; after it, or after a trial, it stops like every studio route
+      const refusal = await admitStudio(env, props.sub, "mcp");
+      if (refusal) throw new AppError(refusal.status, refusal.code, refusal.message);
       const response = await runStudioTool(props.googleAccessToken, tool, input.data, { correlationId });
       log(tool.name, response.result);
       const nonce = crypto.randomUUID().replace(/-/g, "");
@@ -99,7 +103,7 @@ export const mcpHandler = {
 
     // Stateless: each request gets its own server, so no session lives between requests
     const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
-    const server = buildServer(props, ctx, correlationId);
+    const server = buildServer(props, env, ctx, correlationId);
     await server.connect(transport);
     try {
       const response = await transport.handleRequest(request);

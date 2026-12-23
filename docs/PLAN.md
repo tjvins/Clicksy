@@ -47,7 +47,7 @@ The whole MVP ships as one release (decided 2026-12-15): phases T1 to Q1 all com
 | M21 | WhatsApp set up by the owner in Integrations: phone number, session ID and access key from OpenWA, no Terminal | DONE ([archive](PLAN_ARCHIVE.md#m21---whatsapp-set-up-in-integrations)) |
 | M22 | Crew list kept by phOS: a "phOS Team" sheet in the owner's Drive, add crew by voice or at send time, Team card | TODO |
 | S3 | Billing spikes: metering Gemini Live minutes, Razorpay GST invoice by UPI | DONE ([archive](PLAN_ARCHIVE.md#s3---billing-spikes)) |
-| T12 | Plan ledger and metering: Durable Object per account, config store, counting rules, limits, grace | IN PROGRESS |
+| T12 | Plan ledger and metering: Durable Object per account, config store, counting rules, limits, grace | DONE ([archive](PLAN_ARCHIVE.md#t12---plan-ledger-and-metering)) |
 | T13 | Operator Console: prices, rules and Razorpay keys, studios, team accounts, enforcement switch, audit, behind Cloudflare Access | TODO |
 | T14 | Payments: Razorpay checkout, verified webhook, renewals, add-on, reconcile | TODO |
 | M19 | Usage tab and talk panel limits | TODO |
@@ -180,30 +180,6 @@ Owner decisions (2026-12-20): one yearly plan at ₹4,999 (GST included) with 75
 
 ---
 
-## T12 - Plan ledger and metering
-
-**Goal:** every AI answer is counted once against the right account, and answers stop cleanly at the limit
-**Depends on:** S3
-
-**Tasks**
-- [ ] `studio-core/billing`: the config schema (Zod, with limits) and pure rules that take the config and the plan's terms snapshot as input, never constants: monthly reset day from purchase (31st falls to the month's last day), allowance spent before packs, trial end, grace (3 days, 5 questions, 5 Live minutes; drops count 2), renewal before or during grace extends from the end date, long-PDF charge (questions = ceil(cost / standard cost) when over 3); Vitest including month ends, leap February and the studio time zone
-- [ ] Config Durable Object: versioned config seeded with the PRD 3.15 values plus `enforcement: on` and the team cost alert amount (₹1,000); read by every metered route; Razorpay keys envelope-encrypted under `CONFIG_MASTER_KEY`
-- [ ] Account Durable Object (hashed `sub`): plan state (trial, yearly, team with optional end date, ended) with terms snapshot, counters, grace counters, pack balances, add-ons, 30 daily totals, free counts, append-only events; `reserve`, `settle`, `refund`, `credit`, `grant` methods; trial created on first sign-in, once per account
-- [ ] `meter` helper on `/v1/ask`, `/v1/documents/read` and the Live path from S3: reserve before Gemini, settle from `usageMetadata` after, refund on any failure; free paths not charged (tool reads, briefing, MCP, setup, Full Jarvis local) but counted for the Free card
-- [ ] Limits: `PLAN_LIMIT` (402, "This month's 75 questions are used. Recharge or wait for <date>"), `PLAN_GRACE_USED` (402) and `PLAN_ENDED` (402); briefing, reminders and MCP allowed through the 3-day grace, then every studio route refused; a team plan and enforcement off are metered but never refused; a team plan past its end date becomes a fresh trial
-- [ ] `GET /v1/billing/usage`
-
-**Exit criteria**
-- Over a day of the pilot owner's real questions, the ledger's counts match the Activity sheet's AI calls exactly, and a failed answer is not charged
-- Two parallel requests on the last question: one answered, one `PLAN_LIMIT` (test)
-- A config change applies to a new plan, while a plan already sold keeps its snapshot (test)
-- A team account and an account with enforcement off both answer past 75 questions and both are counted (tests); a team end date turns the account into a fresh trial with nothing charged (test)
-- Denied paths tested: ended trial, 6th grace question, 6th grace Live minute, ended plan after 3 days, MCP during grace allowed, another account's ledger never reachable from a request field
-
-**Result:** (filled in when DONE)
-
----
-
 ## T13 - Operator Console
 
 **Goal:** the operator changes prices, rules and Razorpay keys and looks after studios without a release, and nobody else can
@@ -219,6 +195,7 @@ Owner decisions (2026-12-20): one yearly plan at ₹4,999 (GST included) with 75
 - [ ] Billing enforcement switch on Plan and rules, with the console-wide banner while off and a WhatsApp reminder every 7 days
 - [ ] Audit log page; WhatsApp alert to the operator's number on every config change and studio action
 - [ ] Grant the pilot account a yearly plan from the console
+- [ ] Deploy T12 and T13 together with `pnpm deploy:prod` (T12 was held back: alone, with enforcement on, it would put the pilot account on a 3-day trial with no console to grant a plan); set the WhatsApp add-on price, seeded as a ₹1,999 placeholder
 - [ ] Secrets set by hand (owner, last): `CONFIG_MASTER_KEY`, `OPERATOR_IDS` with `wrangler secret put --env production`; Cloudflare Access application for the operator host
 
 **Exit criteria**
@@ -298,6 +275,7 @@ Owner decisions (2026-12-20): one yearly plan at ₹4,999 (GST included) with 75
 **Depends on:** all D, S, T and M phases, including billing (the pilot account runs on a yearly plan granted in the Operator Console)
 
 **Tasks**
+- [ ] Owner run moved from T12: over a day of the pilot's real questions, the ledger's counts (`GET /v1/billing/usage` and the account's charge events) match the Activity sheet's AI calls exactly
 - [ ] Owner runs moved from S3, measured from the pilot's own use with `wrangler tail --env production --format json` saved and read by `spike/usage-report.ts`: (1) Live through the relay replies within 1.5 s of the owner stopping; 20 sessions' metered minutes within 5% of Google's Live billing for the same day; a session left listening stops at the limit with the message (if the relay breaks 1.5 s, fall back to per-minute tokens); (2) cost per question (typed, Hybrid, drop, folder PDF) and per Live minute from 30 real questions at Google's current prices, recorded in ARCHITECTURE, and the allowance set from it in the Operator Console (75 if ₹1.50 or less)
 - [ ] Manual `release:dmg` script: Developer ID signing, notarization (`notarytool`), stapled DMG (needs an Apple Developer account)
   - 2026-12-17: `pnpm release:dmg` builds a universal DMG signed with Developer ID; demo builds skip notarization (the tester allows the app once in Privacy & Security); `--notarize` (credentials saved as keychain profile `phos-notary`) is not yet run end to end. Google OAuth consent screen published to production, branding verified 2026-12-17

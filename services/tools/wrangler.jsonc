@@ -1,11 +1,14 @@
 {
-  // Secrets (GEMINI_API_KEY, GOOGLE_WEB_CLIENT_SECRET, WHATSAPP_DEMO_KEY) are set by hand per environment with `wrangler secret put --env <env>`
+  // Secrets (GEMINI_API_KEY, GOOGLE_WEB_CLIENT_SECRET, WHATSAPP_DEMO_KEY, CONFIG_MASTER_KEY) are set by hand per environment with `wrangler secret put --env <env>`
   // ratelimits and vars do not inherit, so each environment repeats them
   "name": "clicksy-tools",
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
   "compatibility_flags": ["nodejs_compat"],
   "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "1e37b6b645764f65b215dc8c2ac77ba2" }],
+  // T12: one plan and usage ledger per account, and one billing config store; SQLite-backed, as Cloudflare advises
+  "durable_objects": { "bindings": [{ "name": "ACCOUNTS", "class_name": "AccountLedger" }, { "name": "BILLING_CONFIG", "class_name": "BillingConfigStore" }] },
+  "migrations": [{ "tag": "v1-billing", "new_sqlite_classes": ["AccountLedger", "BillingConfigStore"] }],
   "vars": { "ENVIRONMENT": "development", "GOOGLE_CLIENT_IDS": "", "GOOGLE_WEB_CLIENT_ID": "", "DENYLISTED_ACCOUNTS": "" },
   "ratelimits": [
     { "name": "ASK_RATE_LIMITER", "namespace_id": "1001", "simple": { "limit": 20, "period": 60 } },
@@ -19,6 +22,7 @@
     "staging": {
       "name": "clicksy-tools-staging",
       "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "f3970ea3223240bbb795ec7ec5c472af" }],
+      "durable_objects": { "bindings": [{ "name": "ACCOUNTS", "class_name": "AccountLedger" }, { "name": "BILLING_CONFIG", "class_name": "BillingConfigStore" }] },
       "vars": { "ENVIRONMENT": "staging", "GOOGLE_CLIENT_IDS": "86712875123-ps54b0i22f1phffupij614p845ej3gh1.apps.googleusercontent.com", "GOOGLE_WEB_CLIENT_ID": "86712875123-1ns6mg78qm8nb6enbk04oh972hcfhmk6.apps.googleusercontent.com", "DENYLISTED_ACCOUNTS": "" },
       "ratelimits": [
         { "name": "ASK_RATE_LIMITER", "namespace_id": "2001", "simple": { "limit": 20, "period": 60 } },
@@ -32,6 +36,7 @@
     "production": {
       "name": "clicksy-tools-production",
       "kv_namespaces": [{ "binding": "OAUTH_KV", "id": "0b46a7c8d3d044e085dd83b3b2b8de53" }],
+      "durable_objects": { "bindings": [{ "name": "ACCOUNTS", "class_name": "AccountLedger" }, { "name": "BILLING_CONFIG", "class_name": "BillingConfigStore" }] },
       "vars": { "ENVIRONMENT": "production", "GOOGLE_CLIENT_IDS": "86712875123-ps54b0i22f1phffupij614p845ej3gh1.apps.googleusercontent.com", "GOOGLE_WEB_CLIENT_ID": "86712875123-1ns6mg78qm8nb6enbk04oh972hcfhmk6.apps.googleusercontent.com", "DENYLISTED_ACCOUNTS": "" },
       "ratelimits": [
         { "name": "ASK_RATE_LIMITER", "namespace_id": "3001", "simple": { "limit": 20, "period": 60 } },

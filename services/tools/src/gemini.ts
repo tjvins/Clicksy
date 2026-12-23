@@ -55,6 +55,11 @@ export class GeminiUsage {
     this.thoughtTokens += metadata.thoughtsTokenCount;
   }
 
+  /** The counts a charge is settled from (T12); thinking is billed as output */
+  tokens(): { prompt: number; cached: number; output: number } {
+    return { prompt: this.promptTokens, cached: this.cachedTokens, output: this.outputTokens + this.thoughtTokens };
+  }
+
   /** The log line's fields; counts only, never the question or answer. Named without "token", which the log redacts */
   toLog(): Record<string, number> {
     return { geminiCalls: this.calls, geminiPrompt: this.promptTokens, geminiCached: this.cachedTokens, geminiOutput: this.outputTokens, geminiThoughts: this.thoughtTokens };

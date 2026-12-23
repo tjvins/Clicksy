@@ -5,6 +5,8 @@ import { parseList, type AppEnv } from "./env";
 import { activityRoute } from "./activity-route";
 import { aiAppsRoute } from "./ai-apps-route";
 import { askRoute } from "./ask-route";
+import { billingRoute } from "./billing/billing-route";
+import { requirePlan } from "./billing/meter";
 import { changesRoute } from "./changes-route";
 import { documentsRoute } from "./documents-route";
 import { AppError, buildErrorBody } from "./errors";
@@ -77,6 +79,15 @@ export function buildApp(getGoogleKey: JWTVerifyGetKey) {
   app.use("/v1/documents/*", requireGoogleAccess());
   app.use("/v1/jarvis/session", requireGoogleAccess());
   app.use("/v1/whatsapp/*", requireGoogleAccess());
+  // AI answers (/v1/ask, /v1/documents, Live) are held and charged in their routes; every other studio route is
+  // refused after the grace, and free uses are counted
+  app.use("/v1/tools/*", requirePlan((c) => (c.req.path.endsWith("/getDailyBriefing") ? "briefing" : "tools")));
+  app.use("/v1/mapping/*", requirePlan(() => "setup"));
+  app.use("/v1/jarvis/session", requirePlan(() => "jarvis"));
+  app.use("/v1/activity", requirePlan(() => null));
+  app.use("/v1/changes/*", requirePlan(() => null));
+  app.use("/v1/whatsapp/*", requirePlan(() => null));
+  app.use("/v1/billing/*", limitPerStudio("TOOLS_RATE_LIMITER"));
   app.route("/v1/ask", askRoute);
   app.route("/v1/live", liveRoute);
   app.route("/v1/tools", toolsRoute);
@@ -88,6 +99,7 @@ export function buildApp(getGoogleKey: JWTVerifyGetKey) {
   app.route("/v1/whatsapp", whatsappRoute);
   app.route("/v1/account/sign-out-everywhere", signOutRoute);
   app.route("/v1/account/ai-apps", aiAppsRoute);
+  app.route("/v1/billing", billingRoute);
 
   app.route("/", buildOAuthRoutes(getGoogleKey));
 

@@ -1,4 +1,6 @@
 import type { OAuthHelpers } from "@cloudflare/workers-oauth-provider";
+import type { AccountLedger } from "./billing/account-ledger";
+import type { BillingConfigStore } from "./billing/config-store";
 
 export type Env = {
   ENVIRONMENT: "development" | "staging" | "production";
@@ -24,6 +26,12 @@ export type Env = {
   // Per IP on /authorize, /callback, /token and /register; per grant on /mcp
   OAUTH_RATE_LIMITER: RateLimit;
   MCP_RATE_LIMITER: RateLimit;
+  // One plan and usage ledger per account, named by SHA-256 of `sub` (T12)
+  ACCOUNTS: DurableObjectNamespace<AccountLedger>;
+  // One versioned store of billing prices and rules, and the sealed Razorpay keys
+  BILLING_CONFIG: DurableObjectNamespace<BillingConfigStore>;
+  // 32 random bytes in base64 that seal the Razorpay keys in BILLING_CONFIG; a Worker secret
+  CONFIG_MASTER_KEY?: string;
 };
 
 export type AppEnv = { Bindings: Env; Variables: { correlationId: string; studioId: string; googleAccessToken: string } };
