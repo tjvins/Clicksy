@@ -6,7 +6,8 @@ import type { RawTab } from "../sheet-map";
 import { viewRecords, type BookingRecord, type CrewRecord, type EnquiryRecord, type EventRecord, type MilestoneRecord, type PaymentRecord, type ProjectRecord } from "../rules/records";
 
 export type ClientRecord = { name: string; phone: string | null; email: string | null; externalRef: string | null };
-export type TeamMemberRecord = { name: string; phone: string | null; role: string | null };
+/** `isKeptByPhos`: from the "phOS Team" sheet, which wins over the owner's own team tab for the same person */
+export type TeamMemberRecord = { name: string; phone: string | null; role: string | null; status: "active" | "inactive" | null; isKeptByPhos: boolean };
 export type TaskRecord = { title: string; dueDate: string | null; status: "open" | "done" | null; clientName: string | null };
 
 /** `name` is the owner-facing label from `tabLabel` */
@@ -58,7 +59,8 @@ export function createStudioData(): StudioData {
 export function addNormalisedTab(data: StudioData, tab: TabMapping, name: string, normalised: NormalisedTab): void {
   const fields = Object.keys(ENTITY_FIELDS[tab.entity]);
   const collection = data[COLLECTION_OF[tab.entity]] as unknown[];
-  collection.push(...viewRecords<Record<string, unknown>>(normalised.records, fields));
+  const records = viewRecords<Record<string, unknown>>(normalised.records, fields);
+  collection.push(...(tab.entity === "TeamMember" ? records.map((record) => ({ ...record, isKeptByPhos: tab.keptByPhos === true })) : records));
   data.sources.push({ spreadsheetId: tab.spreadsheetId, tab: tab.tab, name, entity: tab.entity });
   data.quality.push({ ...buildTabQuality(tab, normalised), name });
 }

@@ -206,6 +206,21 @@ public enum MappingReview {
         return try JSONSerialization.data(withJSONObject: object, options: .sortedKeys)
     }
 
+    /// The new setup with the phOS Team sheet of the old one (M22), which no folder listing finds. A new setup that already
+    /// has one, or an old one that cannot be read, is left as it is
+    public static func keepingPhosTeam(from previous: Data?, in profile: Data) throws -> Data {
+        guard let previous, let old = try? JSONSerialization.jsonObject(with: previous) as? [String: Any],
+              let team = (old["sheets"] as? [[String: Any]])?.first(where: { $0["keptByPhos"] as? Bool == true }),
+              var object = try JSONSerialization.jsonObject(with: profile) as? [String: Any] else { return profile }
+        var sheets = object["sheets"] as? [[String: Any]] ?? []
+        guard !sheets.contains(where: { $0["keptByPhos"] as? Bool == true }) else { return profile }
+        // The owner may have moved the Team sheet into the studio folder; it is read once, as phOS's own list
+        sheets.removeAll { ($0["spreadsheetId"] as? String) == (team["spreadsheetId"] as? String) }
+        sheets.append(team)
+        object["sheets"] = sheets
+        return try JSONSerialization.data(withJSONObject: object, options: .sortedKeys)
+    }
+
     /// studio-core's `MAX_DOCUMENTS`
     static let maxDocuments = 20
 

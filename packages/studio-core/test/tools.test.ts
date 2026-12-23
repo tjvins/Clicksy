@@ -67,9 +67,9 @@ function run(name: string, input: unknown = {}, data = studio()) {
 }
 
 describe("tool registry", () => {
-  it("lists all 22 read-only tools with unique names", () => {
-    expect(new Set(TOOLS.map((tool) => tool.name)).size).toBe(22);
-    expect(TOOLS).toHaveLength(22);
+  it("lists all 23 read-only tools with unique names", () => {
+    expect(new Set(TOOLS.map((tool) => tool.name)).size).toBe(23);
+    expect(TOOLS).toHaveLength(23);
   });
 
   it("keeps the crew WhatsApp message off MCP", () => {
@@ -307,5 +307,20 @@ describe("draftMessage", () => {
 
   it("does not draft an approval reminder when nothing waits for approval", () => {
     expect(run("draftMessage", { purpose: "approval_reminder", clientName: "Meera Iyer" }).result).toMatchObject({ kind: "nothing_to_send" });
+  });
+});
+
+describe("the phOS Team sheet when it is gone (M22)", () => {
+  it("reads it as optional and leaves it out when trashed, never failing the answer", async () => {
+    const { buildPhosTeamTab } = await import("../src/team-sheet");
+    const { buildStudioData, tabsToRead } = await import("../src/tools/answer");
+    const kept = await buildPhosTeamTab("team1", "Sheet1");
+    const profile = { version: 1 as const, sheets: [kept], timezone: "Asia/Kolkata" };
+    const reads = tabsToRead(profile, ["TeamMember"], false);
+    expect([...reads.required.keys()]).toEqual([]);
+    expect([...reads.optional.keys()]).toEqual(["team1"]);
+    const data = await buildStudioData(profile, ["TeamMember"], () => null);
+    expect(data.team).toEqual([]);
+    expect(data.remap).toEqual([]);
   });
 });

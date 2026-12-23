@@ -7,7 +7,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let lock = AppLock()
     private lazy var talk = TalkModel(app: model, authorizeChange: { [lock] in await lock.authorizeChange() })
     private var statusMenu: StatusMenu?
-    private lazy var settingsWindow = SettingsWindowController(model: model, voice: voice, routine: routine.settings, lock: lock, talk: talk, whatsapp: whatsapp)
+    private lazy var settingsWindow = SettingsWindowController(model: model, voice: voice, routine: routine.settings, lock: lock, talk: talk, whatsapp: whatsapp, team: team)
+    private lazy var team = TeamModel(app: model, authorizeChange: { [lock] in await lock.authorizeChange() })
     private lazy var routine = DailyRoutine(app: model, talk: talk, openPanel: { [weak self] speak in self?.showBriefing(speak: speak) },
                                               markWaiting: { [weak self] in
                                                   guard let self, !talkPanel.isVisible else { return }
@@ -45,6 +46,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.talk.clearAll()
             self?.routine.reset()
             self?.whatsapp.reset()
+            self?.team.reset()
         }
         model.onSync = { [weak self] in
             guard let self, let briefing = await talk.refreshBriefing() else { return }

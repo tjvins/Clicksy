@@ -15,6 +15,7 @@ export type TeamLookup =
   | { kind: "found"; member: TeamMemberRecord; number: string }
   | { kind: "ambiguous"; query: string; matches: string[] }
   | { kind: "no_phone"; name: string }
+  | { kind: "inactive"; name: string }
   | { kind: "not_on_team"; query: string };
 
 /** The WhatsApp number of a team member: digits only, country code first, as the gateway takes it */
@@ -22,16 +23,23 @@ export function whatsappNumber(phone: string): string {
   return phone.replace(/\D/g, "");
 }
 
-/** An exact name wins; otherwise a unique first-name match ("Sundar" for "Sundar Raj") */
+/**
+ * An exact name wins; otherwise a unique first-name match ("Sundar" for "Sundar Raj"). A person on both the phOS Team
+ * sheet and the owner's own team tab is one person, and the phOS entry (the number the owner gave phOS) is used first.
+ * Someone marked inactive on either list is never messaged
+ */
 export function findTeamMember(team: readonly TeamMemberRecord[], query: string): TeamLookup {
   const key = nameKey(query);
   const exact = team.filter((member) => nameKey(member.name) === key);
-  const matches = exact.length > 0 ? exact : team.filter((member) => ` ${nameKey(member.name)} `.startsWith(` ${key} `));
-  const unique = [...new Map(matches.map((member) => [nameKey(member.name), member])).values()];
+  const named = exact.length > 0 ? exact : team.filter((member) => ` ${nameKey(member.name)} `.startsWith(` ${key} `));
+  const unique = [...new Map(named.map((member) => [nameKey(member.name), member])).values()];
   if (unique.length === 0) return { kind: "not_on_team", query };
   if (unique.length > 1) return { kind: "ambiguous", query, matches: unique.map((member) => member.name) };
   const member = unique[0] as TeamMemberRecord;
-  const withPhone = matches.find((row) => row.phone !== null);
+  const rows = [...named].sort((a, b) => Number(b.isKeptByPhos) - Number(a.isKeptByPhos));
+  // Inactive on either list stops messages: the owner marking someone Left in their own sheet counts as much as phOS's list
+  if (rows.some((row) => row.status === "inactive")) return { kind: "inactive", name: member.name };
+  const withPhone = rows.find((row) => row.phone !== null && row.status !== "inactive");
   if (!withPhone?.phone) return { kind: "no_phone", name: member.name };
   return { kind: "found", member: withPhone, number: whatsappNumber(withPhone.phone) };
 }
@@ -131,17 +139,21 @@ export const crewMessageInput = z.strictObject({
   date: z.iso.date().optional(),
 });
 
+/** `asked`: the shoot the owner named, so the Mac can write the message again once the missing number is saved */
+type Asked = { asked: { clientName: string | null; date: string | null } };
+
 export type CrewMessage =
   | { kind: "crew_message"; purpose: "assignment"; recipient: CrewRecipient; shoot: { clientName: string; date: CalendarDate }; text: string }
-  | { kind: "ambiguous"; query: string; matches: string[] }
-  | { kind: "no_phone"; name: string }
-  | { kind: "not_on_team"; query: string }
+  | ({ kind: "ambiguous"; query: string; matches: string[] } & Asked)
+  | ({ kind: "no_phone"; name: string } & Asked)
+  | ({ kind: "inactive"; name: string } & Asked)
+  | ({ kind: "not_on_team"; query: string } & Asked)
   | { kind: "no_shoot"; crewName: string; clientName: string | null };
 
 /** The text telling a crew member about a shoot they are assigned to; the owner taps Send in the Mac app */
 export function draftCrewMessage(data: StudioData, input: z.infer<typeof crewMessageInput>, today: CalendarDate): CrewMessage {
   const lookup = findTeamMember(data.team, input.crewName);
-  if (lookup.kind !== "found") return lookup;
+  if (lookup.kind !== "found") return { ...lookup, asked: { clientName: input.clientName ?? null, date: input.date ?? null } };
   const event = findShoot(data, lookup.member.name, input.clientName ?? null, input.date ?? null, today);
   if (!event) return { kind: "no_shoot", crewName: lookup.member.name, clientName: input.clientName ?? null };
   const role = roleFor(event, lookup.member.name) ?? lookup.member.role;
@@ -174,7 +186,7 @@ export type EventDayMessage = {
   clientName: string;
   /** Null when the team list has no usable number; the owner is told instead */
   recipient: CrewRecipient | null;
-  problem: "no_phone" | "not_on_team" | "ambiguous" | null;
+  problem: "no_phone" | "not_on_team" | "ambiguous" | "inactive" | null;
   /** "HH:MM" the check-in goes out (call time, else the shoot's start); null for reminders and unknown times */
   sendAt: string | null;
   text: string;

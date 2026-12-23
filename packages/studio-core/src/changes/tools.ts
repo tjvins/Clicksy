@@ -5,6 +5,7 @@ import { normaliseHeader } from "../headers";
 import { tabLabel, type MappingProfile, type OtherTab, type TabMapping } from "../mapping-profile";
 import type { Cell } from "../sheet";
 import type { ChangeFields } from "./fields";
+import { buildPhosTeamTab, findPhosTeamTab, NEW_TEAM_SHEET_ID, PHOS_TEAM_TITLE } from "../team-sheet";
 import { planCancel, planCreate, planCreateRow, planUpdate, planUpdateRow, type ChangePlan, type Refusal } from "./plan";
 
 type Rows = Cell[][];
@@ -17,7 +18,7 @@ export type ReadChangeTab = (place: ChangeTabPlace) => Promise<ChangeTabRead>;
 /** A plan with the tab it was made from, so apply can find the new row's place and check what it wrote */
 export type PlannedChange = { plan: ChangePlan; place: ChangeTabPlace | null; read: ChangeTabRead | null };
 
-type Target = { kind: "entity"; entity: EntityName; sheet?: string | undefined } | { kind: "row"; tab: string };
+type Target = { kind: "entity"; entity: EntityName; sheet?: string | undefined } | { kind: "row"; tab: string } | { kind: "phos_team" };
 
 type ChangeToolDefinition<S extends z.ZodType> = {
   name: string;
@@ -86,7 +87,6 @@ const ADD_WORDS: Partial<Record<EntityName, { name: string; what: string }>> = {
   Client: { name: "addClient", what: "Propose a new client" },
   Enquiry: { name: "addEnquiry", what: "Propose a new enquiry or lead" },
   Event: { name: "addEvent", what: "Propose a new shoot or function" },
-  TeamMember: { name: "addTeamMember", what: "Propose adding a person to the studio team list, with their phone number" },
   CrewAssignment: { name: "addCrewAssignment", what: "Propose assigning a crew member to a shoot" },
   Task: { name: "addTask", what: "Propose a new task or to-do" },
 };
@@ -108,6 +108,14 @@ const STAGE_FIELDS = Object.entries(ENTITY_FIELDS.Project).filter(([, spec]) => 
 
 export const CHANGE_TOOLS: readonly ChangeTool[] = [
   ...Object.entries(ADD_WORDS).map(([entity, words]) => addTool(entity as EntityName, words)),
+  // Always the phOS Team sheet, created on the first confirmed add, so a studio needs no team tab of its own (M22)
+  defineChangeTool({
+    name: "addTeamMember",
+    description: `Propose adding a crew or team member, with their WhatsApp number, to the team list phOS keeps, such as "Add Sundar to my team, 98765 43210". ${PROPOSE_NOTE}`,
+    input: z.strictObject({ fields: fieldsSchema("TeamMember") }),
+    target: () => ({ kind: "phos_team" }),
+    plan: (input, sheet) => planCreate(sheetOf(sheet), definedFields(input.fields)),
+  }),
   defineChangeTool({
     name: "updateRecord",
     description: `Propose changing fields of one existing record (a client's phone, a booking's date or venue, an enquiry's status). Field names are the record kind's fields, values ${WORDS}. ${PROPOSE_NOTE}`,
@@ -124,7 +132,7 @@ export const CHANGE_TOOLS: readonly ChangeTool[] = [
   }),
   defineChangeTool({
     name: "cancelRecord",
-    description: `Propose cancelling a booking or marking an enquiry lost, in its own status column. A row is never removed. ${PROPOSE_NOTE}`,
+    description: `Propose cancelling a booking, marking an enquiry lost, or marking a team member inactive (they left), in its own status column. A row is never removed. ${PROPOSE_NOTE}`,
     input: z.strictObject({ entity: entityName, who, date: onDate, sheet: sheetName }),
     target: (input) => ({ kind: "entity", entity: input.entity, sheet: input.sheet }),
     plan: (input, sheet) => planCancel(sheetOf(sheet), { who: input.who, ...(input.date ? { date: input.date as CalendarDate } : {}) }),
@@ -161,14 +169,18 @@ function matchesName(query: string, names: readonly string[]): boolean {
 }
 
 /** The one tab the change targets, or why not: none of that kind, or several and the owner must say which */
-function resolveTarget(profile: MappingProfile, target: Target): Refusal | { mapping?: TabMapping; other?: OtherTab; name: string } {
+async function resolveTarget(profile: MappingProfile, target: Target): Promise<Refusal | { mapping?: TabMapping; other?: OtherTab; name: string }> {
+  if (target.kind === "phos_team") return { mapping: findPhosTeamTab(profile) ?? (await buildPhosTeamTab(NEW_TEAM_SHEET_ID, "Team")), name: PHOS_TEAM_TITLE };
   if (target.kind === "row") {
     const others = profile.otherTabs ?? [];
     const other = others.find((tab) => matchesName(target.tab, [tab.tab, tabLabel(tab, others)]));
     if (!other) return { kind: "no_tab", message: `phOS reads no tab called '${target.tab}'. Its other tabs are ${others.map((tab) => tabLabel(tab, others)).join(", ") || "none"}` };
     return { other, name: tabLabel(other, others) };
   }
-  const tabs = profile.sheets.filter((sheet) => sheet.entity === target.entity);
+  const all = profile.sheets.filter((sheet) => sheet.entity === target.entity);
+  // A team change with no tab named goes to the phOS Team list, the one phOS keeps and reads first (M22)
+  const kept = target.entity === "TeamMember" && target.sheet === undefined ? all.filter((sheet) => sheet.keptByPhos === true) : [];
+  const tabs = kept.length === 1 ? kept : all;
   const label = (tab: TabMapping) => tabLabel(tab, profile.sheets);
   const chosen = target.sheet === undefined ? tabs : tabs.filter((tab) => matchesName(target.sheet as string, [tab.tab, label(tab), tab.spreadsheetTitle ?? ""]));
   if (tabs.length === 0) return { kind: "no_tab", message: `No sheet set up in phOS holds ${target.entity} records` };
@@ -179,7 +191,7 @@ function resolveTarget(profile: MappingProfile, target: Target): Refusal | { map
 
 /** Plans one change tool's input against a fresh read of its tab. Writes nothing */
 export async function planChange(tool: ChangeTool, input: unknown, profile: MappingProfile, readTab: ReadChangeTab): Promise<PlannedChange> {
-  const resolved = resolveTarget(profile, tool.target(input));
+  const resolved = await resolveTarget(profile, tool.target(input));
   if ("kind" in resolved) return { plan: resolved, place: null, read: null };
   const source = resolved.mapping ?? resolved.other;
   if (!source) throw new Error("a resolved change tab has neither a mapping nor an other tab");

@@ -111,7 +111,7 @@ private func message(_ key: String, _ kind: EventDayMessage.Kind, recipient: Eve
     @Test func asksForTheNumberWhenTheTeamListHasNone() {
         let display = card(.object(["kind": .string("no_phone"), "name": .string("Arjun Mehta")]))
         #expect(display.crewMessage == nil)
-        #expect(display.message == "Arjun Mehta has no phone number on your team list. Tell me the number and I'll add it")
+        #expect(display.message == "Arjun Mehta has no WhatsApp number on your team list. Add it below, then send")
     }
 
     @Test func offersEachSameNamedPersonAsAChoice() {

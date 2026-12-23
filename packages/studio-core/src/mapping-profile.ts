@@ -21,6 +21,8 @@ export const tabMappingSchema = z
     structureHash: z.string().regex(/^[0-9a-f]{64}$/),
     // The owner's own status words, confirmed in the mapping review: field -> normalised word -> canonical meaning
     statusWords: z.record(z.string(), z.record(z.string().max(80), z.string())).optional(),
+    // The "phOS Team" sheet phOS created and keeps itself (M22); never one of the owner's own tabs
+    keptByPhos: z.literal(true).optional(),
   })
   .superRefine((tab, ctx) => {
     const specs = getFieldSpecs(tab.entity);

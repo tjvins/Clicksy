@@ -17,6 +17,8 @@ public struct CardDisplay: Sendable, Equatable {
     public let draft: String?
     /// A crew WhatsApp message the owner can send with one tap (PRD 3.18)
     public var crewMessage: CrewMessageDraft? = nil
+    /// A crew message that could not be written for want of a number: the card asks for it inline (M22)
+    public var missingNumber: MissingCrewNumber? = nil
     public let sourceTabs: [String]
     public let needsRemap: Bool
 }
@@ -26,6 +28,21 @@ public struct CrewMessageDraft: Sendable, Equatable {
     /// Digits only, country code first
     public let number: String
     public let text: String
+}
+
+public struct MissingCrewNumber: Sendable, Equatable {
+    public let name: String
+    /// The shoot the owner asked about, so the message is written again for it once the number is saved
+    public let clientName: String?
+    public let date: String?
+
+    /// `draftCrewMessage`'s input for the same message again
+    public var draftInput: [String: JSONValue] {
+        var input: [String: JSONValue] = ["crewName": .string(name)]
+        if let clientName { input["clientName"] = .string(clientName) }
+        if let date { input["date"] = .string(date) }
+        return input
+    }
 }
 
 public enum CardPresenter {
@@ -48,8 +65,14 @@ public enum CardPresenter {
             choices: kind == "ambiguous" ? (result["matches"]?.array ?? []).compactMap { $0.string ?? choiceLabel($0) } : [],
             draft: kind == "draft" ? result["text"]?.string : nil,
             crewMessage: kind == "crew_message" ? crewMessage(result) : nil,
+            missingNumber: card.tool == "draftCrewMessage" ? missingNumber(kind: kind, result) : nil,
             sourceTabs: tabs,
             needsRemap: kind == "needs_remap")
+    }
+
+    static func missingNumber(kind: String, _ result: JSONValue) -> MissingCrewNumber? {
+        guard kind == "no_phone" || kind == "not_on_team", let name = result["name"]?.string ?? result["query"]?.string else { return nil }
+        return MissingCrewNumber(name: name, clientName: result["asked"]?["clientName"]?.string, date: result["asked"]?["date"]?.string)
     }
 
     static func crewMessage(_ result: JSONValue) -> CrewMessageDraft? {
@@ -81,8 +104,9 @@ public enum CardPresenter {
             let changed = tabsNeedingRemap(in: result)
             return "The columns in \(changed.isEmpty ? "a sheet" : changed.joined(separator: ", ")) changed. phOS is reading it again, so ask again in a minute"
         case "nothing_to_send": return result["reason"]?.string ?? "Nothing to send"
-        case "no_phone": return "\(result["name"]?.string ?? "This person") has no phone number on your team list. Tell me the number and I'll add it"
-        case "not_on_team": return "\(result["query"]?.string ?? "That person") isn't on your team list. Add them with their phone number first"
+        case "no_phone": return "\(result["name"]?.string ?? "This person") has no WhatsApp number on your team list. Add it below, then send"
+        case "not_on_team": return "\(result["query"]?.string ?? "That person") isn't on your team list yet. Add their WhatsApp number below, then send"
+        case "inactive": return "\(result["name"]?.string ?? "This person") is marked inactive on your team list, so phOS won't message them. Make them active in Settings > Team first"
         case "no_shoot": return "No upcoming shoot found for \(result["clientName"]?.string ?? result["crewName"]?.string ?? "them")"
         default: return nil
         }

@@ -4,6 +4,7 @@ import type { Proposal } from "../src/changes/plan";
 import { CHANGE_TOOL_DECLARATIONS, CHANGE_TOOLS, findChangeTool, planChange } from "../src/changes/tools";
 import type { MappingProfile } from "../src/mapping-profile";
 import { hashHeaderRow } from "../src/structure";
+import { buildPhosTeamTab, NEW_TEAM_SHEET_ID, PHOS_TEAM_HEADERS } from "../src/team-sheet";
 import { TOOLS } from "../src/tools/registry";
 
 const PROPOSAL: Proposal = {
@@ -34,6 +35,67 @@ describe("change tool registry", () => {
     const read = async () => ({ rows: [header], formulas: [header] });
     expect((await planChange(tool, { fields: { clientName: "Meera", amount: "20000" } }, profile, read)).plan).toMatchObject({ kind: "choose_tab", tabs: ["2025", "2026"] });
     expect((await planChange(tool, { sheet: "2026", fields: { clientName: "Meera", amount: "20000" } }, profile, read)).plan).toMatchObject({ kind: "proposal", tab: "2026" });
+  });
+});
+
+describe("the phOS Team list (M22)", () => {
+  const HEADER = [...PHOS_TEAM_HEADERS];
+  const owner = async () => ({ spreadsheetId: "owner", tab: "Staff", entity: "TeamMember" as const, headerRow: 1, columns: { name: "Name", phone: "Mobile" }, dateFormat: "DD/MM/YYYY" as const, currency: "INR" as const, structureHash: await hashHeaderRow(["Name", "Mobile"]) });
+  const tool = () => {
+    const found = findChangeTool("addTeamMember");
+    if (!found) throw new Error("addTeamMember missing");
+    return found;
+  };
+
+  it("plans the first add against a sheet that does not exist yet, writing nothing", async () => {
+    const profile: MappingProfile = { version: 1, sheets: [], timezone: "Asia/Kolkata" };
+    const reads: string[] = [];
+    const read = async ({ spreadsheetId }: { spreadsheetId: string }) => {
+      reads.push(spreadsheetId);
+      return { rows: [HEADER], formulas: [HEADER] };
+    };
+    const { plan } = await planChange(tool(), { fields: { name: "Sundar", phone: "98765 43210" } }, profile, read);
+    expect(plan).toMatchObject({ kind: "proposal", action: "create", spreadsheet: NEW_TEAM_SHEET_ID, tabName: "phOS Team", row: null });
+    expect(reads).toEqual([NEW_TEAM_SHEET_ID]);
+    expect(plan.kind === "proposal" && plan.cells.map((cell) => [cell.header, cell.after])).toEqual([["Name", "Sundar"], ["Phone", "+919876543210"]]);
+  });
+
+  it("adds to the phOS Team sheet even when the owner keeps a team tab of their own", async () => {
+    const kept = await buildPhosTeamTab("team1", "Sheet1");
+    const profile: MappingProfile = { version: 1, sheets: [await owner(), kept], timezone: "Asia/Kolkata" };
+    const read = async () => ({ rows: [HEADER], formulas: [HEADER] });
+    expect((await planChange(tool(), { fields: { name: "Sundar", phone: "9876543210" } }, profile, read)).plan).toMatchObject({ kind: "proposal", spreadsheet: "team1", tab: "Sheet1" });
+  });
+
+  it("refuses the same name twice on the list", async () => {
+    const profile: MappingProfile = { version: 1, sheets: [await buildPhosTeamTab("team1", "Sheet1")], timezone: "Asia/Kolkata" };
+    const read = async () => ({ rows: [HEADER, ["Sundar Raj", "+919876543210", "", ""]], formulas: [HEADER, ["Sundar Raj", "+919876543210", "", ""]] });
+    expect((await planChange(tool(), { fields: { name: "sundar  raj", phone: "9123456789" } }, profile, read)).plan).toMatchObject({ kind: "already_on_team", name: "Sundar Raj", row: 2 });
+  });
+
+  it("makes someone who left active again when they are added back, with the new number", async () => {
+    const profile: MappingProfile = { version: 1, sheets: [await buildPhosTeamTab("team1", "Sheet1")], timezone: "Asia/Kolkata" };
+    const rows = [HEADER, ["Sundar Raj", "+919876543210", "Candid", "Inactive"]];
+    const { plan } = await planChange(tool(), { fields: { name: "Sundar Raj", phone: "9123456789" } }, profile, async () => ({ rows, formulas: rows }));
+    expect(plan).toMatchObject({ kind: "proposal", action: "update", row: 2, cells: [{ header: "Phone", after: "+919123456789" }, { header: "Status", before: "Inactive", after: "Active" }] });
+  });
+
+  it("sends a team change with no tab named to the phOS Team list when the owner keeps a team tab too", async () => {
+    const profile: MappingProfile = { version: 1, sheets: [await owner(), await buildPhosTeamTab("team1", "Sheet1")], timezone: "Asia/Kolkata" };
+    const rows = [HEADER, ["Sundar Raj", "+919876543210", "", ""]];
+    const cancel = findChangeTool("cancelRecord");
+    if (!cancel) throw new Error("cancelRecord missing");
+    expect((await planChange(cancel, { entity: "TeamMember", who: "Sundar" }, profile, async () => ({ rows, formulas: rows }))).plan).toMatchObject({ kind: "proposal", spreadsheet: "team1" });
+  });
+
+  it("marks a team member inactive in their Status cell, never removing the row", async () => {
+    const profile: MappingProfile = { version: 1, sheets: [await buildPhosTeamTab("team1", "Sheet1")], timezone: "Asia/Kolkata" };
+    const rows = [HEADER, ["Sundar Raj", "+919876543210", "Candid", "Active"]];
+    const cancel = findChangeTool("cancelRecord");
+    if (!cancel) throw new Error("cancelRecord missing");
+    const { plan } = await planChange(cancel, { entity: "TeamMember", who: "Sundar" }, profile, async () => ({ rows, formulas: rows }));
+    expect(plan).toMatchObject({ kind: "proposal", action: "cancel", row: 2, cells: [{ header: "Status", before: "Active", after: "Inactive" }] });
+    expect(plan.kind === "proposal" && plan.summary).toContain("Mark Sundar Raj inactive");
   });
 });
 

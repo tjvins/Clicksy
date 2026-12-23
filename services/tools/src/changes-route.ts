@@ -5,9 +5,12 @@ import {
   fenceSheetData,
   findChangeTool,
   findNewRow,
+  findPhosTeamTab,
   findUnconfirmedCells,
   isSameChange,
   MAX_TAB_ROWS,
+  NEW_TEAM_SHEET_ID,
+  PHOS_TEAM_HEADERS,
   planChange,
   proposalSchema,
   tabRange,
@@ -21,9 +24,10 @@ import { z } from "zod";
 import { appendChangeActivity, findActivityResult } from "./activity";
 import type { AppEnv } from "./env";
 import { AppError } from "./errors";
-import { batchReadRanges, buildRowLink, cellRange, insertRow, writeCells } from "./google";
+import { batchReadRanges, buildRowLink, cellRange, insertRow, isFileGone, writeCells } from "./google";
 import { writeLog } from "./log";
 import { forgetSpreadsheetCopy, readMappingProfile } from "./studio-data";
+import { preparePhosTeamSheet } from "./team-sheet";
 import { LIVE_NONCE_HEADER, logToolCall } from "./tools-route";
 
 const changeInput = z.strictObject({ tool: z.string().min(1).max(64), args: z.record(z.string(), z.unknown()).default({}) });
@@ -92,8 +96,12 @@ async function readChangeRequest<S extends typeof changeInput | typeof applyInpu
 
 /** Shared by /v1/changes/propose and the /v1/ask loop; the mapping is read fresh so a just-confirmed setup applies */
 export async function proposeChange(token: string, tool: ChangeTool, args: unknown, profile?: MappingProfile): Promise<PlannedChange> {
-  const mapping = profile ?? (await readMappingProfile(token, { uses: [], isReload: true }));
+  const read = profile ?? (await readMappingProfile(token, { uses: [], isReload: true }));
+  // A trashed Team sheet is planned as a new one, never written into the trash
+  const mapping = tool.name === "addTeamMember" ? await withoutTrashedTeamSheet(token, read) : read;
   return planChange(tool, args, mapping, async ({ spreadsheetId, tab }) => {
+    // The phOS Team sheet is created only on Confirm; until then it is planned as its empty header row
+    if (spreadsheetId === NEW_TEAM_SHEET_ID) return { rows: [[...PHOS_TEAM_HEADERS]], formulas: [[...PHOS_TEAM_HEADERS]] };
     // Never the server copy: a change is planned from what the sheet holds now
     const [[rows = []], [formulas = []]] = await Promise.all([
       batchReadRanges(token, spreadsheetId, [tabRange(tab)]),
@@ -116,9 +124,15 @@ export function describeForModel(plan: PlannedChange["plan"]): Record<string, un
   return plan;
 }
 
-async function applyChange(c: Context<AppEnv>, tool: ChangeTool, args: unknown, shown: Proposal) {
+async function applyChange(c: Context<AppEnv>, tool: ChangeTool, args: unknown, proposal: Proposal) {
   const token = c.get("googleAccessToken");
-  const profile = await readMappingProfile(token, { uses: [], isReload: true });
+  const saved = await readMappingProfile(token, { uses: [], isReload: true });
+  const placed = await placeNewTeamSheet(token, tool, args, saved, proposal);
+  if ("outcome" in placed) {
+    logToolCall(c, tool.name, { kind: "ROW_CHANGED" });
+    return placed;
+  }
+  const { profile, shown } = placed;
   const isPicked = [...profile.sheets, ...(profile.otherTabs ?? [])].some((tab) => tab.spreadsheetId === shown.spreadsheet && tab.tab === shown.tab);
   if (!isPicked) throw new AppError(403, "SHEET_NOT_PICKED", "That sheet is not one phOS was given. Nothing was saved");
 
@@ -145,6 +159,29 @@ async function applyChange(c: Context<AppEnv>, tool: ChangeTool, args: unknown, 
   const warnings = await recordChange(c, tool.name, outcome, fresh, row);
   const link = await buildSafeRowLink(token, fresh.spreadsheet, fresh.tab, row);
   return { outcome, proposal: fresh, row, link, warnings, ...(unconfirmed.length > 0 ? { sheetHolds: unconfirmed } : {}) };
+}
+
+/**
+ * A first team member confirmed before the phOS Team sheet exists (or after the owner trashed it). The change is planned
+ * again first, and only when it still matches is the sheet made and added to the setup; the proposal is then compared as
+ * if planned against that sheet. Any other change naming the not-yet-made sheet is refused
+ */
+async function placeNewTeamSheet(token: string, tool: ChangeTool, args: unknown, saved: MappingProfile, shown: Proposal) {
+  if (shown.spreadsheet !== NEW_TEAM_SHEET_ID) return { profile: saved, shown };
+  if (tool.name !== "addTeamMember") throw new AppError(400, "INVALID_INPUT", "Only a new team member can create the phOS Team sheet");
+  const profile = await withoutTrashedTeamSheet(token, saved);
+  if (findPhosTeamTab(profile)) return { profile, shown };
+  const { plan } = await proposeChange(token, tool, args, profile);
+  if (plan.kind !== "proposal" || !isSameChange(shown, plan)) return { outcome: "ROW_CHANGED" as const, plan: await linkRefusal(token, plan) };
+  const prepared = await preparePhosTeamSheet(token, profile);
+  return { profile: prepared.profile, shown: { ...shown, spreadsheet: prepared.tab.spreadsheetId, tab: prepared.tab.tab } };
+}
+
+/** A Team sheet the owner trashed or deleted is dropped from the setup, so the next add makes a new one */
+async function withoutTrashedTeamSheet(token: string, profile: MappingProfile): Promise<MappingProfile> {
+  const kept = findPhosTeamTab(profile);
+  if (!kept) return profile;
+  return (await isFileGone(token, kept.spreadsheetId)) ? { ...profile, sheets: profile.sheets.filter((sheet) => sheet !== kept) } : profile;
 }
 
 /**

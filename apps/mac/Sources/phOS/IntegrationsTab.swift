@@ -5,6 +5,7 @@ import SwiftUI
 struct IntegrationsTab: View {
     @Bindable var model: AppModel
     @Bindable var whatsapp: WhatsAppCenter
+    let team: TeamModel
     @State private var pickerError: String?
 
     var body: some View {
@@ -19,6 +20,7 @@ struct IntegrationsTab: View {
                     driveCard
                     if model.isConnected {
                         WhatsAppCard(whatsapp: whatsapp)
+                        TeamCard(team: team)
                         AIAppsCard(model: model)
                     }
                 }

@@ -10,6 +10,7 @@ export { buildTabQuality, type QualityIssue, type TabQuality } from "./quality";
 export type { Cell, ParseResult } from "./sheet";
 export { normaliseStatusWord, parseStatus, STATUS_SETS, type StatusSetName } from "./statuses";
 export { checkStructure, hashHeaderRow, type StructureCheck } from "./structure";
+export { buildPhosTeamTab, findPhosTeamTab, NEW_TEAM_SHEET_ID, PHOS_TEAM_HEADERS, PHOS_TEAM_TITLE, withPhosTeamTab } from "./team-sheet";
 export { addDays, todayInTimeZone } from "./dates";
 export * from "./rules/records";
 export * from "./rules/payments";

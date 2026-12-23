@@ -368,7 +368,9 @@ final class AppModel {
             let setup = try MappingReview.automaticProfile(from: response, documents: listing.documents, timezone: TimeZone.current.identifier)
             // The owner may have chosen another folder while this one was read; that folder's setup runs next
             guard settings?.folder?.id == folder.id else { return }
-            try await drive.write(mappingFileName, data: setup.profile)
+            // The phOS Team sheet is not in the studio folder, so it is carried over from the setup being replaced (M22)
+            let previous = try await drive.read(mappingFileName)
+            try await drive.write(mappingFileName, data: MappingReview.keepingPhosTeam(from: previous, in: setup.profile))
             updated.pickedFiles = sheets.read
             updated.documents = listing.documents
             updated.tabsNotRead = setup.tabsNotRead

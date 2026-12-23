@@ -29,6 +29,11 @@ export const STATUS_SETS = {
     waiting_approval: ["waiting approval", "awaiting approval", "sent for approval", "with client", "waiting for approval"],
     done: ["done", "completed", "complete", "finished", "approved", "delivered", "yes"],
   },
+  // A team member who left stays on the list, marked inactive, so phOS never messages them (M22)
+  team: {
+    active: ["active", "yes", "working", "current"],
+    inactive: ["inactive", "left", "no", "not working", "former", "resigned", "stopped"],
+  },
   task: {
     open: ["open", "pending", "todo", "to do", "not done", "in progress"],
     done: ["done", "completed", "complete", "closed", "finished"],

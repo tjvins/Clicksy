@@ -92,6 +92,24 @@ export async function findAppDataFile(token: string, name: string): Promise<{ id
   return file ? { id: file.id, modifiedTime: file.modifiedTime ?? null } : null;
 }
 
+/** True when the file was deleted or is in the owner's trash (the Sheets API still opens a trashed spreadsheet) */
+export async function isFileGone(token: string, id: string): Promise<boolean> {
+  const gone = new AppError(404, "FILE_GONE", "The file is no longer in Google Drive");
+  try {
+    const file = await readJson<{ trashed?: boolean }>(await callGoogle({ token, url: `${DRIVE}/files/${encodeURIComponent(id)}?fields=trashed`, notFound: gone }));
+    return file.trashed === true;
+  } catch (err) {
+    if (err === gone) return true;
+    throw err;
+  }
+}
+
+/** Replaces a file's content; used for the mapping file when phOS adds its own Team sheet to it (M22) */
+export async function replaceFileContent(token: string, id: string, content: string): Promise<void> {
+  const init = { method: "PATCH", headers: { "Content-Type": "application/json" }, body: content };
+  await callGoogle({ token, url: `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(id)}?uploadType=media`, init });
+}
+
 export async function downloadFile(token: string, id: string): Promise<string> {
   return (await callGoogle({ token, url: `${DRIVE}/files/${encodeURIComponent(id)}?alt=media` })).text();
 }

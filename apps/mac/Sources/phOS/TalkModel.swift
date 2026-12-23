@@ -263,10 +263,63 @@ final class TalkModel {
         showNextQueued()
     }
 
+    /// The crew message waiting for a number the owner typed on its card; written again once that number is saved
+    @ObservationIgnored private var pendingCrewDraft: (change: String, input: [String: JSONValue])?
+
+    /// The number typed on a crew card: proposed for the phOS Team list and shown for Confirm; nothing is saved here
+    func addCrewNumber(_ missing: MissingCrewNumber, phone: String) async {
+        guard let tools = app.tools else { return }
+        guard !isBusy else {
+            return conversation.append(.init(role: .assistant, text: "phOS is still working on the last request. Tap Add to team again in a moment"))
+        }
+        status = .thinking
+        do {
+            switch try await tools.proposeTeamNumber(name: missing.name, phone: phone) {
+            case .change(let change):
+                pendingCrewDraft = (change.proposal.id, missing.draftInput)
+                if case .review = changes.state, changes.change != nil {
+                    // A card still waiting (often the crew assignment itself) is never dropped: the number waits behind it
+                    queuedChanges.insert(change, at: 0)
+                    conversation.append(.init(role: .assistant, text: "Confirm or cancel the card above first. Then I'll show \(missing.name)'s number to confirm."))
+                } else {
+                    let entry = Conversation.Entry(role: .assistant, text: "Add \(missing.name)'s number to your team? Tap Confirm, then I'll write the message.")
+                    conversation.append(entry)
+                    changes.show(change, under: entry.id)
+                }
+            case .refused(let message):
+                conversation.append(.init(role: .assistant, text: message))
+            }
+            status = .idle
+        } catch {
+            app.problems.record(error, area: "team")
+            if let error = error as? ToolsError { app.noteError(error) }
+            status = .failed(ErrorCopy(error), retry: nil)
+        }
+    }
+
     /// The sheet holds the change now: the local copy and the briefing are read again, so the next answer sees it
     private func changeSaved() async {
+        let savedId = changes.change?.proposal.id
         await app.refreshLocalCopy(force: false)
+        if let pending = pendingCrewDraft, pending.change == savedId {
+            pendingCrewDraft = nil
+            await redraftCrewMessage(pending.input)
+        }
         await refreshBriefing()
+    }
+
+    private func redraftCrewMessage(_ input: [String: JSONValue]) async {
+        guard let tools = app.tools else { return }
+        do {
+            let reply = try await tools.runTool("draftCrewMessage", input: input, isReload: true)
+            let card = AnswerCard(tool: reply.tool, result: reply.result, source: reply.source, warnings: reply.warnings)
+            let display = CardPresenter.present(card)
+            let text = display.crewMessage.map { "Here is the WhatsApp message for \($0.name). Tap Send to send it." } ?? (display.message ?? "Saved.")
+            conversation.append(.init(role: .assistant, text: text, cards: [card], syncedAt: reply.syncedAt))
+        } catch {
+            app.problems.record(error, area: "team")
+            conversation.append(.init(role: .assistant, text: "Saved. Ask me again to write the message"))
+        }
     }
 
     /// Fetches today's briefing; offline, the cached one stays with its time and the Offline pill

@@ -29,6 +29,7 @@ const STATUS_MEANINGS: Record<StatusSetName, Record<string, string>> = {
   booking: { confirmed: "booking is going ahead", tentative: "not confirmed yet (pending, on hold)", cancelled: "called off", completed: "shoot done or job finished" },
   enquiry: { new: "new lead", quoted: "quote sent", following_up: "in discussion or follow-up", won: "converted into a booking", lost: "lost, closed without booking, postponed indefinitely" },
   stage: { not_started: "not started or scheduled", in_progress: "being worked on, including changes requested", waiting_approval: "sent to the client, waiting for their review or approval", done: "finished, approved or delivered" },
+  team: { active: "still works with the studio", inactive: "left, no longer works with the studio" },
   task: { open: "still to do", done: "finished" },
 };
 

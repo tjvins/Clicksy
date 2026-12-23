@@ -61,6 +61,7 @@ export const ENTITY_FIELDS = {
     name: text(true, "name", "team member", "crew", "crew name", "staff", "staff name", "member", "photographer"),
     phone: phone(),
     role: text(false, "role", "work", "duty", "position", "designation", "skill"),
+    status: status("team", "status", "active", "working"),
   },
   CrewAssignment: {
     eventDate: date(true, "date", "event date", "shoot date"),

@@ -81,7 +81,8 @@ struct TalkView: View {
                     }
                     ForEach(talk.conversation.entries) { entry in
                         EntryView(entry: entry, choose: { choice in Task { await talk.choose(choice) } },
-                                  reload: { Task { await app.syncNow() } })
+                                  reload: { Task { await app.syncNow() } },
+                                  addNumber: { missing, phone in Task { await talk.addCrewNumber(missing, phone: phone) } })
                             .id(entry.id)
                         if talk.changes.entryId == entry.id {
                             ChangeCardView(changes: talk.changes, cancel: { talk.cancelChange() },
@@ -220,6 +221,7 @@ private struct EntryView: View {
     let entry: Conversation.Entry
     let choose: (String) -> Void
     let reload: () -> Void
+    var addNumber: ((MissingCrewNumber, String) -> Void)?
 
     var body: some View {
         if entry.role == .user {
@@ -228,7 +230,7 @@ private struct EntryView: View {
             VStack(alignment: .leading, spacing: 8) {
                 Text(entry.text).font(.system(size: 13)).textSelection(.enabled)
                 ForEach(Array(entry.cards.enumerated()), id: \.offset) { _, card in
-                    AnswerCardView(display: CardPresenter.present(card), syncedAt: entry.syncedAt, choose: choose, reload: reload)
+                    AnswerCardView(display: CardPresenter.present(card), syncedAt: entry.syncedAt, choose: choose, reload: reload, addNumber: addNumber)
                 }
                 if let refusal = entry.refusal { ChangeRefusalView(refusal: refusal, choose: choose) }
             }
@@ -241,6 +243,7 @@ struct AnswerCardView: View {
     let syncedAt: Date?
     let choose: (String) -> Void
     let reload: () -> Void
+    var addNumber: ((MissingCrewNumber, String) -> Void)?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -277,6 +280,9 @@ struct AnswerCardView: View {
                 }
                 if let message = display.crewMessage {
                     CrewMessageView(draft: message)
+                }
+                if let missing = display.missingNumber, let addNumber {
+                    MissingNumberRow(missing: missing, add: addNumber)
                 }
                 Text(sourceLine).font(.system(size: 11)).foregroundStyle(.secondary)
                 if let syncedAt, syncedAt.addingTimeInterval(StudioCopy.staleAfter) < Date() {
@@ -315,5 +321,30 @@ private struct FlowChoices: View {
                 Button(choice) { choose(choice) }.controlSize(.small)
             }
         }
+    }
+}
+
+/// "Sundar has no number": typed here, it goes to the phOS Team list through the usual confirmation card, then the
+/// message is written again (M22)
+private struct MissingNumberRow: View {
+    let missing: MissingCrewNumber
+    let add: (MissingCrewNumber, String) -> Void
+    @State private var phone = ""
+
+    var body: some View {
+        HStack(spacing: 8) {
+            TextField("\(missing.name)'s WhatsApp number", text: $phone)
+                .textFieldStyle(.roundedBorder).controlSize(.small)
+                .onSubmit(submit)
+            Button("Add to team", action: submit)
+                .buttonStyle(.borderedProminent).tint(Theme.accent).controlSize(.small)
+                .disabled(phone.filter(\.isNumber).count < 10)
+        }
+    }
+
+    private func submit() {
+        // Never locked after a tap: a refusal, a busy moment or a cancelled card leaves it ready to try again
+        guard phone.filter(\.isNumber).count >= 10 else { return }
+        add(missing, phone.trimmingCharacters(in: .whitespaces))
     }
 }

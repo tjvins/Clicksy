@@ -40,9 +40,12 @@ export type TabReads = { required: Map<string, string[]>; optional: Map<string, 
  * and, read apart so they cannot break the rest, the other tabs
  */
 export function tabsToRead(profile: MappingProfile, entities: readonly EntityName[], readsAllTabs: boolean): TabReads {
-  const required = groupTabs(readsAllTabs ? profile.sheets : profile.sheets.filter((sheet) => entities.includes(sheet.entity)));
+  const wanted = readsAllTabs ? profile.sheets : profile.sheets.filter((sheet) => entities.includes(sheet.entity));
+  // The phOS Team sheet sits loose in the owner's Drive and may be trashed; then it is left out, never a failed answer
+  const required = groupTabs(wanted.filter((sheet) => sheet.keptByPhos !== true));
+  const kept = wanted.filter((sheet) => sheet.keptByPhos === true);
   const others = readsAllTabs ? (profile.otherTabs ?? []).filter((other) => !required.get(other.spreadsheetId)?.includes(other.tab)) : [];
-  return { required, optional: groupTabs(others) };
+  return { required, optional: groupTabs([...kept, ...others]) };
 }
 
 function groupTabs(places: readonly TabPlace[]): Map<string, string[]> {
@@ -61,7 +64,11 @@ function groupTabs(places: readonly TabPlace[]): Map<string, string[]> {
 export async function buildStudioData(profile: MappingProfile, entities: readonly EntityName[], rowsOf: (tab: TabPlace) => Cell[][] | null, readsAllTabs = false): Promise<StudioData> {
   const data = createStudioData();
   for (const tabs of tabsBySpreadsheet(profile, entities).values()) {
-    for (const tab of tabs) await addTab(data, tab, tabLabel(tab, profile.sheets), rowsOf(tab) ?? []);
+    for (const tab of tabs) {
+      const rows = rowsOf(tab);
+      if (rows === null && tab.keptByPhos === true) continue;
+      await addTab(data, tab, tabLabel(tab, profile.sheets), rows ?? []);
+    }
   }
   if (readsAllTabs) addRawTabs(data, profile, rowsOf);
   return data;

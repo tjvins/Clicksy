@@ -141,14 +141,14 @@ describe("POST /v1/ask", () => {
     expect(declared(0)).toEqual(["getSheetMap", "queryRows", ...CHANGE_TOOLS.map((tool) => tool.name)]);
     // Editing is a mapped column, so a question about it keeps every tool
     await ask({ question: "What is the status of editing?" });
-    expect(declared(1)).toHaveLength(22 + CHANGE_TOOLS.length);
+    expect(declared(1)).toHaveLength(23 + CHANGE_TOOLS.length);
   });
 
   it("declares every registry tool and change tool to the model, with no studio field to fill", async () => {
     google.gemini = [replyText("Hello")];
     await ask({ question: "Hi" });
     const declarations = (google.geminiRequests[0]?.tools[0] as { functionDeclarations: { name: string; parametersJsonSchema: object }[] }).functionDeclarations;
-    expect(declarations).toHaveLength(22 + CHANGE_TOOLS.length);
+    expect(declarations).toHaveLength(23 + CHANGE_TOOLS.length);
     const fields = declarations.flatMap((declaration) => Object.keys((declaration.parametersJsonSchema as { properties: object }).properties));
     expect(fields.filter((field) => /studio|account|token/i.test(field))).toEqual([]);
   });

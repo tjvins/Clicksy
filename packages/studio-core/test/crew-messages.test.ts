@@ -12,7 +12,7 @@ const event = (ref: string, clientName: string, date: string, start: string | nu
   bookingRef: ref, clientName, type: "Wedding", date, start, end: null, venue,
 });
 const crew = (crewName: string, eventDate: string, clientName: string, callTime: string | null = null, role: string | null = "Candid"): CrewRecord => ({ eventDate, clientName, crewName, role, callTime });
-const member = (name: string, phone: string | null, role: string | null = null): TeamMemberRecord => ({ name, phone, role });
+const member = (name: string, phone: string | null, role: string | null = null, extra: Partial<TeamMemberRecord> = {}): TeamMemberRecord => ({ name, phone, role, status: null, isKeptByPhos: false, ...extra });
 
 function studio(overrides: Partial<StudioData> = {}): StudioData {
   return {
@@ -44,6 +44,27 @@ describe("findTeamMember", () => {
 
   it("says when the person is not on the team list", () => {
     expect(findTeamMember(studio().team, "Kiran")).toEqual({ kind: "not_on_team", query: "Kiran" });
+  });
+
+  it("uses the number the owner gave phOS over the owner's own team tab for the same person", () => {
+    const team = [member("Sundar Raj", "+919876543210"), member("Sundar Raj", "+919111111111", null, { isKeptByPhos: true })];
+    expect(findTeamMember(team, "Sundar")).toMatchObject({ kind: "found", number: "919111111111" });
+  });
+
+  it("fills a number missing on the owner's tab from the phOS list", () => {
+    const team = [member("Arjun Mehta", null), member("Arjun Mehta", "+919222222222", null, { isKeptByPhos: true })];
+    expect(findTeamMember(team, "Arjun")).toMatchObject({ kind: "found", number: "919222222222" });
+  });
+
+  it("never messages someone marked inactive, even when the owner's tab still lists them", () => {
+    const team = [member("Ravi Kumar", "+919333333333"), member("Ravi Kumar", "+919333333333", null, { isKeptByPhos: true, status: "inactive" })];
+    expect(findTeamMember(team, "Ravi")).toEqual({ kind: "inactive", name: "Ravi Kumar" });
+    expect(findTeamMember([member("Ravi Kumar", "+919333333333", null, { status: "inactive" })], "Ravi")).toEqual({ kind: "inactive", name: "Ravi Kumar" });
+  });
+
+  it("stops messages when the owner marks someone Left in their own sheet, though phOS's list has them", () => {
+    const team = [member("Ravi Kumar", "+919333333333", null, { status: "inactive" }), member("Ravi Kumar", "+919333333333", null, { isKeptByPhos: true })];
+    expect(findTeamMember(team, "Ravi")).toEqual({ kind: "inactive", name: "Ravi Kumar" });
   });
 
   it("does not take a surname or part of a name for a first name", () => {
@@ -81,7 +102,7 @@ describe("draftCrewMessage", () => {
   });
 
   it("passes on a missing number or a shared name instead of guessing", () => {
-    expect(draftCrewMessage(studio(), { crewName: "Arjun", clientName: "Sharma" }, TODAY)).toEqual({ kind: "no_phone", name: "Arjun Mehta" });
+    expect(draftCrewMessage(studio(), { crewName: "Arjun", clientName: "Sharma" }, TODAY)).toEqual({ kind: "no_phone", name: "Arjun Mehta", asked: { clientName: "Sharma", date: null } });
     expect(draftCrewMessage(studio(), { crewName: "Priya", clientName: "Sharma" }, TODAY).kind).toBe("ambiguous");
   });
 });

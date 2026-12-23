@@ -353,6 +353,19 @@ const draftCrewMessageTool = defineTool({
   run: (data, input, { today }) => ok(draftCrewMessage(data, input, today)),
 });
 
+// The Settings Team card (M22): everyone on the phOS Team sheet and the owner's own team tabs, phOS entries first
+const getTeam = defineTool({
+  name: "getTeam",
+  description: "The studio's team list: each crew member's name, WhatsApp number, role and whether they are active",
+  input: noInput,
+  entities: ["TeamMember"],
+  macOnly: true,
+  run: (data) => {
+    const members = [...data.team].sort((a, b) => Number(b.isKeptByPhos) - Number(a.isKeptByPhos) || a.name.localeCompare(b.name));
+    return ok({ kind: "ok", members });
+  },
+});
+
 const getSheetMap = defineTool({
   name: "getSheetMap",
   description: "Lists every tab phOS reads with its column headers, the kind of each column (date, money, status and so on) and example values. Call it before queryRows when you do not know the tab and column names",
@@ -392,6 +405,7 @@ export const TOOLS: readonly Tool[] = [
   getDailyBriefing,
   draftMessageTool,
   draftCrewMessageTool,
+  getTeam,
   getDataQualityReport,
   getSheetMap,
   queryRows,

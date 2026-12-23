@@ -187,3 +187,68 @@ describe("POST /v1/changes/apply", () => {
     expect((await call(`/v1/tools/${name}`, {})).status).toBe(404);
   });
 });
+
+describe("the phOS Team sheet (M22)", () => {
+  const ADD_SUNDAR = { tool: "addTeamMember", args: { fields: { name: "Sundar Raj", phone: "98765 43210", role: "Candid" } } };
+
+  it("proposes the first team member without creating anything", async () => {
+    const plan = await propose(ADD_SUNDAR);
+    expect(plan).toMatchObject({ kind: "proposal", spreadsheet: "new-phos-team", tabName: "phOS Team", row: null });
+    expect(google.teamId).toBeNull();
+    expect(google.writes).toEqual([]);
+  });
+
+  it("creates the sheet on Confirm, writes the person under its header and adds it to the setup", async () => {
+    const plan = await propose(ADD_SUNDAR);
+    const { body } = await call("/v1/changes/apply", { ...ADD_SUNDAR, proposal: plan });
+    expect(body).toMatchObject({ outcome: "SAVED", row: 2, proposal: { spreadsheet: "teamSheet00001", tab: "Sheet1" } });
+    expect(google.teamRows).toEqual([["Name", "Phone", "Role", "Status"], ["Sundar Raj", "+919876543210", "Candid"]]);
+    const mapping = JSON.parse(google.mapping ?? "{}") as { sheets: { spreadsheetId: string; keptByPhos?: boolean; entity: string }[] };
+    expect(mapping.sheets.filter((sheet) => sheet.keptByPhos)).toEqual([expect.objectContaining({ spreadsheetId: "teamSheet00001", entity: "TeamMember" })]);
+  });
+
+  it("adds the second person to the same sheet and refuses the same name again", async () => {
+    const first = await propose(ADD_SUNDAR);
+    await call("/v1/changes/apply", { ...ADD_SUNDAR, proposal: first });
+    const arjun = { tool: "addTeamMember", args: { fields: { name: "Arjun", phone: "+91 91234 56789" } } };
+    const second = await propose(arjun);
+    expect(second).toMatchObject({ kind: "proposal", spreadsheet: "teamSheet00001" });
+    await call("/v1/changes/apply", { ...arjun, proposal: second });
+    expect(google.teamRows[2]).toEqual(["Arjun", "+919123456789"]);
+    expect(google.teamCreatedCount).toBe(1);
+    expect(await propose({ tool: "addTeamMember", args: { fields: { name: "sundar raj", phone: "9000000000" } } })).toMatchObject({ kind: "already_on_team", row: 2 });
+  });
+
+  it("makes a new Team sheet when the owner trashed the old one, never writing into the trash", async () => {
+    const first = await propose(ADD_SUNDAR);
+    await call("/v1/changes/apply", { ...ADD_SUNDAR, proposal: first });
+    google.trashed.add("teamSheet00001");
+    google.teamId = null;
+    const again = await propose(ADD_SUNDAR);
+    expect(again).toMatchObject({ kind: "proposal", spreadsheet: "new-phos-team" });
+    const { body } = await call("/v1/changes/apply", { ...ADD_SUNDAR, proposal: again });
+    expect(body).toMatchObject({ outcome: "SAVED", row: 2, proposal: { spreadsheet: "teamSheet00002" } });
+    const mapping = JSON.parse(google.mapping ?? "{}") as { sheets: { spreadsheetId: string; keptByPhos?: boolean }[] };
+    expect(mapping.sheets.filter((sheet) => sheet.keptByPhos).map((sheet) => sheet.spreadsheetId)).toEqual(["teamSheet00002"]);
+  });
+
+  it("creates nothing for a first add that no longer matches, or for another change naming the new sheet", async () => {
+    const plan = await propose(ADD_SUNDAR);
+    const changed = { tool: "addTeamMember", args: { fields: { name: "Sundar Raj", phone: "91234 56789" } } };
+    expect((await call("/v1/changes/apply", { ...changed, proposal: plan })).body).toMatchObject({ outcome: "ROW_CHANGED" });
+    const update = { tool: "updateRecord", args: { entity: "TeamMember", who: "Sundar", fields: { phone: "9123456789" } } };
+    expect((await call("/v1/changes/apply", { ...update, proposal: plan })).status).toBe(400);
+    expect(google.teamCreatedCount).toBe(0);
+    expect(google.mapping).not.toContain("keptByPhos");
+  });
+
+  it("reuses a Team sheet phOS made before when the setup lost it, never making a second", async () => {
+    google.teamId = "teamSheet00001";
+    google.teamRows = [["Name", "Phone", "Role", "Status"]];
+    const plan = await propose(ADD_SUNDAR);
+    const { body } = await call("/v1/changes/apply", { ...ADD_SUNDAR, proposal: plan });
+    expect(body).toMatchObject({ outcome: "SAVED", row: 2 });
+    expect(google.teamCreatedCount).toBe(0);
+  });
+});
+

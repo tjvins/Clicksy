@@ -111,6 +111,12 @@ export type FakeGoogle = {
   documents: Map<string, { bytes: Uint8Array; mimeType: string; modifiedTime: string }>;
   documentDownloads: number;
   activityId: string | null;
+  /** The phOS Team sheet (M22): its id once created, and the rows of its one tab "Sheet1" */
+  teamId: string | null;
+  teamRows: Cell[][];
+  teamCreatedCount: number;
+  /** Ids of Team sheets the owner trashed */
+  trashed: Set<string>;
   appended: string[][];
   /** Rows of the Activity sheet as written so far (header included), read back by apply's double-tap check */
   activityRows: string[][];
@@ -178,6 +184,10 @@ export async function createFakeGoogle(realFetch: typeof fetch = fetch): Promise
     documents: new Map(),
     documentDownloads: 0,
     activityId: null,
+    teamId: null,
+    teamRows: [],
+    teamCreatedCount: 0,
+    trashed: new Set(),
     appended: [],
     activityRows: [],
     formulas: new Map(),
@@ -230,6 +240,7 @@ export async function createFakeGoogle(realFetch: typeof fetch = fetch): Promise
           return json({ files: files.slice(offset, offset + 2), ...(next ? { nextPageToken: next } : {}) });
         }
         if (url.searchParams.get("spaces") === "appDataFolder") return json({ files: fake.mapping ? [{ id: "mapping-file", modifiedTime: fake.mappingModifiedTime }] : [] });
+        if (q.includes("value='team'")) return json({ files: fake.teamId ? [{ id: fake.teamId }] : [] });
         return json({ files: fake.activityId ? [{ id: fake.activityId }] : [] });
       }
       if (url.pathname === `/drive/v3/files/${SPREADSHEET}` && url.searchParams.get("fields") === "modifiedTime") return json({ modifiedTime: fake.sheetModifiedTime });
@@ -256,6 +267,32 @@ export async function createFakeGoogle(realFetch: typeof fetch = fetch): Promise
         return json({ error: { code: 404, message: "File not found" } }, 404);
       }
       if (url.pathname === "/drive/v3/files/mapping-file") return new Response(fake.mapping ?? "", { status: fake.mapping ? 200 : 404 });
+      const trashCheck = /^\/drive\/v3\/files\/([A-Za-z0-9_-]+)$/.exec(url.pathname)?.[1];
+      if (trashCheck && url.searchParams.get("fields") === "trashed") {
+        if (trashCheck !== fake.teamId && !fake.trashed.has(trashCheck)) return json({ error: { code: 404 } }, 404);
+        return json({ trashed: fake.trashed.has(trashCheck) });
+      }
+      if (url.pathname === "/upload/drive/v3/files/mapping-file" && method === "PATCH") {
+        fake.mapping = String(init?.body);
+        fake.mappingModifiedTime = new Date(Date.now() + 1000).toISOString();
+        return json({});
+      }
+      if (url.pathname === "/drive/v3/files" && method === "POST" && String(init?.body).includes('"clicksyRole":"team"')) {
+        fake.teamCreatedCount += 1;
+        fake.teamId = `teamSheet0000${fake.teamCreatedCount}`;
+        fake.teamRows = [];
+        return json({ id: fake.teamId });
+      }
+      if (fake.teamId && url.pathname === `/v4/spreadsheets/${fake.teamId}`) return json({ properties: { title: "phOS Team" }, sheets: [{ properties: { title: "Sheet1", sheetId: 0 } }] });
+      if (fake.teamId && url.pathname === `/v4/spreadsheets/${fake.teamId}/values:batchGet`) {
+        return json({ valueRanges: url.searchParams.getAll("ranges").map((range) => ({ values: /!A1:D1$/.test(range) ? fake.teamRows.slice(0, 1) : readFakeRange(fake.teamRows, range) })) });
+      }
+      if (fake.teamId && url.pathname === `/v4/spreadsheets/${fake.teamId}/values:batchUpdate` && method === "POST") {
+        const body = JSON.parse(String(init?.body)) as { data: { range: string; values: Cell[][] }[] };
+        fake.writes.push({ kind: "cells", spreadsheetId: fake.teamId, detail: body });
+        for (const { range, values } of body.data) writeFakeCell(fake.teamRows, range, fake.storeCell(values[0]?.[0] ?? null));
+        return json({});
+      }
       if (url.pathname === "/drive/v3/files" && method === "POST") {
         fake.createdCount += 1;
         fake.activityId = "activitySheet01";

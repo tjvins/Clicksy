@@ -111,7 +111,7 @@ public enum ChangePlan: Sendable, Equatable {
     init(_ plan: JSONValue) throws {
         switch plan["kind"]?.string {
         case "proposal": self = .proposal(plan)
-        case "ambiguous", "cannot_cancel": self = .refusal(try JSONDecoder().decode(ChangeRefusal.self, from: JSONEncoder().encode(plan)))
+        case "ambiguous", "cannot_cancel", "already_on_team": self = .refusal(try JSONDecoder().decode(ChangeRefusal.self, from: JSONEncoder().encode(plan)))
         default: self = .other(message: plan["message"]?.string ?? "phOS could not plan that change")
         }
     }

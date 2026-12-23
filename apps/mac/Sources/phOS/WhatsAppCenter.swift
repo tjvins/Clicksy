@@ -321,6 +321,7 @@ final class WhatsAppCenter {
         switch problem {
         case "no_phone": "no phone number on your team list"
         case "ambiguous": "two people on your team list share this name"
+        case "inactive": "marked inactive on your team list"
         default: "not on your team list"
         }
     }

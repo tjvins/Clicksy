@@ -58,6 +58,7 @@ export type Refusal = { message: string } & (
   | { kind: "unreadable_row"; spreadsheet: string; tab: string; row: number; reasons: string[] }
   | { kind: "needs_remap"; missingHeaders: string[]; duplicateHeaders: string[] }
   | { kind: "no_change" }
+  | { kind: "already_on_team"; name: string; row: number }
   | { kind: "choose_tab"; tabs: string[] }
   | { kind: "no_tab" }
 );
@@ -81,6 +82,8 @@ const ENTITY_WORDS: Record<EntityName, string> = {
 const CANCEL_MEANING: Partial<Record<EntityName, { field: string; meaning: string }>> = {
   Booking: { field: "status", meaning: "cancelled" },
   Enquiry: { field: "status", meaning: "lost" },
+  // A team member is marked inactive, never removed, so their past shoots still read (M22)
+  TeamMember: { field: "status", meaning: "inactive" },
 };
 
 const NAME_FIELDS = ["clientName", "name", "title", "crewName"];
@@ -262,6 +265,13 @@ export async function planCreate(sheet: ChangeSheet, fields: ChangeFields): Prom
   if (isRefusal(checked)) return checked;
   const formulaColumn = opened.columns.find((column) => column.isFormulaColumn && Object.hasOwn(checked, column.field));
   if (formulaColumn) return { kind: "formula_cell", header: formulaColumn.header, message: `${formulaColumn.header} in ${sheet.name} is worked out by a formula, so phOS cannot write it` };
+  const twin = sheet.mapping.entity === "TeamMember" ? findSameMember(opened.records, checked.name) : undefined;
+  // Someone who left and comes back is made active again on their own row, with the details just given
+  if (twin && twin.values.status === "inactive" && opened.columns.some((column) => column.field === "status")) {
+    const { name: _name, ...rest } = checked;
+    return updateRecord(sheet, opened.columns, twin, { ...rest, status: "active" }, "update");
+  }
+  if (twin) return { kind: "already_on_team", name: String(twin.values.name), row: twin.row, message: `${String(twin.values.name)} is already on ${sheet.name}. Change their number instead of adding them again` };
 
   const cells = opened.columns
     .filter((column) => Object.hasOwn(checked, column.field))
@@ -279,6 +289,12 @@ export async function planCreate(sheet: ChangeSheet, fields: ChangeFields): Prom
     summary: `New ${word}${who ? ` for ${who}` : ""} in ${sheet.name}: ${describeCells(cells)}`,
     warnings,
   });
+}
+
+// The same name twice on one team list would make every message to that person ambiguous
+function findSameMember(records: readonly NormalisedRecord[], name: unknown): NormalisedRecord | undefined {
+  if (typeof name !== "string") return undefined;
+  return records.find((record) => typeof record.values.name === "string" && nameKey(record.values.name) === nameKey(name));
 }
 
 /** Changes the given fields of one record; untouched cells stay as they are */
@@ -303,7 +319,7 @@ export async function planCancel(sheet: ChangeSheet, target: RecordTarget): Prom
     return { kind: "cannot_cancel", spreadsheet: sheet.mapping.spreadsheetId, tab: sheet.mapping.tab, row: record.row, message: `phOS cannot cancel a ${ENTITY_WORDS[sheet.mapping.entity]}. Open row ${record.row} of ${sheet.name} in Google Sheets to change it` };
   }
   if (!opened.columns.some((column) => column.field === cancel.field)) {
-    return { kind: "unmapped_field", field: cancel.field, message: `${sheet.name} has no status column to mark it cancelled` };
+    return { kind: "unmapped_field", field: cancel.field, message: `${sheet.name} has no status column to mark it ${cancel.meaning === "inactive" ? "inactive" : "cancelled"}` };
   }
   return updateRecord(sheet, opened.columns, record, { [cancel.field]: cancel.meaning }, "cancel");
 }
@@ -332,7 +348,9 @@ async function updateRecord(sheet: ChangeSheet, columns: readonly Column[], reco
   const label = recordLabel(record, sheet.mapping.dateFormat);
   return propose({
     kind: "proposal", action, entity: sheet.mapping.entity, spreadsheet: sheet.mapping.spreadsheetId, tab: sheet.mapping.tab, tabName: sheet.name, row: record.row, cells,
-    summary: action === "cancel" ? `Cancel the ${word} for ${label} in ${sheet.name}: ${describeCells(cells)}` : `Change the ${word} for ${label} in ${sheet.name}: ${describeCells(cells)}`,
+    summary: action === "update" ? `Change the ${word} for ${label} in ${sheet.name}: ${describeCells(cells)}`
+      : sheet.mapping.entity === "TeamMember" ? `Mark ${recordName(record)} inactive in ${sheet.name}, so phOS stops messaging them: ${describeCells(cells)}`
+        : `Cancel the ${word} for ${label} in ${sheet.name}: ${describeCells(cells)}`,
     warnings: [],
   });
 }
